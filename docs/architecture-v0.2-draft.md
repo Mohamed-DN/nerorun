@@ -34,7 +34,7 @@ protocols (LSP, DAP, Tree-sitter, MCP) plus a native WASM plugin system (section
 | Layer | Proposal | Why | Risk |
 |---|---|---|---|
 | Documents | Plain files (Markdown, YAML, code) | User owns them; any tool can read them | External edits → file watcher + conflict UI |
-| Operational state, events, CRDT docs | **SQLite ≥ 3.51.3** (WAL, `synchronous=FULL`) by default; **Turso Database** (Rust rewrite of SQLite, MVCC concurrent writes) as opt-in backend behind a `Store` trait until its 1.0 | Updated after research: Turso is still pre-1.0 (0.8.4 stable, Dec 2026); same file format keeps switching cheap | Crash tests run against both backends |
+| Operational state, events, CRDT docs | **Turso Database** (Rust rewrite of SQLite, MVCC concurrent writes) — **decided 2026-12-09** | Rust-native, concurrent writes, strong testing (DST, Antithesis, formal verification) | Still pre-1.0 (0.8.4 stable, Dec 2026): behind a `Store` trait, versions pinned, crash tests in CI; same file format as SQLite (≥ 3.51.3, WAL, `synchronous=FULL`), kept as emergency fallback |
 | Full-text search | **Tantivy** (Rust, Lucene-class, BM25) | Faster and richer than FTS5 at 100k files; rebuildable cache | Separate index to keep consistent → rebuild from files at any time |
 | Vectors (optional) | To evaluate: Turso native vectors vs. a dedicated index | Semantic search is opt-in | Decide after benchmark |
 

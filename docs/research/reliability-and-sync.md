@@ -58,7 +58,10 @@ exclusive steps wait.
 - Teams later: delegation certificates (owner/admin/writer/reader/sync-only), k-of-n co-signatures for
   approvals, key rotation wrapped per device with HPKE; MLS/BeeKEM only once mature.
 
-## 4. Storage decision update
+## 4. Storage findings
+
+> Decision 2026-12-09: the user chose **Turso Database** as the primary store, with the mitigations
+> below (trait, pinning, crash tests against both backends, SQLite fallback).
 
 - **SQLite (≥ 3.51.3, avoid 3.52.0) is the default**, WAL with `synchronous=FULL` (NORMAL is not
   power-loss durable), `fullfsync` on macOS, periodic `integrity_check`.

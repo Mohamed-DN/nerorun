@@ -9,8 +9,9 @@ In the order we plan to take them. Each answer becomes an ADR in `docs/adr/`.
 3. **Plugin compatibility:** accept dropping the VS Code/Theia extension host in favour of
    LSP/DAP/Tree-sitter + WASM plugins?
 4. **Desktop UI:** Tauri 2 first (proposed) or native GPUI from day one?
-5. ~~Database~~ Proposal after research: **SQLite default**, Turso opt-in behind a trait until its 1.0.
-   Awaiting confirmation.
+5. ~~Database~~ **Decided:** Turso Database, behind a `Store` trait, SQLite as emergency fallback.
+   Deployment: two consolidating modes, with and without an always-on node — see
+   [deployment-modes-draft.md](deployment-modes-draft.md).
 6. **First milestone:** what is the smallest thing you want to use for real (proposed: runbook
    engine + CLI + crash-safe event log, no UI)?
 7. **License:** Apache-2.0, or MIT/Apache-2.0 dual (Rust ecosystem convention)? Public from day one?

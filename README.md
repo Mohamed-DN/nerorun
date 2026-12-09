@@ -20,6 +20,8 @@ the product stays generic.
 | [docs/architecture-v0.2-draft.md](docs/architecture-v0.2-draft.md) | Rust-first architecture proposal, **under discussion** |
 | [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design, **under discussion** |
 | [docs/research/reliability-and-sync.md](docs/research/reliability-and-sync.md) | Research: production sync systems, always-on peer, security, reliability stack |
+| [docs/deployment-modes-draft.md](docs/deployment-modes-draft.md) | Two consolidating modes: with an always-on node, or zero-cost mailbox on storage you already have |
+| [docs/research/unmet-problems.md](docs/research/unmet-problems.md) | Research: real problems no app solves today, and how NERORUN can solve them |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, in the order we will take them |
 
 Decisions get recorded as ADRs in `docs/adr/` once agreed.
