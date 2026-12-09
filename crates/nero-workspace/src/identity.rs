@@ -14,7 +14,7 @@ use crate::Error;
 /// Where this device keeps its key and the heads it has seen: `$NERO_HOME`, or the user's data
 /// directory. Never inside a workspace, so deleting events from a workspace cannot also delete
 /// the device's memory of them.
-pub fn home() -> Result<PathBuf, Error> {
+pub fn default_home() -> Result<PathBuf, Error> {
     if let Some(dir) = std::env::var_os("NERO_HOME") {
         return Ok(PathBuf::from(dir));
     }
@@ -23,8 +23,8 @@ pub fn home() -> Result<PathBuf, Error> {
         .ok_or(Error::NoHome)
 }
 
-fn key_path() -> Result<PathBuf, Error> {
-    Ok(home()?.join("device.key"))
+fn key_path(home: &Path) -> PathBuf {
+    home.join("device.key")
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
@@ -42,8 +42,8 @@ fn parse_key(text: &str, path: &Path) -> Result<DeviceKey, Error> {
 }
 
 /// This device's key. Fails if there is none yet; see [`load_or_create`].
-pub fn load() -> Result<DeviceKey, Error> {
-    let path = key_path()?;
+pub fn load(home: &Path) -> Result<DeviceKey, Error> {
+    let path = key_path(home);
     match std::fs::read_to_string(&path) {
         Ok(text) => parse_key(&text, &path),
         Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::NoIdentity),
@@ -53,8 +53,8 @@ pub fn load() -> Result<DeviceKey, Error> {
 
 /// Loads the key, creating one only if none exists. An unreadable or damaged key is an error:
 /// replacing it would orphan every event this device has signed.
-pub fn load_or_create() -> Result<DeviceKey, Error> {
-    let path = key_path()?;
+pub fn load_or_create(home: &Path) -> Result<DeviceKey, Error> {
+    let path = key_path(home);
     match std::fs::read_to_string(&path) {
         Ok(text) => return parse_key(&text, &path),
         Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -92,13 +92,13 @@ fn write_private(path: &Path, bytes: &[u8], create_new: bool) -> Result<(), Erro
     std::fs::rename(&tmp, path).map_err(io(path))
 }
 
-fn head_path(run: RunId) -> Result<PathBuf, Error> {
-    Ok(home()?.join("heads").join(format!("{run}.json")))
+fn head_path(home: &Path, run: RunId) -> PathBuf {
+    home.join("heads").join(format!("{run}.json"))
 }
 
 /// The last head of `run` this device saw, if any.
-pub fn seen_head(run: RunId) -> Result<Option<Head>, Error> {
-    let path = head_path(run)?;
+pub fn seen_head(home: &Path, run: RunId) -> Result<Option<Head>, Error> {
+    let path = head_path(home, run);
     match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
@@ -112,7 +112,7 @@ pub fn seen_head(run: RunId) -> Result<Option<Head>, Error> {
 }
 
 /// Remembers `head` as the newest state of `run` this device has seen.
-pub fn remember_head(run: RunId, head: &Head) -> Result<(), Error> {
+pub fn remember_head(home: &Path, run: RunId, head: &Head) -> Result<(), Error> {
     let text = serde_json::to_vec(head).expect("a head serializes");
-    write_private(&head_path(run)?, &text, false)
+    write_private(&head_path(home, run), &text, false)
 }

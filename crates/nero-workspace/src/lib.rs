@@ -83,22 +83,25 @@ pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
 #[derive(Debug)]
 pub struct Workspace {
     root: PathBuf,
+    /// This device's folder for its key and the heads it has seen (see [`identity`]).
+    home: PathBuf,
     store: TursoStore,
 }
 
 impl Workspace {
     /// Creates `.nero/` in `root` if needed and opens it.
-    pub async fn init(root: &Path) -> Result<Self, Error> {
+    pub async fn init(root: &Path, home: &Path) -> Result<Self, Error> {
         let dir = root.join(DIR);
         std::fs::create_dir_all(&dir).map_err(|source| Error::Io {
             path: dir.clone(),
             source,
         })?;
-        Self::open(root).await
+        Self::open(root, home).await
     }
 
     /// Opens an existing workspace.
-    pub async fn open(root: &Path) -> Result<Self, Error> {
+    /// `home` is this device's folder, usually [`identity::default_home`].
+    pub async fn open(root: &Path, home: &Path) -> Result<Self, Error> {
         let dir = root.join(DIR);
         if !dir.is_dir() {
             return Err(Error::NoWorkspace(root.to_path_buf()));
@@ -106,12 +109,22 @@ impl Workspace {
         let store = TursoStore::open(dir.join("nero.db")).await?;
         Ok(Self {
             root: root.to_path_buf(),
+            home: home.to_path_buf(),
             store,
         })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// This device's key, from [`Workspace::home`].
+    pub fn device_key(&self) -> Result<DeviceKey, Error> {
+        identity::load(&self.home)
     }
 
     pub async fn run_ids(&self) -> Result<Vec<RunId>, Error> {
@@ -132,10 +145,10 @@ impl Workspace {
             });
         }
         // The chain cannot show that its newest events were deleted; this device's memory can.
-        if let Some(seen) = identity::seen_head(id)? {
+        if let Some(seen) = identity::seen_head(&self.home, id)? {
             seen.check(run.events()).map_err(Error::NotWhatWasSeen)?;
         }
-        remember(&run)?;
+        self.remember(&run)?;
         Ok(run)
     }
 
@@ -143,7 +156,7 @@ impl Workspace {
     pub async fn start_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
         let run = Run::create(key, runbook, jiff::Timestamp::now());
         self.store.append(run.id(), &run.events()[0]).await?;
-        remember(&run)?;
+        self.remember(&run)?;
         Ok(run)
     }
 
@@ -154,14 +167,14 @@ impl Workspace {
             .execute(key, command, jiff::Timestamp::now())
             .map_err(Error::Rejected)?;
         self.store.append(id, event).await?;
-        remember(&run)?;
+        self.remember(&run)?;
         Ok(run)
     }
-}
 
-fn remember(run: &Run) -> Result<(), Error> {
-    match Head::of(run.events()) {
-        Some(head) => identity::remember_head(run.id(), &head),
-        None => Ok(()),
+    fn remember(&self, run: &Run) -> Result<(), Error> {
+        match Head::of(run.events()) {
+            Some(head) => identity::remember_head(&self.home, run.id(), &head),
+            None => Ok(()),
+        }
     }
 }

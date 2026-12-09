@@ -140,13 +140,17 @@ enum GateCmd {
     },
 }
 
+fn home() -> Result<PathBuf> {
+    Ok(identity::default_home()?)
+}
+
 async fn workspace() -> Result<Workspace> {
-    Ok(Workspace::open(Path::new(".")).await?)
+    Ok(Workspace::open(Path::new("."), &home()?).await?)
 }
 
 /// Loads the run, applies one command signed by this device, persists the new event.
 async fn record(run: RunId, command: Command) -> Result<Run> {
-    let key = identity::load()?;
+    let key = identity::load(&home()?)?;
     Ok(workspace().await?.record(&key, run, command).await?)
 }
 
@@ -155,15 +159,15 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Cmd::Init => {
-            let key = identity::load_or_create()?;
-            let ws = Workspace::init(Path::new(".")).await?;
+            let key = identity::load_or_create(&home()?)?;
+            let ws = Workspace::init(Path::new("."), &home()?).await?;
             println!("device {}", key.device_id());
             println!(
                 "workspace {}",
                 ws.root().join(nero_workspace::DIR).display()
             );
         }
-        Cmd::Whoami => println!("{}", identity::load()?.device_id()),
+        Cmd::Whoami => println!("{}", identity::load(&home()?)?.device_id()),
         Cmd::Pack(PackCmd::Verify { file }) => {
             let text = std::fs::read_to_string(&file)
                 .into_diagnostic()
@@ -259,7 +263,7 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
     match cmd {
         RunCmd::Start { file, quiet } => {
             let runbook = read_runbook(&file)?;
-            let key = identity::load()?;
+            let key = identity::load(&home()?)?;
             let run = workspace().await?.start_run(&key, runbook).await?;
             if quiet {
                 println!("{}", run.id());
