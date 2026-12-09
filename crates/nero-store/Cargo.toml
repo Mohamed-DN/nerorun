@@ -1,5 +1,6 @@
 [package]
 name = "nero-store"
+publish = false
 description = "NERORUN persistence: append-only event storage behind a Store trait (Turso + in-memory)"
 version.workspace = true
 edition.workspace = true

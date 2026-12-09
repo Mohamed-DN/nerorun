@@ -1,5 +1,6 @@
 [package]
 name = "nero"
+publish = false
 description = "NERORUN command line: run provable runbooks"
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "nero-core"
+publish = false
 description = "NERORUN domain types: identifiers, runbook definitions, step state machine"
 version.workspace = true
 edition.workspace = true

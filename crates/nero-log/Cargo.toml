@@ -1,5 +1,6 @@
 [package]
 name = "nero-log"
+publish = false
 description = "NERORUN signed, hash-chained, append-only event log"
 version.workspace = true
 edition.workspace = true

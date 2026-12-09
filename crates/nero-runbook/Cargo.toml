@@ -1,5 +1,6 @@
 [package]
 name = "nero-runbook"
+publish = false
 description = "NERORUN runbook engine: commands become signed events, state is derived by replay"
 version.workspace = true
 edition.workspace = true
