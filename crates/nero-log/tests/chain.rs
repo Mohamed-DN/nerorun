@@ -134,3 +134,49 @@ proptest! {
         prop_assert!(verify(&events).is_err());
     }
 }
+
+#[test]
+fn a_removed_tail_is_caught_by_the_head_a_device_saw() {
+    use nero_log::Head;
+    let key = DeviceKey::generate();
+    let events = log_of(4, &key);
+    let seen = Head::of(&events).unwrap();
+    assert_eq!(seen.check(&events), Ok(()));
+
+    // The shortened chain still verifies on its own…
+    let shortened = &events[..3];
+    assert_eq!(verify(shortened), Ok(()));
+    // …but not against what this device saw.
+    assert_eq!(
+        seen.check(shortened),
+        Err(ChainError::Truncated {
+            expected: 4,
+            found: 3
+        })
+    );
+
+    // A rewritten tail of the same length is a fork.
+    let mut rewritten = EventLog::from_events(events[..3].to_vec()).unwrap();
+    rewritten.append(
+        &key,
+        "other".to_owned(),
+        Timestamp::from_second(99).unwrap(),
+    );
+    assert_eq!(
+        seen.check(rewritten.events()),
+        Err(ChainError::Forked { seq: 4 })
+    );
+}
+
+#[test]
+fn uppercase_signatures_and_authors_are_refused() {
+    let key = DeviceKey::generate();
+    let mut events = log_of(1, &key);
+    events[0].signature = events[0].signature.to_uppercase();
+    assert_eq!(verify(&events), Err(ChainError::BadSignature { seq: 1 }));
+
+    let value = serde_json::to_value(&log_of(1, &key)[0]).unwrap();
+    let mut upper = value.clone();
+    upper["author"] = value["author"].as_str().unwrap().to_uppercase().into();
+    assert!(serde_json::from_value::<nero_log::SignedEvent<String>>(upper).is_err());
+}

@@ -3,7 +3,9 @@
 
 use nero_log::SignedEvent;
 use serde_json::{Value, json};
+use thiserror::Error;
 
+use crate::error::RunError;
 use crate::event::RunEvent;
 use crate::run::Run;
 
@@ -28,6 +30,7 @@ pub fn evidence_pack(run: &Run) -> Value {
                         "outcome": a.outcome,
                         "duration_seconds": a.duration_seconds(),
                         "note": a.note,
+                        "gate": a.gate,
                     })
                 })
                 .collect();
@@ -57,6 +60,7 @@ pub fn evidence_pack(run: &Run) -> Value {
         },
         "created_at": s.created_at,
         "created_by": s.created_by,
+        "participants": s.participants,
         "cancelled": s.cancelled,
         "verified": nero_log::verify(run.events()).is_ok(),
         "steps": steps,
@@ -67,4 +71,41 @@ pub fn evidence_pack(run: &Run) -> Value {
 /// Extracts the signed events from an evidence pack, for re-verification with [`Run::open`].
 pub fn events_from_pack(pack: &Value) -> Result<Vec<SignedEvent<RunEvent>>, serde_json::Error> {
     serde_json::from_value(pack["events"].clone())
+}
+
+#[derive(Debug, Error)]
+pub enum PackError {
+    #[error("not an evidence pack: {0}")]
+    Malformed(String),
+    #[error("the pack's history does not open: {0}")]
+    Run(#[from] RunError),
+    #[error("unsupported evidence format (expected {FORMAT})")]
+    WrongFormat,
+    #[error("the pack's summary does not match its signed history")]
+    StepsDisagree,
+}
+
+/// Re-verifies an evidence pack on its own: the signed events must open (chain, signatures and
+/// runbook rules), and everything the pack states in clear text must be what those events give.
+pub fn verify_pack(pack: &Value) -> Result<Run, PackError> {
+    let events = events_from_pack(pack).map_err(|e| PackError::Malformed(e.to_string()))?;
+    let run = Run::open(events)?;
+    if pack["format"] != FORMAT {
+        return Err(PackError::WrongFormat);
+    }
+    // Whether a running step is flagged depends on where the pack was produced, so that one
+    // field is left out of the comparison.
+    let normalize = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(steps) = v["steps"].as_array_mut() {
+            for s in steps {
+                s["needs_verification"] = Value::Null;
+            }
+        }
+        v
+    };
+    if normalize(pack) != normalize(&evidence_pack(&run)) {
+        return Err(PackError::StepsDisagree);
+    }
+    Ok(run)
 }

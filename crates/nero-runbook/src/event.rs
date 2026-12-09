@@ -1,4 +1,4 @@
-use nero_core::{RunId, Runbook, StepId};
+use nero_core::{DeviceId, RunId, Runbook, StepId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +39,10 @@ pub enum Command {
         decision: Decision,
         rationale: String,
     },
+    /// Admits another device to the run. Only the run's creator may do this.
+    AddParticipant {
+        device: DeviceId,
+    },
     Cancel {
         reason: String,
     },
@@ -46,12 +50,14 @@ pub enum Command {
 
 /// What was recorded. Payload of the signed log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunEvent {
     RunCreated {
         run: RunId,
         runbook_hash: String,
         runbook: Runbook,
+        /// Devices allowed to write to this run. The creator is always the first.
+        participants: Vec<DeviceId>,
     },
     StepStarted {
         step: StepId,
@@ -87,4 +93,34 @@ pub enum RunEvent {
     RunCancelled {
         reason: String,
     },
+    ParticipantAdded {
+        device: DeviceId,
+    },
+}
+
+impl RunEvent {
+    /// The command that, validated against the state before this event, must produce exactly this
+    /// event. Replay uses it to re-check every recorded event against the engine's rules.
+    pub(crate) fn as_command(&self) -> Option<Command> {
+        Some(match self.clone() {
+            RunEvent::RunCreated { .. } => return None,
+            RunEvent::StepStarted { step, .. } => Command::Start { step },
+            RunEvent::StepPassed { step, note, .. } => Command::Pass { step, note },
+            RunEvent::StepFailed { step, note, .. } => Command::Fail { step, note },
+            RunEvent::StepSkipped { step, reason } => Command::Skip { step, reason },
+            RunEvent::StepRetried { step, .. } => Command::Retry { step },
+            RunEvent::NoteAdded { step, text } => Command::Note { step, text },
+            RunEvent::GateDecided {
+                step,
+                decision,
+                rationale,
+            } => Command::Gate {
+                step,
+                decision,
+                rationale,
+            },
+            RunEvent::RunCancelled { reason } => Command::Cancel { reason },
+            RunEvent::ParticipantAdded { device } => Command::AddParticipant { device },
+        })
+    }
 }

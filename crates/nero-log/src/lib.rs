@@ -1,9 +1,11 @@
 //! Signed, hash-chained, append-only event log.
 //!
 //! Every event carries the BLAKE3 hash of its predecessor and is signed with the ed25519 key of
-//! the device that wrote it. Editing, removing or reordering any event — or forging its author —
-//! is detected by [`verify`]. This is tamper *evidence*, not tamper *prevention*: whoever controls
-//! a device key can still write new, correctly signed events, which is why authors are recorded.
+//! the device that wrote it. Editing, reordering or removing an event in the middle, or forging a
+//! signature, is detected by [`verify`]. Removing the newest events is not visible in the chain
+//! itself: a [`Head`] kept by each reader detects it. This is tamper *evidence*, not tamper
+//! *prevention*: whoever controls a participant's key can still write new, correctly signed
+//! events, which is why authors are recorded.
 //!
 //! The log is sans-IO: callers pass the timestamp, and persistence lives in `nero-store`.
 
@@ -17,6 +19,7 @@ use thiserror::Error;
 pub use keys::DeviceKey;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignedEvent<P> {
     /// 1-based position in the log.
     pub seq: u64,
@@ -66,6 +69,12 @@ pub enum ChainError {
     BrokenLink { seq: u64 },
     #[error("expected event {expected}, found {found} (removed or reordered)")]
     Gap { expected: u64, found: u64 },
+    #[error(
+        "the history ends at event {found}, but this device saw event {expected} (tail removed)"
+    )]
+    Truncated { expected: u64, found: u64 },
+    #[error("event {seq} differs from the one this device saw (history rewritten)")]
+    Forked { seq: u64 },
 }
 
 /// Checks the whole chain: sequence, links, hashes and signatures.
@@ -138,5 +147,45 @@ impl<P: Serialize> EventLog<P> {
 
     pub fn into_events(self) -> Vec<SignedEvent<P>> {
         self.events
+    }
+}
+
+/// The last event a device has seen of a log: its position and hash.
+///
+/// A chain alone cannot show that its newest events were removed. Each device therefore keeps the
+/// head it last saw, outside the log's storage, and checks every later copy against it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Head {
+    pub seq: u64,
+    pub hash: String,
+}
+
+impl Head {
+    /// The head of `events`, or `None` for an empty log.
+    pub fn of<P>(events: &[SignedEvent<P>]) -> Option<Self> {
+        events.last().map(|e| Self {
+            seq: e.seq,
+            hash: e.hash.clone(),
+        })
+    }
+
+    /// Checks that `events` (already verified) still contain this head unchanged.
+    pub fn check<P>(&self, events: &[SignedEvent<P>]) -> Result<(), ChainError> {
+        let found = events.len() as u64;
+        let Some(event) = usize::try_from(self.seq)
+            .ok()
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| events.get(i))
+        else {
+            return Err(ChainError::Truncated {
+                expected: self.seq,
+                found,
+            });
+        };
+        if event.hash != self.hash {
+            return Err(ChainError::Forked { seq: self.seq });
+        }
+        Ok(())
     }
 }

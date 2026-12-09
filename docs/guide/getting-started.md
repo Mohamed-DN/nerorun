@@ -35,10 +35,12 @@ nero gate go $RUN go-migrate --rationale "self"
 #   × gate `go-migrate` must be approved by someone who did not execute the steps it guards
 ```
 
-A second person (here simulated with another identity folder) approves:
+A second person (here simulated with another identity folder) approves. Only devices the run's
+creator invited may record in it:
 
 ```sh
 NERO_HOME=./approver nero init
+nero run invite $RUN $(NERO_HOME=./approver nero whoami)
 NERO_HOME=./approver nero gate go $RUN go-migrate --rationale "backup verified"
 nero step start $RUN migrate
 nero run status $RUN
@@ -58,6 +60,7 @@ Synthetic database migration (demo) (rev 1) — run 01a25c10-…
 nero run verify $RUN
 # verified: 10 events, chain and signatures intact, authors c3fc1e04, f8b503c8
 nero run export $RUN -o evidence.json      # evidence pack: state + signed events
+nero pack verify evidence.json              # re-checks it alone, no workspace needed
 ```
 
 ## Writing a runbook
@@ -84,4 +87,7 @@ steps:
 
 Rules the engine enforces: dependencies form a DAG (cycles rejected with the steps named); a step
 starts only when its dependencies **passed** (skipped does not count); retry opens a new attempt;
-gates are decided, not started; reopening never marks a running step as passed.
+gates are decided, not started; the approver of a gate ran none of the steps upstream of it;
+reopening never marks a running step as passed. Every rule is re-checked when a run is opened, so a
+history written around the engine does not open either, and each device notices if the newest
+events of a run it has seen were deleted.

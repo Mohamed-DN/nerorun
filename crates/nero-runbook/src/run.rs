@@ -24,6 +24,7 @@ impl Run {
                 run: RunId::new(),
                 runbook_hash: runbook.content_hash().to_hex().to_string(),
                 runbook,
+                participants: vec![key.device_id()],
             },
             at,
         );
@@ -37,6 +38,26 @@ impl Run {
         let (first, rest) = log.events().split_first().ok_or(RunError::NotARun)?;
         let mut state = RunState::from_created(first)?;
         for event in rest {
+            // The signatures only prove who wrote each event. Re-deciding it from the state before
+            // it proves the event also follows the rules: forged approvals, gates passed without
+            // a decision, writes after cancellation or by strangers do not open.
+            let invalid = |reason: String| RunError::InvalidHistory {
+                seq: event.seq,
+                reason,
+            };
+            let command = event
+                .payload
+                .as_command()
+                .ok_or_else(|| invalid("the run is created twice".into()))?;
+            let expected = state
+                .decide(event.author, command)
+                .map_err(|e| invalid(e.to_string()))?;
+            if expected != event.payload {
+                return Err(invalid(format!(
+                    "recorded {:?}, the rules give {expected:?}",
+                    event.payload
+                )));
+            }
             state.apply(event)?;
         }
         state.mark_unverified_running();

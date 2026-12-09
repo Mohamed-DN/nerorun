@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
-use nero_core::{RunId, Runbook};
+use nero_core::{DeviceId, RunId, Runbook};
+use nero_log::Head;
 use nero_runbook::{Command, Decision, Run, report};
 use nero_store::{Store, TursoStore};
 
@@ -27,6 +28,8 @@ struct Cli {
 enum Cmd {
     /// Create this device's identity and a `.nero/` workspace folder here.
     Init,
+    /// Print this device's full identity, to be invited into someone else's run.
+    Whoami,
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
     /// Runs: start, list, status, verify, export.
@@ -38,6 +41,9 @@ enum Cmd {
     /// Decide a GO / NO-GO gate.
     #[command(subcommand)]
     Gate(GateCmd),
+    /// Check an exported evidence pack on its own.
+    #[command(subcommand)]
+    Pack(PackCmd),
     /// Add a note to a run or to one of its steps.
     Note {
         run: RunId,
@@ -70,10 +76,21 @@ enum RunCmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Allow another device (see `nero whoami`) to record in this run. Creator only.
+    Invite {
+        run: RunId,
+        device: String,
+    },
     Cancel {
         run: RunId,
         reason: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum PackCmd {
+    /// Re-verify signatures, chain, runbook rules and the summary of an evidence pack.
+    Verify { file: PathBuf },
 }
 
 #[derive(Debug, Subcommand)]
@@ -139,14 +156,35 @@ async fn open_store() -> Result<TursoStore> {
     TursoStore::open(db_path()?).await.into_diagnostic()
 }
 
-async fn load_run(store: &TursoStore, run: RunId) -> Result<Run> {
-    let events = store.load(run).await.into_diagnostic()?;
+async fn load_run(store: &TursoStore, id: RunId) -> Result<Run> {
+    let events = store.load(id).await.into_diagnostic()?;
     if events.is_empty() {
-        return Err(miette!("no run with id {run}"));
+        return Err(miette!("no run with id {id}"));
     }
-    Run::open(events)
+    let run = Run::open(events)
         .into_diagnostic()
-        .wrap_err("cannot open run")
+        .wrap_err("cannot open run")?;
+    if run.id() != id {
+        return Err(miette!(
+            "the history stored under {id} belongs to run {}",
+            run.id()
+        ));
+    }
+    // The chain cannot show that its newest events were deleted; this device's memory can.
+    if let Some(seen) = identity::seen_head(id)? {
+        seen.check(run.events())
+            .into_diagnostic()
+            .wrap_err("this run's history is not the one this device saw")?;
+    }
+    remember(&run)?;
+    Ok(run)
+}
+
+fn remember(run: &Run) -> Result<()> {
+    match Head::of(run.events()) {
+        Some(head) => identity::remember_head(run.id(), &head),
+        None => Ok(()),
+    }
 }
 
 /// Loads the run, applies one command, persists the new event.
@@ -158,6 +196,7 @@ async fn record(run_id: RunId, command: Command) -> Result<Run> {
         .execute(&key, command, jiff::Timestamp::now())
         .into_diagnostic()?;
     store.append(run_id, event).await.into_diagnostic()?;
+    remember(&run)?;
     Ok(run)
 }
 
@@ -178,8 +217,21 @@ async fn main() -> Result<()> {
             let key = identity::load_or_create()?;
             std::fs::create_dir_all(WORKSPACE_DIR).into_diagnostic()?;
             open_store().await?;
-            println!("device {}", key.device_id().short());
+            println!("device {}", key.device_id());
             println!("workspace {}", Path::new(WORKSPACE_DIR).display());
+        }
+        Cmd::Whoami => println!("{}", identity::load()?.device_id()),
+        Cmd::Pack(PackCmd::Verify { file }) => {
+            let text = std::fs::read_to_string(&file)
+                .into_diagnostic()
+                .wrap_err_with(|| format!("cannot read {}", file.display()))?;
+            let pack: serde_json::Value = serde_json::from_str(&text).into_diagnostic()?;
+            let run = report::verify_pack(&pack).into_diagnostic()?;
+            println!(
+                "evidence verified: run {}, {} events, summary matches the signed history",
+                run.id(),
+                run.events().len()
+            );
         }
         Cmd::Validate { file } => {
             let rb = read_runbook(&file)?;
@@ -271,6 +323,7 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 .append(run.id(), &run.events()[0])
                 .await
                 .into_diagnostic()?;
+            remember(&run)?;
             if quiet {
                 println!("{}", run.id());
             } else {
@@ -281,9 +334,14 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
         RunCmd::List => {
             let store = open_store().await?;
             for id in store.runs().await.into_diagnostic()? {
-                let run = load_run(&store, id).await?;
-                let s = run.state();
-                println!("{id}  {}  rev {}  {}", s.created_at, s.revision, s.title);
+                // One damaged run must not hide the others.
+                match load_run(&store, id).await {
+                    Ok(run) => {
+                        let s = run.state();
+                        println!("{id}  {}  rev {}  {}", s.created_at, s.revision, s.title);
+                    }
+                    Err(e) => println!("{id}  does not verify: {e}"),
+                }
             }
         }
         RunCmd::Status { run } => {
@@ -312,6 +370,16 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 }
                 None => println!("{text}"),
             }
+        }
+        RunCmd::Invite { run, device } => {
+            let device = DeviceId::from_hex(device.trim()).ok_or_else(|| {
+                miette!(
+                    help = "ask the other person to run `nero whoami`",
+                    "expected a 64-character device id"
+                )
+            })?;
+            record(run, Command::AddParticipant { device }).await?;
+            println!("device {} can now record in this run", device.short());
         }
         RunCmd::Cancel { run, reason } => {
             record(run, Command::Cancel { reason }).await?;

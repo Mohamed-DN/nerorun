@@ -1,4 +1,4 @@
-use nero_core::{InvalidTransition, StepId, StepKind};
+use nero_core::{DeviceId, InvalidTransition, StepId, StepKind};
 use nero_log::ChainError;
 use thiserror::Error;
 
@@ -30,4 +30,10 @@ pub enum RunError {
     RunClosed,
     #[error("inconsistent history: {0}")]
     Corrupt(String),
+    #[error("event {seq} breaks the runbook rules: {reason}")]
+    InvalidHistory { seq: u64, reason: String },
+    #[error("device {} is not a participant of this run", .0.short())]
+    NotAParticipant(DeviceId),
+    #[error("only the device that created the run can add participants")]
+    OnlyCreatorInvites,
 }

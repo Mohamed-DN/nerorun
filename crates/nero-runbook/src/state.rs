@@ -15,6 +15,8 @@ pub struct Attempt {
     pub ended_by: Option<DeviceId>,
     pub outcome: Option<StepState>,
     pub note: Option<String>,
+    /// Set on gate attempts: the decision taken in this attempt.
+    pub gate: Option<GateRecord>,
 }
 
 impl Attempt {
@@ -27,6 +29,7 @@ impl Attempt {
             ended_by: None,
             outcome: None,
             note: None,
+            gate: None,
         }
     }
 
@@ -86,6 +89,8 @@ pub struct RunState {
     pub runbook_hash: String,
     pub created_at: Timestamp,
     pub created_by: DeviceId,
+    /// Devices allowed to write to this run; the creator first.
+    pub participants: Vec<DeviceId>,
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
@@ -97,6 +102,7 @@ impl RunState {
             run,
             runbook_hash,
             runbook,
+            participants,
         } = &event.payload
         else {
             return Err(RunError::NotARun);
@@ -107,7 +113,13 @@ impl RunState {
         if runbook.content_hash().to_hex().as_str() != runbook_hash {
             return Err(RunError::RunbookHashMismatch);
         }
+        if participants.first() != Some(&event.author) {
+            return Err(RunError::Corrupt(
+                "the run creator must be its first participant".into(),
+            ));
+        }
         let mut state = Self::new(*run, runbook, runbook_hash.clone(), event.at, event.author);
+        state.participants.clone_from(participants);
         state.promote();
         Ok(state)
     }
@@ -140,6 +152,7 @@ impl RunState {
             runbook_hash,
             created_at,
             created_by,
+            participants: vec![created_by],
             steps,
             cancelled: None,
         }
@@ -185,6 +198,9 @@ impl RunState {
     pub fn decide(&self, actor: DeviceId, command: Command) -> Result<RunEvent, RunError> {
         if self.cancelled.is_some() {
             return Err(RunError::RunClosed);
+        }
+        if !self.participants.contains(&actor) {
+            return Err(RunError::NotAParticipant(actor));
         }
         let check = |id: &StepId, transition: Transition| -> Result<&StepView, RunError> {
             let step = self
@@ -283,11 +299,11 @@ impl RunState {
                 // A decision goes through RUNNING to its outcome; both moves must be legal.
                 check(&step, Transition::Start)?;
                 if view.def.distinct_approver {
-                    let executed_by_actor = view
-                        .def
-                        .depends_on
-                        .iter()
-                        .filter_map(|d| self.step(d))
+                    // Every step upstream of the gate, not only its direct dependencies.
+                    let executed_by_actor = self
+                        .upstream_of(view)
+                        .into_iter()
+                        .filter_map(|d| self.step(&d))
                         .any(|dep| dep.executors().any(|e| e == actor));
                     if executed_by_actor {
                         return Err(RunError::ApproverIsExecutor { step });
@@ -300,7 +316,29 @@ impl RunState {
                 }
             }
             Command::Cancel { reason } => RunEvent::RunCancelled { reason },
+            Command::AddParticipant { device } => {
+                if actor != self.created_by {
+                    return Err(RunError::OnlyCreatorInvites);
+                }
+                RunEvent::ParticipantAdded { device }
+            }
         })
+    }
+
+    /// All steps `step` depends on, directly or transitively.
+    fn upstream_of(&self, step: &StepView) -> Vec<StepId> {
+        let mut seen: Vec<StepId> = Vec::new();
+        let mut stack: Vec<StepId> = step.def.depends_on.clone();
+        while let Some(id) = stack.pop() {
+            if seen.contains(&id) {
+                continue;
+            }
+            if let Some(dep) = self.step(&id) {
+                stack.extend(dep.def.depends_on.iter().cloned());
+            }
+            seen.push(id);
+        }
+        seen
     }
 
     /// Applies a recorded event. Used both live and during replay.
@@ -381,22 +419,39 @@ impl RunState {
                     Decision::NoGo => Transition::Fail,
                 };
                 transition(s, outcome)?;
-                s.gate = Some(GateRecord {
+                let record = GateRecord {
                     decision: *decision,
                     rationale: rationale.clone(),
                     by,
                     at,
-                });
+                };
+                s.gate = Some(record.clone());
                 if let Some(a) = s.attempts.last_mut() {
                     a.started_at = Some(at);
+                    a.started_by = Some(by);
                     a.ended_at = Some(at);
                     a.ended_by = Some(by);
                     a.outcome = Some(s.state);
                     a.note = Some(rationale.clone());
+                    a.gate = Some(record);
                 }
             }
             RunEvent::RunCancelled { reason } => {
                 self.cancelled = Some(reason.clone());
+                // Every step that could still move is closed. A step that was running keeps
+                // its open attempt: what it did in the real world is in the notes, not guessed.
+                for s in &mut self.steps {
+                    if let Ok(next) = s.state.apply(Transition::Cancel) {
+                        s.state = next;
+                        s.needs_verification = false;
+                    }
+                }
+                return Ok(());
+            }
+            RunEvent::ParticipantAdded { device } => {
+                if !self.participants.contains(device) {
+                    self.participants.push(*device);
+                }
             }
         }
         self.promote();

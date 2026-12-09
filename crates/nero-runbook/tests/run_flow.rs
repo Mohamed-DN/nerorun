@@ -88,6 +88,7 @@ fn failed_required_step_keeps_the_gate_blocked_and_retry_keeps_history() {
         .unwrap();
 
     let approver = DeviceKey::generate();
+    invite(&mut run, &key, &approver);
     let decide = Command::Gate {
         step: "go-migrate".into(),
         decision: Decision::Go,
@@ -122,6 +123,7 @@ fn no_go_fails_the_gate_and_blocks_downstream() {
     let operator = DeviceKey::generate();
     let approver = DeviceKey::generate();
     let mut run = Run::create(&operator, fixture(), at(0));
+    invite(&mut run, &operator, &approver);
     let mut t = 0;
     complete(&mut run, &operator, &["freeze", "backup"], &mut t);
     run.execute(

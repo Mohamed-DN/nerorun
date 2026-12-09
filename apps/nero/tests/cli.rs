@@ -89,8 +89,22 @@ fn full_run_is_recorded_verified_and_exported() {
         .stderr(predicate::str::contains(
             "approved by someone who did not execute",
         ));
-    // …a second identity can.
+    // …a second identity can, once the creator has invited it.
     env.as_approver(&["init"]).assert().success();
+    env.as_approver(&["gate", "go", &run, "go-migrate", "--rationale", "early"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a participant"));
+    let approver = String::from_utf8(
+        env.as_approver(&["whoami"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    env.ok(&["run", "invite", &run, approver.trim()]);
     env.as_approver(&[
         "gate",
         "go",
@@ -121,6 +135,18 @@ fn full_run_is_recorded_verified_and_exported() {
     // Each process reopens the run, so a running step is flagged until its outcome is recorded.
     assert_eq!(pack["steps"][3]["state"], "RUNNING");
     assert_eq!(pack["steps"][3]["needs_verification"], true);
+
+    env.nero(&["pack", "verify", "evidence.json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("evidence verified"));
+    let mut forged = pack.clone();
+    forged["steps"][3]["state"] = "PASSED".into();
+    std::fs::write(env.path().join("forged.json"), forged.to_string()).unwrap();
+    env.nero(&["pack", "verify", "forged.json"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("does not match"));
 }
 
 #[test]
@@ -144,4 +170,51 @@ fn runs_are_listed() {
         .trim()
         .to_owned();
     assert!(env.ok(&["run", "list"]).contains(&run));
+}
+
+#[test]
+fn deleting_the_newest_events_is_noticed() {
+    let env = Env::new();
+    let run = env
+        .ok(&["run", "start", "migration.yaml", "--quiet"])
+        .trim()
+        .to_owned();
+    env.ok(&["step", "start", &run, "freeze"]);
+    env.ok(&["step", "fail", &run, "freeze", "--note", "broke the demo"]);
+
+    // Someone removes the failure straight from the database file.
+    let db = env.path().join(".nero").join("nero.db");
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let conn = turso::Builder::new_local(db.to_str().unwrap())
+                .build()
+                .await
+                .unwrap()
+                .connect()
+                .unwrap();
+            conn.execute("DELETE FROM events WHERE seq = 3", ())
+                .await
+                .unwrap();
+        });
+
+    env.nero(&["run", "status", &run])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not the one this device saw"));
+}
+
+#[test]
+fn init_never_replaces_a_damaged_key() {
+    let env = Env::new();
+    let key_file = env.path().join("home").join("device.key");
+    let damaged = format!("\u{feff}{}", std::fs::read_to_string(&key_file).unwrap());
+    std::fs::write(&key_file, &damaged).unwrap();
+
+    env.nero(&["init"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("damaged"));
+    assert_eq!(std::fs::read_to_string(&key_file).unwrap(), damaged);
 }

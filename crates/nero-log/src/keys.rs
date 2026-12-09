@@ -42,6 +42,14 @@ pub(crate) fn verify_signature(author: &DeviceId, message: &str, signature_hex: 
     let Ok(key) = VerifyingKey::from_bytes(&author.0) else {
         return false;
     };
+    // One spelling only: lowercase hex, so the stored bytes of an event are unique.
+    if signature_hex.len() != 128
+        || !signature_hex
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return false;
+    }
     let Ok(bytes) = hex::decode(signature_hex) else {
         return false;
     };

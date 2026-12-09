@@ -63,6 +63,7 @@ fn approver_must_differ_from_executor() {
     ));
 
     let approver = DeviceKey::generate();
+    invite(&mut run, &operator, &approver);
     run.execute(&approver, go, at(901)).unwrap();
     let gate = run.state().step(&"go-migrate".into()).unwrap();
     assert_eq!(gate.state, StepState::Passed);
@@ -104,6 +105,7 @@ fn export_replays_to_the_same_state() {
     let operator = DeviceKey::generate();
     let approver = DeviceKey::generate();
     let mut run = Run::create(&operator, fixture(), at(0));
+    invite(&mut run, &operator, &approver);
     let mut t = 0;
     complete(&mut run, &operator, &["freeze", "backup"], &mut t);
     run.execute(

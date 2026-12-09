@@ -49,3 +49,24 @@ pub fn complete(run: &mut Run, key: &DeviceKey, steps: &[&str], t: &mut i64) {
         run.execute(key, pass(s), at(*t)).unwrap();
     }
 }
+
+pub fn go(step: &str) -> Command {
+    Command::Gate {
+        step: step.into(),
+        decision: nero_runbook::Decision::Go,
+        rationale: "ok".into(),
+    }
+}
+
+/// The run's creator admits another device.
+pub fn invite(run: &mut Run, owner: &DeviceKey, guest: &DeviceKey) {
+    let t = 1 + run.events().len() as i64;
+    run.execute(
+        owner,
+        Command::AddParticipant {
+            device: guest.device_id(),
+        },
+        at(t),
+    )
+    .unwrap();
+}
