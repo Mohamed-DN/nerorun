@@ -34,7 +34,7 @@ protocols (LSP, DAP, Tree-sitter, MCP) plus a native WASM plugin system (section
 | Layer | Proposal | Why | Risk |
 |---|---|---|---|
 | Documents | Plain files (Markdown, YAML, code) | User owns them; any tool can read them | External edits → file watcher + conflict UI |
-| Operational state & events | **Turso Database** (Rust rewrite of SQLite: same file format and SQL, adds MVCC concurrent writes, async I/O) | Modern, Rust-native, SQLite-compatible file, so fallback is cheap | Still maturing — wrap in a `Store` trait; `rusqlite` (classic SQLite) is the fallback with the same files |
+| Operational state, events, CRDT docs | **SQLite ≥ 3.51.3** (WAL, `synchronous=FULL`) by default; **Turso Database** (Rust rewrite of SQLite, MVCC concurrent writes) as opt-in backend behind a `Store` trait until its 1.0 | Updated after research: Turso is still pre-1.0 (0.8.4 stable, Dec 2026); same file format keeps switching cheap | Crash tests run against both backends |
 | Full-text search | **Tantivy** (Rust, Lucene-class, BM25) | Faster and richer than FTS5 at 100k files; rebuildable cache | Separate index to keep consistent → rebuild from files at any time |
 | Vectors (optional) | To evaluate: Turso native vectors vs. a dedicated index | Semantic search is opt-in | Decide after benchmark |
 
@@ -70,8 +70,12 @@ public key, not IP; direct QUIC with NAT hole-punching, relay fallback; encrypte
 across home NAT, mobile networks and corporate networks without opening ports. The VM runs the
 headless `nerod` binary and can also run our own relay.
 
-Open: should the VM be able to **read** the data (server-side search/AI, web access) or be a
-**blind** peer that only stores encrypted blobs? See open questions.
+VM role and security model (updated after research, see
+[research/reliability-and-sync.md](research/reliability-and-sync.md)): the VM is an always-on **peer**,
+never the owner of content. It adds availability (decisive for phones), ordering of the control plane
+only (membership, revocation, exclusive-step claims), compaction safe points, a private relay, backup,
+and optional services. Security is **hybrid**: every workspace is encrypted; the VM is sync-only by
+default and gets a read key only for workspaces you opt in. Full design: [sync-design-draft.md](sync-design-draft.md).
 
 ## 4. Desktop UI
 
