@@ -18,6 +18,8 @@ the product stays generic.
 |---|---|
 | [docs/masterplan-v0.1.md](docs/masterplan-v0.1.md) | Original masterplan (9 Dec 2026), Italian |
 | [docs/architecture-v0.2-draft.md](docs/architecture-v0.2-draft.md) | Rust-first architecture proposal, **under discussion** |
+| [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design, **under discussion** |
+| [docs/research/reliability-and-sync.md](docs/research/reliability-and-sync.md) | Research: production sync systems, always-on peer, security, reliability stack |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open, in the order we will take them |
 
 Decisions get recorded as ADRs in `docs/adr/` once agreed.
