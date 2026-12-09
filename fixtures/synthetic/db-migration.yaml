@@ -1,0 +1,50 @@
+# Synthetic runbook: no real systems, hosts or data.
+id: 0193a5f0-0000-7000-8000-000000000001
+title: Synthetic database migration (demo)
+revision: 1
+steps:
+  - id: freeze
+    title: Announce change freeze
+    kind: manual
+    risk: low
+    expected: Freeze notice acknowledged by the team
+
+  - id: backup
+    title: Take full backup of source database
+    kind: shell
+    risk: medium
+    depends_on: [freeze]
+    command: pg_dump --format=custom --file=backup.dump demo_source
+    expected: backup.dump exists and its checksum is recorded
+    rollback: Nothing to roll back
+
+  - id: go-migrate
+    title: GO / NO-GO for migration
+    kind: gate
+    risk: high
+    depends_on: [backup]
+    expected: Backup verified, window still open
+
+  - id: migrate
+    title: Apply schema migration
+    kind: sql
+    risk: high
+    exclusive: true
+    depends_on: [go-migrate]
+    command: ALTER TABLE demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;
+    expected: Command completes without error
+    rollback: ALTER TABLE demo_orders DROP COLUMN archived;
+
+  - id: verify
+    title: Verify row counts match
+    kind: sql
+    risk: medium
+    depends_on: [migrate]
+    command: SELECT count(*) FROM demo_orders;
+    expected: Count equals pre-migration count
+
+  - id: unfreeze
+    title: Lift change freeze
+    kind: manual
+    risk: low
+    depends_on: [verify]

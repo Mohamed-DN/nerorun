@@ -1,0 +1,142 @@
+//! Signed, hash-chained, append-only event log.
+//!
+//! Every event carries the BLAKE3 hash of its predecessor and is signed with the ed25519 key of
+//! the device that wrote it. Editing, removing or reordering any event — or forging its author —
+//! is detected by [`verify`]. This is tamper *evidence*, not tamper *prevention*: whoever controls
+//! a device key can still write new, correctly signed events, which is why authors are recorded.
+//!
+//! The log is sans-IO: callers pass the timestamp, and persistence lives in `nero-store`.
+
+mod keys;
+
+use jiff::Timestamp;
+use nero_core::DeviceId;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub use keys::DeviceKey;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedEvent<P> {
+    /// 1-based position in the log.
+    pub seq: u64,
+    /// Hex BLAKE3 hash of the previous event; `None` only for the first.
+    pub prev: Option<String>,
+    /// Wall-clock time as reported by the author. Informational: order comes from `seq`.
+    pub at: Timestamp,
+    pub author: DeviceId,
+    pub payload: P,
+    /// Hex BLAKE3 hash over (seq, prev, at, author, payload).
+    pub hash: String,
+    /// Hex ed25519 signature of `hash` by `author`.
+    pub signature: String,
+}
+
+#[derive(Serialize)]
+struct Header<'a, P> {
+    seq: u64,
+    prev: &'a Option<String>,
+    at: &'a Timestamp,
+    author: &'a DeviceId,
+    payload: &'a P,
+}
+
+impl<P: Serialize> SignedEvent<P> {
+    /// Recomputes the hash from the event's content.
+    pub fn compute_hash(&self) -> String {
+        let header = Header {
+            seq: self.seq,
+            prev: &self.prev,
+            at: &self.at,
+            author: &self.author,
+            payload: &self.payload,
+        };
+        let bytes = serde_json::to_vec(&header).expect("event serializes");
+        blake3::hash(&bytes).to_hex().to_string()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum ChainError {
+    #[error("event {seq}: content does not match its hash (edited)")]
+    BadHash { seq: u64 },
+    #[error("event {seq}: signature is not valid for its author")]
+    BadSignature { seq: u64 },
+    #[error("event {seq}: does not link to the previous event")]
+    BrokenLink { seq: u64 },
+    #[error("expected event {expected}, found {found} (removed or reordered)")]
+    Gap { expected: u64, found: u64 },
+}
+
+/// Checks the whole chain: sequence, links, hashes and signatures.
+pub fn verify<P: Serialize>(events: &[SignedEvent<P>]) -> Result<(), ChainError> {
+    let mut prev: Option<&str> = None;
+    for (i, event) in events.iter().enumerate() {
+        let expected = i as u64 + 1;
+        if event.seq != expected {
+            return Err(ChainError::Gap {
+                expected,
+                found: event.seq,
+            });
+        }
+        if event.prev.as_deref() != prev {
+            return Err(ChainError::BrokenLink { seq: event.seq });
+        }
+        if event.compute_hash() != event.hash {
+            return Err(ChainError::BadHash { seq: event.seq });
+        }
+        if !keys::verify_signature(&event.author, &event.hash, &event.signature) {
+            return Err(ChainError::BadSignature { seq: event.seq });
+        }
+        prev = Some(&event.hash);
+    }
+    Ok(())
+}
+
+/// An in-memory append-only log. Events can only be added through [`EventLog::append`].
+#[derive(Clone, Debug)]
+pub struct EventLog<P> {
+    events: Vec<SignedEvent<P>>,
+}
+
+impl<P> Default for EventLog<P> {
+    fn default() -> Self {
+        Self { events: Vec::new() }
+    }
+}
+
+impl<P: Serialize> EventLog<P> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Rebuilds a log from stored events, refusing it if the chain does not verify.
+    pub fn from_events(events: Vec<SignedEvent<P>>) -> Result<Self, ChainError> {
+        verify(&events)?;
+        Ok(Self { events })
+    }
+
+    pub fn append(&mut self, key: &DeviceKey, payload: P, at: Timestamp) -> &SignedEvent<P> {
+        let mut event = SignedEvent {
+            seq: self.events.len() as u64 + 1,
+            prev: self.events.last().map(|e| e.hash.clone()),
+            at,
+            author: key.device_id(),
+            payload,
+            hash: String::new(),
+            signature: String::new(),
+        };
+        event.hash = event.compute_hash();
+        event.signature = key.sign_hex(&event.hash);
+        self.events.push(event);
+        self.events.last().expect("just pushed")
+    }
+
+    pub fn events(&self) -> &[SignedEvent<P>] {
+        &self.events
+    }
+
+    pub fn into_events(self) -> Vec<SignedEvent<P>> {
+        self.events
+    }
+}

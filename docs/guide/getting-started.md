@@ -1,0 +1,87 @@
+# Getting started with `nero` (M1)
+
+M1 is the provable runbook core: no UI, no sync yet. Every action is a signed event in a
+hash-chained log stored with Turso in `.nero/` inside your workspace folder.
+
+## Build
+
+Requires Rust 1.100+ (on Windows also the MSVC C++ build tools).
+
+```sh
+cargo build --release -p nero
+# binary: target/release/nero
+```
+
+> Windows: if the workspace lives in a deep folder, set a short build directory
+> (`CARGO_TARGET_DIR=C:\nrt`) — the MSVC linker cannot write paths longer than 260 characters.
+
+## A run, step by step
+
+```sh
+nero init                                  # creates your device identity and .nero/
+nero validate fixtures/synthetic/db-migration.yaml
+RUN=$(nero run start fixtures/synthetic/db-migration.yaml --quiet)
+
+nero step start $RUN freeze
+nero step pass  $RUN freeze --note "notice sent"
+
+nero step start $RUN backup
+nero step fail  $RUN backup --note "disk full"
+nero step retry $RUN backup                # attempt 2; attempt 1 is kept
+nero step start $RUN backup
+nero step pass  $RUN backup
+
+nero gate go $RUN go-migrate --rationale "self"
+#   × gate `go-migrate` must be approved by someone who did not execute the steps it guards
+```
+
+A second person (here simulated with another identity folder) approves:
+
+```sh
+NERO_HOME=./approver nero init
+NERO_HOME=./approver nero gate go $RUN go-migrate --rationale "backup verified"
+nero step start $RUN migrate
+nero run status $RUN
+```
+
+```
+Synthetic database migration (demo) (rev 1) — run 01a25c10-…
+  PASSED     freeze            0m00s  Announce change freeze
+  PASSED     backup            0m00s  Take full backup of source database  [attempt 2]
+  PASSED     go-migrate        0m00s  GO / NO-GO for migration  [Go by c3fc1e04: backup verified]
+  RUNNING    migrate                  Apply schema migration  [in progress · outcome not recorded yet]
+  PENDING    verify                   Verify row counts match
+  PENDING    unfreeze                 Lift change freeze
+```
+
+```sh
+nero run verify $RUN
+# verified: 10 events, chain and signatures intact, authors c3fc1e04, f8b503c8
+nero run export $RUN -o evidence.json      # evidence pack: state + signed events
+```
+
+## Writing a runbook
+
+```yaml
+id: 0193a5f0-0000-7000-8000-000000000001   # UUID, stable across revisions
+title: My procedure
+revision: 1
+steps:
+  - id: backup
+    title: Take a backup
+    kind: shell            # manual | shell | sql | gate
+    risk: medium           # low | medium | high
+    depends_on: []
+    command: pg_dump …     # shown to the operator; M1 never executes it
+    expected: backup file exists
+    rollback: nothing to roll back
+  - id: go
+    title: GO / NO-GO
+    kind: gate
+    depends_on: [backup]
+    distinct_approver: true   # default; set false for solo runbooks
+```
+
+Rules the engine enforces: dependencies form a DAG (cycles rejected with the steps named); a step
+starts only when its dependencies **passed** (skipped does not count); retry opens a new attempt;
+gates are decided, not started; reopening never marks a running step as passed.

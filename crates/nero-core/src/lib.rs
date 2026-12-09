@@ -1,0 +1,13 @@
+//! NERORUN domain core.
+//!
+//! Pure types with no I/O: identifiers, runbook definitions and the step state machine.
+//! Everything that touches the network, the disk or the clock lives in other crates, so this
+//! code can run unchanged inside deterministic simulations.
+
+pub mod ids;
+pub mod runbook;
+pub mod state;
+
+pub use ids::{DeviceId, RunId, RunbookId, StepId};
+pub use runbook::{DefinitionError, Risk, Runbook, StepDef, StepKind};
+pub use state::{InvalidTransition, StepState, Transition};

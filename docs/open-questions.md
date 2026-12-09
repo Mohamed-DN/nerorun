@@ -1,18 +1,22 @@
 # Open questions
 
-In the order we plan to take them. Each answer becomes an ADR in `docs/adr/`.
+Each answer becomes an ADR in `docs/adr/`.
 
-1. **Who syncs?** One person across their own devices, or a team sharing workspaces (roles, approvals
-   by different people, revoking access)? Changes identity, encryption and permission design.
-2. ~~VM: trusted or blind?~~ Proposal after research: **hybrid** — all workspaces encrypted, VM
-   sync-only by default, read key granted per workspace. Awaiting confirmation.
-3. **Plugin compatibility:** accept dropping the VS Code/Theia extension host in favour of
-   LSP/DAP/Tree-sitter + WASM plugins?
-4. **Desktop UI:** Tauri 2 first (proposed) or native GPUI from day one?
-5. ~~Database~~ **Decided:** Turso Database, behind a `Store` trait, SQLite as emergency fallback.
-   Deployment: two consolidating modes, with and without an always-on node — see
-   [deployment-modes-draft.md](deployment-modes-draft.md).
-6. **First milestone:** what is the smallest thing you want to use for real (proposed: runbook
-   engine + CLI + crash-safe event log, no UI)?
-7. **License:** Apache-2.0, or MIT/Apache-2.0 dual (Rust ecosystem convention)? Public from day one?
-8. **Name:** NERORUN is provisional — collision and trademark check pending.
+## Decided
+
+- **Core language and shape:** Rust core + thin clients, no VS Code extension host → ADR 0001.
+- **Database:** Turso Database, pinned, behind a `Store` trait → ADR 0002.
+- **First milestone:** provable runbook core (signed log, gates, evidence pack, CLI) → ADR 0003, plan M1.
+- **Sync model and VM:** local-first, always-on node as roles, Mode A (node) / Mode B (mailbox),
+  hybrid encryption → ADR 0004.
+- **Networking:** built-in mesh + own domain / VPN / LAN on-ramps → ADR 0005.
+- **License:** Apache-2.0 (masterplan proposal), public repository.
+
+## Still open
+
+1. **Who syncs first?** One person across devices (current assumption) or teams from day one.
+2. **Desktop UI framework:** Tauri 2 + web editor (mature) vs GPUI (native, fastest) vs other —
+   to be decided with a design spike after M1.
+3. **Device key storage:** OS credential store crate choice (Windows Credential Manager, macOS
+   Keychain, Secret Service).
+4. **Name:** NERORUN is provisional — collision and trademark check pending.

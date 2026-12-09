@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/Mohamed-DN/nerorun"
+
+[workspace.dependencies]
+nero-core = { path = "crates/nero-core" }
+nero-log = { path = "crates/nero-log" }
+nero-runbook = { path = "crates/nero-runbook" }
+nero-store = { path = "crates/nero-store" }
+
+blake3 = "1.8"
+ed25519-dalek = "3.0"
+getrandom = "0.3"
+jiff = { version = "1.1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+thiserror = "2"
+uuid = { version = "1.29", features = ["v7", "serde"] }
+hex = "0.4"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros"] }
+clap = { version = "4.6", features = ["derive"] }
+miette = { version = "7.6", features = ["fancy"] }
+directories = "6"
+
+# dev
+proptest = "1.12"
+tempfile = "3.27"
+assert_cmd = "2.2"
+predicates = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

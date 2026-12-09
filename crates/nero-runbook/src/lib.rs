@@ -1,0 +1,17 @@
+//! Runbook engine.
+//!
+//! Event sourcing: a [`Command`] is validated against the current [`RunState`] and, if accepted,
+//! becomes a signed [`RunEvent`] in the run's hash-chained log. The state is never stored: it is
+//! always derived by replaying the log, so reopening after a crash yields exactly what was
+//! recorded — and a step that was running stays running until a person records its outcome.
+
+mod error;
+mod event;
+pub mod report;
+mod run;
+mod state;
+
+pub use error::RunError;
+pub use event::{Command, Decision, RunEvent};
+pub use run::Run;
+pub use state::{Attempt, GateRecord, Note, RunState, StepView};

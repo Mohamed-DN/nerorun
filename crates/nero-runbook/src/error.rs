@@ -1,0 +1,33 @@
+use nero_core::{InvalidTransition, StepId, StepKind};
+use nero_log::ChainError;
+use thiserror::Error;
+
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum RunError {
+    #[error("the run's history does not verify: {0}")]
+    Chain(#[from] ChainError),
+    #[error("this log does not start with a run")]
+    NotARun,
+    #[error("the recorded runbook does not match its recorded hash")]
+    RunbookHashMismatch,
+    #[error("step `{0}` does not exist in this runbook")]
+    UnknownStep(StepId),
+    #[error("step `{step}` is a {kind:?} step; use the matching command")]
+    WrongKind { step: StepId, kind: StepKind },
+    #[error("step `{step}` is waiting on: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]
+    DependenciesNotMet {
+        step: StepId,
+        waiting_on: Vec<StepId>,
+    },
+    #[error("step `{step}`: {source}")]
+    InvalidTransition {
+        step: StepId,
+        source: InvalidTransition,
+    },
+    #[error("gate `{step}` must be approved by someone who did not execute the steps it guards")]
+    ApproverIsExecutor { step: StepId },
+    #[error("the run is cancelled; nothing more can be recorded")]
+    RunClosed,
+    #[error("inconsistent history: {0}")]
+    Corrupt(String),
+}

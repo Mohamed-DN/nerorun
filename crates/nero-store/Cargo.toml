@@ -1,0 +1,25 @@
+[package]
+name = "nero-store"
+description = "NERORUN persistence: append-only event storage behind a Store trait (Turso + in-memory)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+nero-core.workspace = true
+nero-log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# Pinned: pre-1.0 engine (ADR 0002). Upgrade deliberately, with the crash tests.
+turso = { version = "=0.8.4", default-features = false }
+
+[dev-dependencies]
+jiff.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
