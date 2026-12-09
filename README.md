@@ -44,6 +44,7 @@ Full walkthrough: [docs/guide/getting-started.md](docs/guide/getting-started.md)
 | [docs/research/reliability-and-sync.md](docs/research/reliability-and-sync.md) | Production sync systems, security, reliability stack |
 | [docs/masterplan-v0.1.md](docs/masterplan-v0.1.md) | Original masterplan (Italian) |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open |
+| [docs/ideas.md](docs/ideas.md) | Ideas to improve later (not planned yet) |
 
 ## Rules for this repository
 

@@ -1,0 +1,28 @@
+[package]
+name = "nero-desktop"
+publish = false
+description = "NERORUN desktop app (Tauri 2): the run cockpit over the Rust core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+nero-core.workspace = true
+nero-log.workspace = true
+nero-runbook.workspace = true
+nero-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
