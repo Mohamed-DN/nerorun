@@ -6,62 +6,59 @@
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use nero_core::RunId;
 use nero_log::{DeviceKey, Head};
 
-fn home() -> Result<PathBuf> {
+use crate::Error;
+
+/// Where this device keeps its key and the heads it has seen: `$NERO_HOME`, or the user's data
+/// directory. Never inside a workspace, so deleting events from a workspace cannot also delete
+/// the device's memory of them.
+pub fn home() -> Result<PathBuf, Error> {
     if let Some(dir) = std::env::var_os("NERO_HOME") {
         return Ok(PathBuf::from(dir));
     }
     directories::ProjectDirs::from("dev", "nerorun", "nerorun")
         .map(|d| d.data_dir().to_path_buf())
-        .ok_or_else(|| miette!("cannot find a home directory for the device key"))
+        .ok_or(Error::NoHome)
 }
 
-fn key_path() -> Result<PathBuf> {
+fn key_path() -> Result<PathBuf, Error> {
     Ok(home()?.join("device.key"))
 }
 
-fn parse_key(text: &str, path: &Path) -> Result<DeviceKey> {
-    let damaged = || {
-        miette!(
-            help = "restore the file from a backup; it was not replaced",
-            "device key at {} is damaged",
-            path.display()
-        )
-    };
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+fn parse_key(text: &str, path: &Path) -> Result<DeviceKey, Error> {
+    let damaged = || Error::DamagedKey(path.to_path_buf());
     let bytes = hex::decode(text.trim()).map_err(|_| damaged())?;
     let secret: [u8; 32] = bytes.try_into().map_err(|_| damaged())?;
     Ok(DeviceKey::from_bytes(&secret))
 }
 
-pub fn load() -> Result<DeviceKey> {
+/// This device's key. Fails if there is none yet; see [`load_or_create`].
+pub fn load() -> Result<DeviceKey, Error> {
     let path = key_path()?;
     match std::fs::read_to_string(&path) {
         Ok(text) => parse_key(&text, &path),
-        Err(e) if e.kind() == ErrorKind::NotFound => Err(miette!(
-            help = "run `nero init` to create this device's identity",
-            "no device identity"
-        )),
-        Err(e) => Err(e)
-            .into_diagnostic()
-            .wrap_err_with(|| format!("cannot read the device key at {}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::NoIdentity),
+        Err(e) => Err(io(&path)(e)),
     }
 }
 
 /// Loads the key, creating one only if none exists. An unreadable or damaged key is an error:
 /// replacing it would orphan every event this device has signed.
-pub fn load_or_create() -> Result<DeviceKey> {
+pub fn load_or_create() -> Result<DeviceKey, Error> {
     let path = key_path()?;
     match std::fs::read_to_string(&path) {
         Ok(text) => return parse_key(&text, &path),
         Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(e)
-                .into_diagnostic()
-                .wrap_err_with(|| format!("cannot read the device key at {}", path.display()));
-        }
+        Err(e) => return Err(io(&path)(e)),
     }
     let key = DeviceKey::generate();
     write_private(&path, hex::encode(key.to_bytes()).as_bytes(), true)?;
@@ -70,11 +67,9 @@ pub fn load_or_create() -> Result<DeviceKey> {
 
 /// Writes through a temporary file and a rename, so a crash never leaves half a file. With
 /// `create_new`, an existing file is never overwritten.
-fn write_private(path: &Path, bytes: &[u8], create_new: bool) -> Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| miette!("{} has no parent folder", path.display()))?;
-    std::fs::create_dir_all(dir).into_diagnostic()?;
+fn write_private(path: &Path, bytes: &[u8], create_new: bool) -> Result<(), Error> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).map_err(io(dir))?;
     let tmp = path.with_extension("tmp");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -83,39 +78,41 @@ fn write_private(path: &Path, bytes: &[u8], create_new: bool) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&tmp).into_diagnostic()?;
-    file.write_all(bytes).into_diagnostic()?;
-    file.sync_all().into_diagnostic()?;
+    let mut file = options.open(&tmp).map_err(io(&tmp))?;
+    file.write_all(bytes).map_err(io(&tmp))?;
+    file.sync_all().map_err(io(&tmp))?;
     drop(file);
     if create_new && path.exists() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(miette!(
-            "{} appeared while it was being created",
-            path.display()
-        ));
+        return Err(Error::Damaged {
+            path: path.to_path_buf(),
+            reason: "it appeared while it was being created".into(),
+        });
     }
-    std::fs::rename(&tmp, path).into_diagnostic()
+    std::fs::rename(&tmp, path).map_err(io(path))
 }
 
-fn head_path(run: RunId) -> Result<PathBuf> {
+fn head_path(run: RunId) -> Result<PathBuf, Error> {
     Ok(home()?.join("heads").join(format!("{run}.json")))
 }
 
 /// The last head of `run` this device saw, if any.
-pub fn seen_head(run: RunId) -> Result<Option<Head>> {
+pub fn seen_head(run: RunId) -> Result<Option<Head>, Error> {
     let path = head_path(run)?;
     match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text)
-            .into_diagnostic()
-            .wrap_err_with(|| format!("{} is damaged", path.display()))
-            .map(Some),
+            .map(Some)
+            .map_err(|e| Error::Damaged {
+                path,
+                reason: e.to_string(),
+            }),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).into_diagnostic(),
+        Err(e) => Err(io(&path)(e)),
     }
 }
 
 /// Remembers `head` as the newest state of `run` this device has seen.
-pub fn remember_head(run: RunId, head: &Head) -> Result<()> {
-    let text = serde_json::to_vec(head).into_diagnostic()?;
+pub fn remember_head(run: RunId, head: &Head) -> Result<(), Error> {
+    let text = serde_json::to_vec(head).expect("a head serializes");
     write_private(&head_path(run)?, &text, false)
 }

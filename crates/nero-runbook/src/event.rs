@@ -8,6 +8,16 @@ pub enum Decision {
     NoGo,
 }
 
+/// What a participant may do in a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// A person: may do everything the runbook rules allow.
+    Operator,
+    /// An AI agent with its own key: may only execute steps marked `agent: true` and add notes.
+    Agent,
+}
+
 /// What an operator asks for. Validated before anything is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -42,6 +52,7 @@ pub enum Command {
     /// Admits another device to the run. Only the run's creator may do this.
     AddParticipant {
         device: DeviceId,
+        role: Role,
     },
     Cancel {
         reason: String,
@@ -95,6 +106,7 @@ pub enum RunEvent {
     },
     ParticipantAdded {
         device: DeviceId,
+        role: Role,
     },
 }
 
@@ -120,7 +132,7 @@ impl RunEvent {
                 rationale,
             },
             RunEvent::RunCancelled { reason } => Command::Cancel { reason },
-            RunEvent::ParticipantAdded { device } => Command::AddParticipant { device },
+            RunEvent::ParticipantAdded { device, role } => Command::AddParticipant { device, role },
         })
     }
 }

@@ -4,7 +4,7 @@ use nero_log::SignedEvent;
 use serde::Serialize;
 
 use crate::error::RunError;
-use crate::event::{Command, Decision, RunEvent};
+use crate::event::{Command, Decision, Role, RunEvent};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Attempt {
@@ -91,6 +91,8 @@ pub struct RunState {
     pub created_by: DeviceId,
     /// Devices allowed to write to this run; the creator first.
     pub participants: Vec<DeviceId>,
+    /// The subset of participants that are AI agents.
+    pub agents: Vec<DeviceId>,
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
@@ -153,6 +155,7 @@ impl RunState {
             created_at,
             created_by,
             participants: vec![created_by],
+            agents: Vec::new(),
             steps,
             cancelled: None,
         }
@@ -201,6 +204,9 @@ impl RunState {
         }
         if !self.participants.contains(&actor) {
             return Err(RunError::NotAParticipant(actor));
+        }
+        if self.agents.contains(&actor) {
+            self.check_agent(&command)?;
         }
         let check = |id: &StepId, transition: Transition| -> Result<&StepView, RunError> {
             let step = self
@@ -316,13 +322,50 @@ impl RunState {
                 }
             }
             Command::Cancel { reason } => RunEvent::RunCancelled { reason },
-            Command::AddParticipant { device } => {
+            Command::AddParticipant { device, role } => {
                 if actor != self.created_by {
                     return Err(RunError::OnlyCreatorInvites);
                 }
-                RunEvent::ParticipantAdded { device }
+                RunEvent::ParticipantAdded { device, role }
             }
         })
+    }
+
+    /// The role of a device in this run, if it is a participant.
+    pub fn role_of(&self, device: DeviceId) -> Option<Role> {
+        if self.agents.contains(&device) {
+            Some(Role::Agent)
+        } else if self.participants.contains(&device) {
+            Some(Role::Operator)
+        } else {
+            None
+        }
+    }
+
+    /// What an AI agent may do: execute steps marked for agents, and add notes. Nothing else.
+    fn check_agent(&self, command: &Command) -> Result<(), RunError> {
+        let deny = |action: &str| {
+            Err(RunError::AgentNotAllowed {
+                action: action.to_owned(),
+            })
+        };
+        match command {
+            Command::Start { step }
+            | Command::Pass { step, .. }
+            | Command::Fail { step, .. }
+            | Command::Retry { step } => match self.step(step) {
+                Some(view) if view.def.agent => Ok(()),
+                Some(_) => deny(&format!(
+                    "execute step `{step}`: it is not marked for agents"
+                )),
+                None => Err(RunError::UnknownStep(step.clone())),
+            },
+            Command::Note { .. } => Ok(()),
+            Command::Gate { .. } => deny("decide gates"),
+            Command::Skip { .. } => deny("skip steps"),
+            Command::Cancel { .. } => deny("cancel runs"),
+            Command::AddParticipant { .. } => deny("add participants"),
+        }
     }
 
     /// All steps `step` depends on, directly or transitively.
@@ -448,9 +491,12 @@ impl RunState {
                 }
                 return Ok(());
             }
-            RunEvent::ParticipantAdded { device } => {
+            RunEvent::ParticipantAdded { device, role } => {
                 if !self.participants.contains(device) {
                     self.participants.push(*device);
+                    if *role == Role::Agent {
+                        self.agents.push(*device);
+                    }
                 }
             }
         }

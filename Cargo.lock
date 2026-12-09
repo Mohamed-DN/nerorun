@@ -1574,6 +1574,7 @@ dependencies = [
  "nero-log",
  "nero-runbook",
  "nero-store",
+ "nero-workspace",
  "predicates",
  "serde_json",
  "tempfile",
@@ -1635,6 +1636,24 @@ dependencies = [
  "thiserror",
  "tokio",
  "turso",
+]
+
+[[package]]
+name = "nero-workspace"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "hex",
+ "jiff",
+ "miette",
+ "nero-core",
+ "nero-log",
+ "nero-runbook",
+ "nero-store",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

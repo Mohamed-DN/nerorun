@@ -101,6 +101,7 @@ fn a_gate_cannot_pass_without_a_decision() {
         vec![
             RunEvent::ParticipantAdded {
                 device: other.device_id(),
+                role: nero_runbook::Role::Operator,
             },
             started("freeze", 1),
             passed("freeze", 1),
@@ -184,7 +185,8 @@ fn strangers_are_refused_live_and_only_the_creator_invites() {
         run.execute(
             &guest,
             Command::AddParticipant {
-                device: stranger.device_id()
+                device: stranger.device_id(),
+                role: nero_runbook::Role::Operator,
             },
             at(2)
         ),

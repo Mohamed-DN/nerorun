@@ -1,0 +1,28 @@
+[package]
+name = "nero-workspace"
+publish = false
+description = "NERORUN workspace: the .nero folder, this device's identity, and safe loading/recording of runs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+nero-core.workspace = true
+nero-log.workspace = true
+nero-runbook.workspace = true
+nero-store.workspace = true
+directories.workspace = true
+hex.workspace = true
+jiff.workspace = true
+miette.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

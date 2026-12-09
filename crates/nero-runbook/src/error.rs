@@ -36,4 +36,6 @@ pub enum RunError {
     NotAParticipant(DeviceId),
     #[error("only the device that created the run can add participants")]
     OnlyCreatorInvites,
+    #[error("AI agents may not {action}")]
+    AgentNotAllowed { action: String },
 }

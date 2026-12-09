@@ -51,6 +51,10 @@ pub struct StepDef {
     /// For gates: the approver must not be an executor of the steps the gate depends on.
     #[serde(default = "default_true")]
     pub distinct_approver: bool,
+    /// An AI agent participant may execute this step (start, pass, fail, retry). Agents can never
+    /// decide gates, skip, cancel or invite, whatever this flag says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

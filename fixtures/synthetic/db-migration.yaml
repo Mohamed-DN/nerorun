@@ -39,6 +39,7 @@ steps:
     title: Verify row counts match
     kind: sql
     risk: medium
+    agent: true
     depends_on: [migrate]
     command: SELECT count(*) FROM demo_orders;
     expected: Count equals pre-migration count

@@ -14,6 +14,7 @@ nero-core = { path = "crates/nero-core" }
 nero-log = { path = "crates/nero-log" }
 nero-runbook = { path = "crates/nero-runbook" }
 nero-store = { path = "crates/nero-store" }
+nero-workspace = { path = "crates/nero-workspace" }
 
 blake3 = "1.8"
 ed25519-dalek = "3.0"

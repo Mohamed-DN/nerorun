@@ -1,16 +1,14 @@
 //! `nero` — run provable runbooks from the command line.
 
-mod identity;
 mod status;
 
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
-use nero_core::{DeviceId, RunId, Runbook};
-use nero_log::Head;
-use nero_runbook::{Command, Decision, Run, report};
-use nero_store::{Store, TursoStore};
+use nero_core::{DeviceId, RunId};
+use nero_runbook::{Command, Decision, Role, Run, report};
+use nero_workspace::{Workspace, identity, read_runbook};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -80,6 +78,9 @@ enum RunCmd {
     Invite {
         run: RunId,
         device: String,
+        /// Admit the device as an AI agent: it may only execute steps marked `agent: true`.
+        #[arg(long)]
+        agent: bool,
     },
     Cancel {
         run: RunId,
@@ -139,74 +140,14 @@ enum GateCmd {
     },
 }
 
-const WORKSPACE_DIR: &str = ".nero";
-
-fn db_path() -> Result<PathBuf> {
-    let dir = Path::new(WORKSPACE_DIR);
-    if !dir.is_dir() {
-        return Err(miette!(
-            help = "run `nero init` in this folder first",
-            "no NERORUN workspace here"
-        ));
-    }
-    Ok(dir.join("nero.db"))
+async fn workspace() -> Result<Workspace> {
+    Ok(Workspace::open(Path::new(".")).await?)
 }
 
-async fn open_store() -> Result<TursoStore> {
-    TursoStore::open(db_path()?).await.into_diagnostic()
-}
-
-async fn load_run(store: &TursoStore, id: RunId) -> Result<Run> {
-    let events = store.load(id).await.into_diagnostic()?;
-    if events.is_empty() {
-        return Err(miette!("no run with id {id}"));
-    }
-    let run = Run::open(events)
-        .into_diagnostic()
-        .wrap_err("cannot open run")?;
-    if run.id() != id {
-        return Err(miette!(
-            "the history stored under {id} belongs to run {}",
-            run.id()
-        ));
-    }
-    // The chain cannot show that its newest events were deleted; this device's memory can.
-    if let Some(seen) = identity::seen_head(id)? {
-        seen.check(run.events())
-            .into_diagnostic()
-            .wrap_err("this run's history is not the one this device saw")?;
-    }
-    remember(&run)?;
-    Ok(run)
-}
-
-fn remember(run: &Run) -> Result<()> {
-    match Head::of(run.events()) {
-        Some(head) => identity::remember_head(run.id(), &head),
-        None => Ok(()),
-    }
-}
-
-/// Loads the run, applies one command, persists the new event.
-async fn record(run_id: RunId, command: Command) -> Result<Run> {
+/// Loads the run, applies one command signed by this device, persists the new event.
+async fn record(run: RunId, command: Command) -> Result<Run> {
     let key = identity::load()?;
-    let store = open_store().await?;
-    let mut run = load_run(&store, run_id).await?;
-    let event = run
-        .execute(&key, command, jiff::Timestamp::now())
-        .into_diagnostic()?;
-    store.append(run_id, event).await.into_diagnostic()?;
-    remember(&run)?;
-    Ok(run)
-}
-
-fn read_runbook(file: &Path) -> Result<Runbook> {
-    let src = std::fs::read_to_string(file)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("cannot read {}", file.display()))?;
-    Runbook::from_yaml(&src)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("{} is not a valid runbook", file.display()))
+    Ok(workspace().await?.record(&key, run, command).await?)
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -215,10 +156,12 @@ async fn main() -> Result<()> {
     match cli.command {
         Cmd::Init => {
             let key = identity::load_or_create()?;
-            std::fs::create_dir_all(WORKSPACE_DIR).into_diagnostic()?;
-            open_store().await?;
+            let ws = Workspace::init(Path::new(".")).await?;
             println!("device {}", key.device_id());
-            println!("workspace {}", Path::new(WORKSPACE_DIR).display());
+            println!(
+                "workspace {}",
+                ws.root().join(nero_workspace::DIR).display()
+            );
         }
         Cmd::Whoami => println!("{}", identity::load()?.device_id()),
         Cmd::Pack(PackCmd::Verify { file }) => {
@@ -317,13 +260,7 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
         RunCmd::Start { file, quiet } => {
             let runbook = read_runbook(&file)?;
             let key = identity::load()?;
-            let store = open_store().await?;
-            let run = Run::create(&key, runbook, jiff::Timestamp::now());
-            store
-                .append(run.id(), &run.events()[0])
-                .await
-                .into_diagnostic()?;
-            remember(&run)?;
+            let run = workspace().await?.start_run(&key, runbook).await?;
             if quiet {
                 println!("{}", run.id());
             } else {
@@ -332,10 +269,10 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             }
         }
         RunCmd::List => {
-            let store = open_store().await?;
-            for id in store.runs().await.into_diagnostic()? {
+            let ws = workspace().await?;
+            for id in ws.run_ids().await? {
                 // One damaged run must not hide the others.
-                match load_run(&store, id).await {
+                match ws.load_run(id).await {
                     Ok(run) => {
                         let s = run.state();
                         println!("{id}  {}  rev {}  {}", s.created_at, s.revision, s.title);
@@ -345,12 +282,13 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             }
         }
         RunCmd::Status { run } => {
-            let store = open_store().await?;
-            print!("{}", status::render(load_run(&store, run).await?.state()));
+            print!(
+                "{}",
+                status::render(workspace().await?.load_run(run).await?.state())
+            );
         }
         RunCmd::Verify { run } => {
-            let store = open_store().await?;
-            let run = load_run(&store, run).await?; // opening verifies the whole chain
+            let run = workspace().await?.load_run(run).await?; // opening verifies the whole chain
             let authors: std::collections::BTreeSet<_> =
                 run.events().iter().map(|e| e.author.short()).collect();
             println!(
@@ -360,8 +298,7 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             );
         }
         RunCmd::Export { run, output } => {
-            let store = open_store().await?;
-            let pack = report::evidence_pack(&load_run(&store, run).await?);
+            let pack = report::evidence_pack(&workspace().await?.load_run(run).await?);
             let text = serde_json::to_string_pretty(&pack).into_diagnostic()?;
             match output {
                 Some(path) => {
@@ -371,14 +308,15 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 None => println!("{text}"),
             }
         }
-        RunCmd::Invite { run, device } => {
+        RunCmd::Invite { run, device, agent } => {
             let device = DeviceId::from_hex(device.trim()).ok_or_else(|| {
                 miette!(
                     help = "ask the other person to run `nero whoami`",
                     "expected a 64-character device id"
                 )
             })?;
-            record(run, Command::AddParticipant { device }).await?;
+            let role = if agent { Role::Agent } else { Role::Operator };
+            record(run, Command::AddParticipant { device, role }).await?;
             println!("device {} can now record in this run", device.short());
         }
         RunCmd::Cancel { run, reason } => {
