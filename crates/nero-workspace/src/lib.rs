@@ -23,6 +23,13 @@ pub use nero_sync;
 /// The folder inside a workspace that holds NERORUN's data.
 pub const DIR: &str = ".nero";
 
+/// The largest runbook file read, in bytes. Real runbooks are a few KB.
+pub const MAX_RUNBOOK_FILE: u64 = 4 * 1024 * 1024;
+
+/// The longest note, reason or rationale recorded, in bytes. Longer output belongs in an
+/// attachment, not in a signed event every device must carry.
+pub const MAX_NOTE: usize = 64 * 1024;
+
 #[derive(Debug, Error, Diagnostic)]
 pub enum Error {
     #[error("no NERORUN workspace in {}", .0.display())]
@@ -63,6 +70,9 @@ pub enum Error {
     },
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error("{what} is {size} bytes, more than the {max} allowed")]
+    #[diagnostic(help("shorten it; long output belongs in a file next to the run, not in a note"))]
+    TooLarge { what: String, size: u64, max: u64 },
     #[error("no run with id {0}")]
     NoSuchRun(RunId),
     #[error("the history stored under {requested} belongs to run {found}")]
@@ -93,6 +103,19 @@ pub enum Error {
 
 /// Reads and validates a runbook file.
 pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
+    let size = std::fs::metadata(path)
+        .map_err(|source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        })?
+        .len();
+    if size > MAX_RUNBOOK_FILE {
+        return Err(Error::TooLarge {
+            what: path.display().to_string(),
+            size,
+            max: MAX_RUNBOOK_FILE,
+        });
+    }
     let src = std::fs::read_to_string(path).map_err(|source| Error::Io {
         path: path.to_path_buf(),
         source,
@@ -185,6 +208,13 @@ impl Workspace {
 
     /// Loads the run, applies one command signed by `key`, persists the new event.
     pub async fn record(&self, key: &DeviceKey, id: RunId, command: Command) -> Result<Run, Error> {
+        if let Some(text) = command.text().filter(|t| t.len() > MAX_NOTE) {
+            return Err(Error::TooLarge {
+                what: "the text".into(),
+                size: text.len() as u64,
+                max: MAX_NOTE as u64,
+            });
+        }
         let mut run = self.load_run(id).await?;
         let event = run
             .execute(key, command, jiff::Timestamp::now())

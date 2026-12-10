@@ -75,3 +75,25 @@ fn two_homes_have_two_keys() {
     assert_ne!(ka.device_id(), kb.device_id());
     assert_eq!(store.len(), 2);
 }
+
+#[test]
+fn processes_creating_an_identity_at_once_end_with_the_same_key() {
+    for choice in [KeyStorage::File, KeyStorage::Os] {
+        let home = tempfile::tempdir().unwrap();
+        let store = MemorySecrets::default();
+        let ids: Vec<_> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    let (home, store) = (home.path(), &store);
+                    s.spawn(move || {
+                        identity::load_or_create_with(home, store, choice)
+                            .unwrap()
+                            .device_id()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert!(ids.iter().all(|id| *id == ids[0]), "{choice:?}: {ids:?}");
+    }
+}

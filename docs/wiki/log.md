@@ -65,3 +65,11 @@ docs/evaluation/2026-12-universal-workspace.md: NERORUN stays provable operation
 runbooks moves up to M3; four security claims confirmed in code (identity race, hard-link
 dependency, no size caps, bundling off) and queued as phase 6a; plugin-compatibility layers,
 general editor/spreadsheet/SQL client/Second Brain rejected.
+
+## [2026-12-10] ingest | Phase 6a: safe writes and limits
+`nero_sync::files::create_only`: temp file + hard link, falling back to exclusive create of the
+final name where links are missing; `replace` for files only this device rewrites (random temp
+names: the old fixed `.tmp` name was shared by concurrent writers). Identity creation races end
+with one key; migration resumes safely. Caps: runbook 4 MB, mailbox file 16 MB, note 64 KB.
+A half-written mailbox file under the final name is kept and the events go under another name.
+SECURITY.md added.

@@ -24,3 +24,7 @@ Each lesson names the check that now catches it, when there is one.
 - **New rules on the runbook must not break stored runs.** Replay re-validates `RunCreated`, so an
   authoring rule goes in `from_yaml` (`check_agent_risk`), not in `validate`. New optional fields
   use `skip_serializing_if` so runbook hashes and golden fixtures do not change.
+- A fixed temporary name (`path.with_extension("tmp")`) is shared by concurrent writers: always
+  use a random temporary name next to the target.
+- "Check exists, then rename" is a race; `rename` replaces. Create-only means `create_new` or a
+  hard link from a complete temporary file.

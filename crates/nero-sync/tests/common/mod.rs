@@ -138,3 +138,17 @@ pub fn settle(devices: &mut [&mut Device], mailbox: &Mailbox, run: RunId) -> Vec
     }
     panic!("devices did not converge in 10 rounds");
 }
+
+/// Two devices holding the same freshly created run, and the mailbox they synced it through.
+pub fn pair() -> (Device, Device, RunId, Mailbox, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let mailbox = Mailbox::open(dir.path().join("box")).unwrap();
+    let mut a = Device::new();
+    let b = Device::new();
+    let run = a.create(&[&b]);
+    a.sync(&mailbox, run);
+    let mut b = b;
+    b.sync(&mailbox, run);
+    assert_eq!(a.chain, b.chain);
+    (a, b, run, mailbox, dir)
+}

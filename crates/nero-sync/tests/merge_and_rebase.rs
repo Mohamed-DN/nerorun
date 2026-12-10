@@ -22,18 +22,6 @@ fn notes(device: &Device) -> Vec<String> {
 }
 
 /// A and B both hold the run, then work apart.
-fn pair() -> (Device, Device, nero_core::RunId, Mailbox, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let mailbox = Mailbox::open(dir.path().join("box")).unwrap();
-    let mut a = Device::new();
-    let mut b = Device::new();
-    let run = a.create(&[&b]);
-    a.sync(&mailbox, run);
-    b.sync(&mailbox, run);
-    assert_eq!(a.chain, b.chain);
-    (a, b, run, mailbox, dir)
-}
-
 #[test]
 fn a_new_device_receives_the_whole_run() {
     let (a, b, _, _, _dir) = pair();

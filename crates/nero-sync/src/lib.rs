@@ -21,11 +21,12 @@
 //! you trust), direct device-to-device transport, and exclusive-step claims. See
 //! `docs/adr/0009-sync-of-runs.md`.
 
+pub mod files;
 mod mailbox;
 mod merge;
 mod rebase;
 
-pub use mailbox::{Fetched, Mailbox, MailboxError};
+pub use mailbox::{Fetched, MAX_MAILBOX_FILE, Mailbox, MailboxError};
 pub use merge::{MergeError, Merged, merge};
 pub use rebase::{Conflict, Rebased, Reconciled, SyncError, rebase, reconcile};
 

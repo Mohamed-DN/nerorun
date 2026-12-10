@@ -65,6 +65,21 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// The free text a person or agent typed into this command (notes, reasons, rationales).
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Command::Pass { note, .. } | Command::Fail { note, .. } => note.as_deref(),
+            Command::Skip { reason, .. }
+            | Command::RevokeParticipant { reason, .. }
+            | Command::Cancel { reason } => Some(reason),
+            Command::Note { text, .. } => Some(text),
+            Command::Gate { rationale, .. } => Some(rationale),
+            Command::Start { .. } | Command::Retry { .. } | Command::AddParticipant { .. } => None,
+        }
+    }
+}
+
 /// What was recorded. Payload of the signed log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]

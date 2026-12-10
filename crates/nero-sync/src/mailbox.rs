@@ -1,10 +1,11 @@
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use nero_core::{DeviceId, RunId};
 use thiserror::Error;
 
 use crate::Event;
+use crate::files::{self, Created};
 
 const MARKER: &str = "nerorun-mailbox";
 const MARKER_TEXT: &str = "NERORUN mailbox, format 1.\n\
@@ -23,6 +24,10 @@ pub enum MailboxError {
         source: std::io::Error,
     },
 }
+
+/// The largest mailbox file read, in bytes. Real files hold a few events of a few KB each; a larger one
+/// is reported as unreadable, never loaded into memory.
+pub const MAX_MAILBOX_FILE: u64 = 16 * 1024 * 1024;
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> MailboxError + '_ {
     move |source| MailboxError::Io {
@@ -119,8 +124,10 @@ impl Mailbox {
         }
         files.sort();
         for path in files {
-            let parsed = std::fs::read(&path)
-                .ok()
+            let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_MAILBOX_FILE);
+            let parsed = small
+                .then(|| std::fs::read(&path).ok())
+                .flatten()
                 .and_then(|bytes| serde_json::from_slice::<Vec<Event>>(&bytes).ok());
             match parsed {
                 Some(events) => out.events.extend(events),
@@ -150,27 +157,23 @@ impl Mailbox {
             &blake3_of(events)[..16]
         );
         let path = dir.join(name);
-        if path.exists() {
-            return Ok(Some(path));
-        }
-        // Write a private temporary file, then link it into place: the final name either does
-        // not exist or holds the complete file, and an existing file is never replaced.
-        let mut nonce = [0u8; 8];
-        getrandom::fill(&mut nonce).map_err(|e| io(&dir)(std::io::Error::other(e.to_string())))?;
-        let tmp = dir.join(format!(".tmp-{}", hex::encode(nonce)));
         let body = serde_json::to_vec(events).expect("events serialize");
-        let written = (|| {
-            let mut file = std::fs::File::create_new(&tmp)?;
-            file.write_all(&body)?;
-            file.sync_all()
-        })();
-        written.map_err(io(&tmp))?;
-        let linked = std::fs::hard_link(&tmp, &path);
-        let _ = std::fs::remove_file(&tmp);
-        match linked {
-            Ok(()) => Ok(Some(path)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(Some(path)),
-            Err(e) => Err(io(&path)(e)),
+        match files::create_only(&path, &body).map_err(io(&path))? {
+            Created::New => Ok(Some(path)),
+            Created::Existed if std::fs::read(&path).is_ok_and(|held| held == body) => {
+                Ok(Some(path))
+            }
+            Created::Existed => {
+                // Half written by a crash where there are no hard links (or planted): keep it, and
+                // write the same events under a name of their own. Readers skip what they cannot
+                // read and merge duplicates.
+                let mut nonce = [0u8; 4];
+                getrandom::fill(&mut nonce)
+                    .map_err(|e| io(&dir)(std::io::Error::other(e.to_string())))?;
+                let other = path.with_extension(format!("{}.json", hex::encode(nonce)));
+                files::create_only(&other, &body).map_err(io(&other))?;
+                Ok(Some(other))
+            }
         }
     }
 }

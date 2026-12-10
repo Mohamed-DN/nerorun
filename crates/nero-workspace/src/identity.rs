@@ -5,11 +5,12 @@
 //! used only when asked (`NERO_KEY_STORE=file`) or when it already exists; `nero key migrate` moves
 //! it into the store (ADR 0010).
 
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use nero_core::RunId;
 use nero_log::{DeviceKey, Head};
+use nero_sync::files::{self, Created};
 
 use crate::Error;
 
@@ -181,6 +182,11 @@ pub fn load_with(home: &Path, store: &dyn SecretStore) -> Result<DeviceKey, Erro
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(io(&file)(e)),
     }
+    load_from_store(home, store)
+}
+
+/// The key named by `device.keyref`, from the credential store.
+fn load_from_store(home: &Path, store: &dyn SecretStore) -> Result<DeviceKey, Error> {
     let keyref = keyref_path(home);
     let account = match std::fs::read_to_string(&keyref) {
         Ok(text) => text.trim().to_owned(),
@@ -212,16 +218,18 @@ pub fn load_or_create_with(
     let key = DeviceKey::generate();
     match storage_choice {
         KeyStorage::File => {
-            write_private(
-                &key_path(home),
-                hex::encode(key.to_bytes()).as_bytes(),
-                true,
-            )?;
+            if create_private(&key_path(home), hex::encode(key.to_bytes()).as_bytes())?
+                == Created::Existed
+            {
+                return load_with(home, store); // another process created it first
+            }
         }
         KeyStorage::Os => {
             let account = new_account(home);
             store.set(&account, &key.to_bytes()).map_err(store_error)?;
-            write_private(&keyref_path(home), account.as_bytes(), true)?;
+            if create_private(&keyref_path(home), account.as_bytes())? == Created::Existed {
+                return load_with(home, store); // another process created it first
+            }
         }
     }
     Ok(key)
@@ -248,35 +256,32 @@ pub fn migrate_with(home: &Path, store: &dyn SecretStore) -> Result<(), Error> {
             "the credential store did not give the key back unchanged; the file was kept".into(),
         ));
     }
-    write_private(&keyref_path(home), account.as_bytes(), true)?;
+    if create_private(&keyref_path(home), account.as_bytes())? == Created::Existed {
+        // An earlier migration stopped before deleting the file: delete it only if the entry it
+        // named holds this same key.
+        let held = load_from_store(home, store);
+        if held.as_ref().map(DeviceKey::device_id).ok() != Some(key.device_id()) {
+            return Err(store_error(
+                "device.keyref names a different key than device.key; both were kept".into(),
+            ));
+        }
+    }
     std::fs::remove_file(&file).map_err(io(&file))
 }
 
-/// Writes through a temporary file and a rename, so a crash never leaves half a file. With
-/// `create_new`, an existing file is never overwritten.
-fn write_private(path: &Path, bytes: &[u8], create_new: bool) -> Result<(), Error> {
+/// Creates a private file only if it does not exist (see [`files::create_only`]): two processes
+/// creating an identity at once end with one of them having created it.
+fn create_private(path: &Path, bytes: &[u8]) -> Result<Created, Error> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(io(dir))?;
-    let tmp = path.with_extension("tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp).map_err(io(&tmp))?;
-    file.write_all(bytes).map_err(io(&tmp))?;
-    file.sync_all().map_err(io(&tmp))?;
-    drop(file);
-    if create_new && path.exists() {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(Error::Damaged {
-            path: path.to_path_buf(),
-            reason: "it appeared while it was being created".into(),
-        });
-    }
-    std::fs::rename(&tmp, path).map_err(io(path))
+    files::create_only(path, bytes).map_err(io(path))
+}
+
+/// Replaces a file this device alone rewrites, never leaving half of it.
+fn replace_private(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).map_err(io(dir))?;
+    files::replace(path, bytes).map_err(io(path))
 }
 
 fn head_path(home: &Path, run: RunId) -> PathBuf {
@@ -301,7 +306,7 @@ pub fn seen_head(home: &Path, run: RunId) -> Result<Option<Head>, Error> {
 /// Remembers `head` as the newest state of `run` this device has seen.
 pub fn remember_head(home: &Path, run: RunId, head: &Head) -> Result<(), Error> {
     let text = serde_json::to_vec(head).expect("a head serializes");
-    write_private(&head_path(home, run), &text, false)
+    replace_private(&head_path(home, run), &text)
 }
 
 fn handled_path(home: &Path, run: RunId) -> PathBuf {
@@ -330,5 +335,5 @@ pub fn remember_handled(
     let mut sorted: Vec<&String> = hashes.iter().collect();
     sorted.sort();
     let text = serde_json::to_vec(&sorted).expect("hashes serialize");
-    write_private(&handled_path(home, run), &text, false)
+    replace_private(&handled_path(home, run), &text)
 }
