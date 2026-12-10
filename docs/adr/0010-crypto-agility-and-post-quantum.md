@@ -40,8 +40,11 @@ that must still prove something in 10 years).
    Interoperability with the Go `age1pq` format is checked before relying on it.
    **Built in phase 6:** `nero_sync::Seal` and `MailboxKey` (age 0.13 `pq`, X-Wing), recipients
    recorded in `RunCreated` and `ParticipantAdded`, files sealed to the non-revoked participants
-   and re-sent when that set changes; golden sealed file in `fixtures/golden`. Still open: the
-   interoperability check with the Go implementation.
+   and re-sent when that set changes; golden sealed file in `fixtures/golden`. Interoperability
+   with the reference Go `age` (v1.3.0, the first with `age1pq`) is checked both ways in CI
+   (job `age-interop`): Go opens the golden file NERORUN sealed and derives the same recipient from
+   the golden key, and NERORUN opens a file Go sealed. A mailbox can be recovered with either
+   implementation.
 3. **Hybrid signatures when an audited crate exists.** Events carry ed25519 **and** ML-DSA-65
    (or ML-DSA-87 for long-lived evidence). A verifier requires both. Until a pure-Rust ML-DSA crate
    has an independent audit and a 1.0 release, ML-DSA is behind a feature flag, off by default,

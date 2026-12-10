@@ -119,3 +119,37 @@ fn a_mailbox_key_shows_its_public_half_and_never_its_secret() {
     assert!(shown.contains(&key.recipient()));
     assert!(!shown.contains(&key.secret()));
 }
+
+/// Interoperability with the reference Go implementation of age (`age1pq`, age v1.3+), run in CI
+/// by the `age-interop` job: it writes, from the golden key, the recipient Go derives
+/// (`recipient.txt`) and the golden events sealed by Go (`go-sealed.age`) into
+/// `NERO_INTEROP_DIR`. Without that variable this test checks nothing.
+#[test]
+fn interop_with_go_age_both_ways() {
+    let Some(dir) = std::env::var_os("NERO_INTEROP_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("NERO_INTEROP_DIR not set: the Go age interop check runs in CI");
+        return;
+    };
+    let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/golden");
+    let key = MailboxKey::from_secret(
+        std::fs::read_to_string(golden.join("mailbox-sealed.key"))
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
+    let go_recipient = std::fs::read_to_string(dir.join("recipient.txt")).unwrap();
+    assert_eq!(
+        go_recipient.trim(),
+        key.recipient(),
+        "Go and Rust derive different recipients"
+    );
+    let events: Vec<nero_sync::Event> =
+        serde_json::from_slice(&std::fs::read(golden.join("run-v2.events.json")).unwrap()).unwrap();
+    let opened = key
+        .open(&std::fs::read(dir.join("go-sealed.age")).unwrap())
+        .unwrap();
+    assert_eq!(
+        opened, events,
+        "a file sealed by Go age does not open to the same events"
+    );
+}

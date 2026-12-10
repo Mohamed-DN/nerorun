@@ -44,3 +44,35 @@ jobs:
         with:
           command: check advisories licenses bans sources
           rust-version: "1.100"
+
+  # The mailbox is sealed with age post-quantum recipients (age1pq, ML-KEM-768 + X25519). This
+  # job checks, both ways, that the reference Go implementation reads what NERORUN writes and the
+  # other way round, so recovering a mailbox never depends on one implementation (ADR 0010).
+  age-interop:
+    name: age1pq interop with Go age
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Install the reference age, pinned
+        run: go install filippo.io/age/cmd/...@v1.3.0
+      - name: Go age opens the golden file sealed by NERORUN
+        run: |
+          age -d -i fixtures/golden/mailbox-sealed.key -o "$RUNNER_TEMP/opened.json" fixtures/golden/mailbox-sealed.age
+          diff <(jq -S . "$RUNNER_TEMP/opened.json") <(jq -S . fixtures/golden/run-v2.events.json)
+      - name: Go age derives the recipient and seals the golden events
+        run: |
+          age-keygen -y fixtures/golden/mailbox-sealed.key > "$RUNNER_TEMP/recipient.txt"
+          age -R "$RUNNER_TEMP/recipient.txt" -o "$RUNNER_TEMP/go-sealed.age" fixtures/golden/run-v2.events.json
+          age-inspect "$RUNNER_TEMP/go-sealed.age" || true
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+      - uses: Swatinem/rust-cache@v2
+      - name: NERORUN opens what Go age sealed, and derives the same recipient
+        run: cargo test -p nero-sync --test sealed --locked interop_with_go_age_both_ways -- --nocapture
+        env:
+          NERO_INTEROP_DIR: ${{ runner.temp }}
