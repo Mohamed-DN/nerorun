@@ -13,6 +13,7 @@ const STEPS: &str = "  - {id: freeze, title: Freeze, kind: manual}
   - id: prepare
     title: Prepare
     kind: group
+    planned: 2025-12-06
     depends_on: [freeze]
     steps:
       - id: backup
@@ -73,7 +74,7 @@ fn every_step_and_group_gets_a_row_with_its_times_and_result() {
         "{r}"
     );
     // A group spans its sub-steps, from the first start to the last end.
-    assert!(r.contains("| **2** | **Prepare** | 2025-12-06 05:49:40 | 2025-12-06 06:53:40 | 1 h 4 min | Passed |"), "{r}");
+    assert!(r.contains("| **2** | **Prepare** (planned for 2025-12-06) | 2025-12-06 05:49:40 | 2025-12-06 06:53:40 | 1 h 4 min | Passed |"), "{r}");
     // The retried step shows its attempts, the values and the note.
     assert!(r.contains("| 2.1 | Backup | 2025-12-06 05:51:40 | 2025-12-06 06:51:40 | 1 h 0 min | Passed, attempt 2 of 2 |"), "{r}");
     assert!(r.contains("Size (GB): 42; checksum noted"), "{r}");

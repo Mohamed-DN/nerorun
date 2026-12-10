@@ -641,3 +641,8 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .te-checks li.warn::before { content: "!  "; color: var(--signal-text); font-weight: 700; }
 .te-checks li.warn { color: var(--signal-ink); }
 .te-delete { margin-left: auto; }
+
+/* Planned day of a group */
+.rail-date { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.rail-date.is-today { color: var(--accent-text); border-color: var(--accent); }
+.ed-planned input[type="date"] { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); }

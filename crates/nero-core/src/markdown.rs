@@ -89,6 +89,8 @@ struct Fields {
     rollback: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fields: Vec<crate::FieldDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    planned: Option<jiff::civil::Date>,
 }
 
 fn manual() -> StepKind {
@@ -408,6 +410,7 @@ impl RunbookDoc {
                 expected: step.expected.clone(),
                 rollback: step.rollback.clone(),
                 fields: step.fields.clone(),
+                planned: step.planned,
             };
             let yaml = serde_norway::to_string(&fields).expect("fields serialize");
             let _ = write!(
@@ -483,6 +486,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         rollback: fields.rollback,
         instructions: Some(tidy(&notes)).filter(|n| !n.is_empty()),
         fields: fields.fields,
+        planned: fields.planned,
         steps: Vec::new(),
         parent: None,
     };
@@ -603,6 +607,7 @@ fn render_step(step: &EditStep) -> String {
         expected: def.expected.clone(),
         rollback: def.rollback.clone(),
         fields: def.fields.clone(),
+        planned: def.planned,
     };
     let yaml = serde_norway::to_string(&fields).expect("fields serialize");
     let yaml = if yaml.trim() == "{}" {

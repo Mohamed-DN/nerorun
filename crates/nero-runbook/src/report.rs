@@ -414,7 +414,10 @@ pub fn execution_record(run: &Run) -> String {
         let (num, title) = if v.def.kind == StepKind::Group {
             (
                 format!("**{}**", o.label),
-                format!("**{}**", cell(&v.def.title)),
+                match v.def.planned {
+                    Some(day) => format!("**{}** (planned for {day})", cell(&v.def.title)),
+                    None => format!("**{}**", cell(&v.def.title)),
+                },
             )
         } else {
             (o.label.clone(), cell(&v.def.title))

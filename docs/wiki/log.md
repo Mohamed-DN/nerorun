@@ -228,3 +228,15 @@ can be exported, copied or imported as `{"nerorun_theme": 1, name, dark, colours
 anything that is not eight #RRGGBB values. Delete takes two clicks, because `window.confirm` is not
 dependable in the webview. The anchor download used by "Save as a file" may not open a save dialog
 in Tauri; if so, a dialog plugin is the follow-up.
+
+## 2026-12-10 Phase 7f (6): days of work with a planned date
+
+`planned: YYYY-MM-DD` on a group (`StepDef.planned: Option<jiff::civil::Date>`). It is kept out of
+JSON when empty, so hashes do not change, and the schema writes it as a string with a date pattern.
+A non-group with `planned` is refused (`PlannedNotAGroup`), and an impossible date fails parsing.
+The Markdown `nero` block carries it both ways. The desktop gets `planned` and `planned_label`
+(jiff `%a %-d %b %Y`). The interface adds the relative words ("tomorrow"), because those depend on
+the day of the device showing them. The editor has a date input on groups. The execution record
+writes "(planned for ...)" after the group title. It is informational only: a date that gates a
+start would need clocks that agree across devices, which we do not assume. Still open in 7f: (8)
+open points, (9) flow map.

@@ -102,6 +102,11 @@ pub struct StepDef {
     /// They are signed with the outcome. Not for gates or groups.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldDef>,
+    /// For a group that is a day of work (the day before, migration day): the date it is planned
+    /// for, `YYYY-MM-DD`. Shown with the group; the run does not wait for it.
+    #[schemars(with = "Option<String>", regex(pattern = r"^\d{4}-\d{2}-\d{2}$"))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<jiff::civil::Date>,
     /// Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16
     /// levels). Emptied when the runbook is loaded: children become top-level entries that name
     /// their `parent`.
@@ -158,6 +163,8 @@ pub enum DefinitionError {
     UnknownVariable { step: StepId, name: String },
     #[error("variable `{name}`: {reason}")]
     BadVariable { name: String, reason: String },
+    #[error("step `{0}` has a planned date, but only groups have one (use `kind: group`)")]
+    PlannedNotAGroup(StepId),
     #[error("group `{0}` has no steps")]
     EmptyGroup(StepId),
     #[error("step `{step}` is nested more than {max} levels deep")]
@@ -251,6 +258,9 @@ impl Runbook {
                         });
                     }
                 }
+            }
+            if step.planned.is_some() && step.kind != StepKind::Group {
+                return Err(DefinitionError::PlannedNotAGroup(step.id.clone()));
             }
             if step.kind == StepKind::Group && self.children(&step.id).is_empty() {
                 return Err(DefinitionError::EmptyGroup(step.id.clone()));

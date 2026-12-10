@@ -100,6 +100,25 @@ expdp DIRECTORY={{MIG_DIR}} DUMPFILE={{DUMP_PATTERN}}
 - Secrets are removed from values as from notes. The execution record ends with every variable,
   its value and who set it.
 
+## Days of work
+
+A long change often spans days: the day before (exports, checks) and migration day. Make each day
+a group and give it the date it is planned for:
+
+````markdown
+## Migration day {#day2}
+
+```nero
+kind: group
+planned: 2026-12-12
+```
+````
+
+Only groups take `planned` (`YYYY-MM-DD`). The cockpit shows the date next to the group in the
+steps column (highlighted on the day itself) and as "planned for Sat 12 Dec 2026 (tomorrow)" on
+the group. The execution record writes it after the group's title. Nothing waits for the date:
+the steps can start as soon as their dependencies have passed.
+
 ## Fields to fill in
 
 A step can ask the operator for values when it passes or fails (`fields:` in YAML, the same key

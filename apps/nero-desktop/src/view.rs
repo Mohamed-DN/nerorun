@@ -97,6 +97,10 @@ pub struct StepRow {
     pub variables_used: Vec<String>,
     /// Required variables the step uses that have no value yet: it cannot start without them.
     pub variables_missing: Vec<String>,
+    /// For a group that is a day of work: the date it is planned for, `YYYY-MM-DD`.
+    pub planned: Option<String>,
+    /// The same date in words, for example "Sat 12 Dec 2026".
+    pub planned_label: Option<String>,
     /// Why this step could start, once it has.
     pub why_started: Option<String>,
     /// What this device may do with the step now: "start", "pass", "fail", "retry", "skip",
@@ -507,6 +511,11 @@ fn step_row(
             })
             .map(str::to_owned)
             .collect(),
+        planned: step.def.planned.map(|d| d.to_string()),
+        planned_label: step
+            .def
+            .planned
+            .map(|d| d.strftime("%a %-d %b %Y").to_string()),
         why_started: why_started(state, step, me, is_gate),
         actions: actions(state, &id, me),
     }

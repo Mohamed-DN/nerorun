@@ -204,6 +204,14 @@
           "description": "`manual`, `shell`, `sql`, `gate` (GO / NO-GO decision) or `group` (container of sub-steps).",
           "$ref": "#/$defs/StepKind"
         },
+        "planned": {
+          "description": "For a group that is a day of work (the day before, migration day): the date it is planned\nfor, `YYYY-MM-DD`. Shown with the group; the run does not wait for it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
         "risk": {
           "description": "How dangerous the step is. Defaults to `low`.",
           "$ref": "#/$defs/Risk",

@@ -19,7 +19,7 @@
     { id: 'backup', title: 'Take full backup of source database', kind: 'shell', risk: 'medium', needs: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', expected: 'backup.dump exists and its checksum is recorded', rollback: 'Nothing to roll back', instructions_html: '<p>Check the free space first:</p><pre><code>df -h /backup</code></pre><ul><li>At least twice the database size</li><li>Write the checksum in the notes</li></ul>' },
     { id: 'go-migrate', title: 'GO / NO-GO for migration', kind: 'gate', risk: 'high', needs: ['backup'], expected: 'Backup verified, window still open' },
     { id: 'migrate', title: 'Apply schema migration', kind: 'sql', risk: 'high', exclusive: true, needs: ['go-migrate'], command: 'ALTER TABLE {{SCHEMA}}.demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;', expected: 'Command completes without error', rollback: 'ALTER TABLE {{SCHEMA}}.demo_orders DROP COLUMN archived;' },
-    { id: 'check', title: 'Check the migrated data', kind: 'group', risk: 'medium', needs: ['migrate'] },
+    { id: 'check', title: 'Check the migrated data', kind: 'group', risk: 'medium', needs: ['migrate'], planned: new Date(Date.now() + 86400000).toISOString().slice(0, 10) },
     { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM {{SCHEMA}}.demo_orders;', expected: 'Count equals pre-migration count', fields: [
       { id: 'rows', label: 'Rows after the migration', kind: 'number', required: true },
       { id: 'shape', label: 'How the counts compare', kind: 'choice', required: true, choices: ['Equal', 'Within 1%', 'Different'] },
@@ -194,6 +194,7 @@
           : null,
         actions: actionsFor(s),
         variables_used: usedIn(s.def), variables_missing: missingIn(s.def),
+        planned: s.def.planned || null, planned_label: s.def.planned ? new Date(s.def.planned + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '') : null,
       };
     });
     const leaves = rows.filter((r) => r.kind !== 'group');

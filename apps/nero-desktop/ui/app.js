@@ -302,7 +302,8 @@
       },
       h('span', { class: 'mark' }, nodeFor(step, animate === step.id), last ? null : h('span', { class: 'line' + (step.state === 'passed' ? ' proven' : '') })),
       h('span', { class: 'rail-text' },
-        h('span', { class: 'rail-title' }, h('span', { class: 'rail-num', text: label }), ' ' + step.title), h('br'),
+        h('span', { class: 'rail-title' }, h('span', { class: 'rail-num', text: label }), ' ' + step.title,
+          group && step.planned ? h('span', { class: 'rail-date' + (dayWords(step.planned) === 'today' ? ' is-today' : ''), title: 'Planned for ' + step.planned_label + ', ' + dayWords(step.planned), text: shortDay(step) }) : null), h('br'),
         h('span', { class: 'rail-sentence', text: step.sentence })));
       const twisty = group
         ? h('button', { type: 'button', class: 'twisty' + (open ? ' open' : ''), tabindex: '-1', 'data-fk': 'twisty:' + step.id,
@@ -482,12 +483,31 @@
       open ? h('div', { class: 'vars-list' }, vars.map((v) => variableRow(view, v, { showUse: true }))) : null);
   }
 
+  // "today", "tomorrow", "in 3 days", "2 days ago", from a YYYY-MM-DD date and this device's day.
+  function dayWords(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    const now = new Date();
+    const days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    if (days === 0) return 'today';
+    if (days === 1) return 'tomorrow';
+    if (days === -1) return 'yesterday';
+    return days > 0 ? 'in ' + days + ' days' : Math.abs(days) + ' days ago';
+  }
+  // The date without its year when it is this year: "Sat 12 Dec".
+  function shortDay(step) {
+    const label = step.planned_label || '';
+    const year = String(new Date().getFullYear());
+    return label.endsWith(' ' + year) ? label.slice(0, -5) : label;
+  }
+
   function renderStep(view, step) {
     const main = h('main', { class: 'main-col', 'aria-labelledby': 'step-h' });
     const group = step.kind === 'group';
     const facts = group
       ? ['Group ' + step.outline, step.children + (step.children === 1 ? ' sub-step' : ' sub-steps')]
       : ['Step ' + (step.outline || step.number), step.kind_label, step.risk + ' risk'];
+    if (group && step.planned) facts.push('planned for ' + step.planned_label + ' (' + dayWords(step.planned) + ')');
     if (step.exclusive) facts.push('exclusive');
     if (step.agent) facts.push('an AI agent may run it');
     main.append(h('p', { class: 'step-meta', text: facts.join(', ') }),
@@ -1260,6 +1280,11 @@
     const right = d.kind === 'group'
       ? h('div', { class: 'ed-col ed-col-right ed-group-note' },
         h('p', { text: 'A group is never run itself: it passes when all its sub-steps pass.' }),
+        h('div', { class: 'ed-field ed-planned' },
+          h('label', { for: 'ed-' + key('planned'), text: 'Planned for (optional)' }),
+          h('input', { type: 'date', id: 'ed-' + key('planned'), 'data-fk': key('planned'), value: d.planned || '', readonly: ro || null,
+            onchange: (e) => edit((dd) => { dd.steps[i].def.planned = e.target.value || undefined; }) }),
+          h('p', { class: 'hint', text: 'For a day of work, such as the day before or migration day. It is shown with the group; nothing waits for it.' })),
         ro ? null : h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a sub-step', onclick: () => edit((dd) => { dd.steps.splice(blockEnd(dd.steps, i), 0, newStep(dd, s.depth + 1)); }, { rerender: true, renderOpts: { focusField: 'step:' + blockEnd(doc.steps, i) + ':title' } }) }))
       : h('div', { class: 'ed-col ed-col-right' },
         d.kind === 'gate' ? h('p', { class: 'ed-gate-note', text: 'A gate is a GO / NO-GO decision. The approver writes why; nothing is run.' }) : h('div', { class: 'ed-command' },
