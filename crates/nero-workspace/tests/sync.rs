@@ -124,6 +124,9 @@ async fn an_interrupted_rebase_recovers_but_a_missing_head_is_still_refused() {
     )
     .await
     .unwrap();
+    // B joined without a mailbox key: both allow this run to travel as plain files.
+    a.allow_plain_sync(run, true).unwrap();
+    b.allow_plain_sync(run, true).unwrap();
     a.sync(&mailbox).await.unwrap();
     b.sync(&mailbox).await.unwrap();
     a.record(&ka, run, start("freeze")).await.unwrap();
@@ -214,7 +217,7 @@ async fn a_run_whose_participants_all_have_keys_travels_encrypted() {
 }
 
 #[tokio::test]
-async fn a_participant_without_a_key_means_plain_files_and_a_warning() {
+async fn a_participant_without_a_key_stops_sync_until_plain_files_are_allowed() {
     let dir = tempfile::tempdir().unwrap();
     let mailbox = Mailbox::open(dir.path().join("mailbox")).unwrap();
     let a = device(&dir.path().join("a")).await;
@@ -226,9 +229,26 @@ async fn a_participant_without_a_key_means_plain_files_and_a_warning() {
         .unwrap()
         .id();
     add(&a, run, &b, false).await;
+    // Nothing leaves this device unencrypted unless this run is allowed to.
+    let refused = a.sync(&mailbox).await.unwrap();
+    assert!(refused.runs.is_empty());
+    assert!(matches!(
+        &refused.failed[..],
+        [(r, nero_workspace::Error::WouldSendPlain { missing, .. })] if *r == run && missing == &[b.device_key().unwrap().device_id()]
+    ));
+    // Only the mailbox marker: no file of the run.
+    assert_eq!(
+        files_in(mailbox.root()).len(),
+        1,
+        "{:?}",
+        files_in(mailbox.root())
+    );
+
+    a.allow_plain_sync(run, true).unwrap();
     let sent = a.sync(&mailbox).await.unwrap();
     assert_eq!(sent.runs[0].unsealed, [b.device_key().unwrap().device_id()]);
     assert!(!sealed_only(&mailbox));
+    b.allow_plain_sync(run, true).unwrap();
     assert_eq!(b.sync(&mailbox).await.unwrap().runs[0].report.received, 2);
 
     // Giving B's key later seals what follows, and the whole history again for the new set.

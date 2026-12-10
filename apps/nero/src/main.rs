@@ -155,7 +155,19 @@ enum Cmd {
     },
     /// Exchange runs with your other devices through a shared folder (cloud drive, network
     /// share, USB stick). Remembers the folder; NERO_MAILBOX also sets it.
-    Sync { mailbox: Option<PathBuf> },
+    ///
+    /// A run is sent only encrypted, to its participants' mailbox keys. While one of them has no
+    /// key the run is not synced, unless it is allowed to travel as plain files.
+    Sync {
+        mailbox: Option<PathBuf>,
+        /// Allow this run to be sent unencrypted while a participant has no mailbox key (kept on
+        /// this device until --forbid-plain). Repeat for more runs.
+        #[arg(long = "allow-plain", value_name = "RUN")]
+        allow_plain: Vec<RunId>,
+        /// Forbid plain files for this run again.
+        #[arg(long = "forbid-plain", value_name = "RUN")]
+        forbid_plain: Vec<RunId>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -533,7 +545,22 @@ async fn main() -> Result<()> {
             .await?;
             print!("{}", status::render(run.state()));
         }
-        Cmd::Sync { mailbox } => sync::sync(&workspace().await?, mailbox).await?,
+        Cmd::Sync {
+            mailbox,
+            allow_plain,
+            forbid_plain,
+        } => {
+            let ws = workspace().await?;
+            for run in allow_plain {
+                ws.allow_plain_sync(run, true)?;
+                println!("run {run} may now be sent unencrypted from this device");
+            }
+            for run in forbid_plain {
+                ws.allow_plain_sync(run, false)?;
+                println!("run {run} is sent only encrypted again");
+            }
+            sync::sync(&ws, mailbox).await?
+        }
         Cmd::Note { run, text, step } => {
             record(
                 run,

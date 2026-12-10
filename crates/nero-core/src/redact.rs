@@ -103,7 +103,7 @@ pub fn redact(text: &str) -> Redacted {
 /// A secret found in a runbook.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
-    /// The step it is in; `None` for the runbook's own title.
+    /// The step it is in; `None` for the runbook's own title, variables and open points.
     pub step: Option<StepId>,
     /// Which part: `title`, `command`, `expected`, `rollback`...
     pub part: &'static str,
@@ -123,6 +123,18 @@ pub fn scan_runbook(runbook: &Runbook) -> Vec<Finding> {
         }
     };
     look(None, "title", &runbook.title);
+    for v in &runbook.variables {
+        look(None, "variable label", &v.label);
+        if let Some(d) = &v.default {
+            look(None, "variable default", d);
+        }
+        if let Some(h) = &v.hint {
+            look(None, "variable hint", h);
+        }
+    }
+    for p in &runbook.open_points {
+        look(None, "open point", p);
+    }
     for s in &runbook.steps {
         let id = Some(&s.id);
         look(id, "title", &s.title);
@@ -131,6 +143,7 @@ pub fn scan_runbook(runbook: &Runbook) -> Vec<Finding> {
             ("expected", &s.expected),
             ("rollback", &s.rollback),
             ("agent_override", &s.agent_override),
+            ("instructions", &s.instructions),
         ] {
             if let Some(text) = text {
                 look(id, part, text);

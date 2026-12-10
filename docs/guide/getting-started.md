@@ -126,11 +126,13 @@ What happens:
   failed it), it becomes a note on the step and nothing is decided for you.
 - Nothing recorded is ever lost: every original event stays in the folder as evidence.
 - Sync again after acting, on each device, until every device says `up to date`.
-- **The folder sees only ciphertext** when every participant of a run has a mailbox key: each file
+- **The folder sees only ciphertext.** Each file
   is encrypted with age's hybrid post-quantum type (ML-KEM-768 + X25519) to exactly the devices
   still allowed to record. A revoked device cannot read what is sent after its revocation; a
-  device invited later receives the whole history. If a participant has no key, `nero sync` says
-  `NOT ENCRYPTED` and names it: invite it again with `--mailbox-key`. Files sent before that stay
+  device invited later receives the whole history. If a participant has no key, the run is **not
+  synced**: `nero sync` says so and names the device. Invite it again with `--mailbox-key`. Only if
+  you choose to can the run travel unencrypted: `nero sync --allow-plain <run>`, kept on this device
+  until `--forbid-plain <run>`. Each sync then says `NOT ENCRYPTED`. Plain files sent that way stay
   readable in the folder (it is never rewritten).
 
 ## Writing a runbook

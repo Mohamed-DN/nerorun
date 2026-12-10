@@ -120,6 +120,17 @@ pub enum Error {
         revision: u32,
         reason: String,
     },
+    #[error(
+        "run {run} was not synced: {} without a mailbox key, so it would leave this device unencrypted",
+        if missing.len() == 1 { "a participant is".to_owned() } else { format!("{} participants are", missing.len()) }
+    )]
+    #[diagnostic(help(
+        "invite them again with their mailbox key (`nero whoami --mailbox-key`), or allow plain files for this run: nero sync --allow-plain RUN"
+    ))]
+    WouldSendPlain {
+        run: RunId,
+        missing: Vec<nero_core::DeviceId>,
+    },
     #[error("run {run} is still going: the step waits until it ends")]
     ChildNotFinished { run: RunId },
     #[error("the library entry {} is damaged: {reason}", .path.display())]
@@ -262,6 +273,17 @@ impl Workspace {
         &self.home
     }
 
+    /// Allows (or forbids again) syncing `run` as plain files while a participant has no mailbox
+    /// key. A choice of this device only, kept until changed.
+    pub fn allow_plain_sync(&self, run: RunId, allow: bool) -> Result<(), Error> {
+        identity::set_allows_plain(&self.home, run, allow)
+    }
+
+    /// Whether `run` may be synced as plain files from this device.
+    pub fn allows_plain_sync(&self, run: RunId) -> bool {
+        identity::allows_plain(&self.home, run)
+    }
+
     /// This device's key, from [`Workspace::home`].
     pub fn device_key(&self) -> Result<DeviceKey, Error> {
         identity::load(&self.home)
@@ -396,6 +418,11 @@ impl Workspace {
             .mailbox_recipients();
         match recipients {
             Err(missing) => {
+                // The shared folder may be a cloud drive: nothing goes there unencrypted unless
+                // this run was explicitly allowed to.
+                if !identity::allows_plain(&self.home, run) {
+                    return Err(Error::WouldSendPlain { run, missing });
+                }
                 mailbox.publish(run, me, &report.publish)?;
                 Ok(missing)
             }

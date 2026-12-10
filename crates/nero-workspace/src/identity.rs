@@ -432,3 +432,26 @@ pub fn mailbox_key_with(home: &Path, store: &dyn SecretStore) -> Result<MailboxK
         }
     }
 }
+
+fn plain_path(home: &Path, run: RunId) -> PathBuf {
+    home.join("synced").join(format!("{run}.plain"))
+}
+
+/// Whether this device was told to sync `run` unencrypted when a participant has no mailbox key.
+pub fn allows_plain(home: &Path, run: RunId) -> bool {
+    plain_path(home, run).exists()
+}
+
+/// Allows or forbids syncing `run` unencrypted. Forbidden unless allowed here.
+pub fn set_allows_plain(home: &Path, run: RunId, allow: bool) -> Result<(), Error> {
+    let path = plain_path(home, run);
+    if allow {
+        replace_private(&path, b"plain files allowed for this run\n")
+    } else {
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(io(&path)(e)),
+        }
+    }
+}

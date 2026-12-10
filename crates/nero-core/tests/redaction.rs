@@ -1,4 +1,4 @@
-//! Secrets never reach a signature: text typed during a run is cleaned before it is signed, and a
+//! Secrets are kept out of signatures as far as they can be recognised: text typed during a run is cleaned before it is signed, and a
 //! runbook that holds a secret is refused. Every secret here is synthetic and assembled at run
 //! time, so no secret-shaped string sits in the repository.
 
@@ -150,5 +150,28 @@ fn a_connection_string_keeps_its_other_settings() {
     assert_eq!(
         out.text,
         "Server=db.example.invalid;Database=demo;User Id=demo;Password=[secret removed: password];Encrypt=true"
+    );
+}
+
+#[test]
+fn every_signed_text_of_a_runbook_is_scanned() {
+    let token = join(&["gh", "p_", &"A".repeat(36)]);
+    let yaml = format!(
+        "id: 0193a5f0-0000-7000-8000-0000000000ab\ntitle: t\nrevision: 1\nvariables:\n  - {{id: TOKEN, label: Token, default: \"{token}\", hint: \"for example {token}\"}}\nopen_points:\n  - \"ask for {token}\"\nsteps:\n  - id: doc\n    title: Read me\n    kind: manual\n    instructions: \"Use {token} to log in\"\n"
+    );
+    let rb = nero_core::Runbook::from_yaml(&yaml).unwrap();
+    let mut parts: Vec<(Option<String>, &str)> = scan_runbook(&rb)
+        .into_iter()
+        .map(|f| (f.step.map(|s| s.to_string()), f.part))
+        .collect();
+    parts.sort();
+    assert_eq!(
+        parts,
+        [
+            (None, "open point"),
+            (None, "variable default"),
+            (None, "variable hint"),
+            (Some("doc".to_owned()), "instructions"),
+        ]
     );
 }

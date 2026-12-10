@@ -332,7 +332,7 @@ fn key_where_says_the_test_key_is_a_file_and_warns() {
 }
 
 #[test]
-fn sync_warns_when_a_participant_has_no_mailbox_key() {
+fn sync_refuses_plain_files_until_allowed_for_the_run() {
     let laptop = Env::new();
     let desktop = Env::new();
     let shared = tempfile::tempdir().unwrap();
@@ -340,7 +340,18 @@ fn sync_warns_when_a_participant_has_no_mailbox_key() {
     let run = laptop.ok(&["run", "start", "migration.yaml", "--quiet"]);
     let desk_id = desktop.ok(&["whoami"]);
     laptop.ok(&["run", "invite", run.trim(), desk_id.trim()]);
-    let sent = laptop.ok(&["sync", mailbox.to_str().unwrap()]);
+    let refused = laptop
+        .nero(&["sync", mailbox.to_str().unwrap()])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    let out = String::from_utf8(refused.stdout).unwrap();
+    assert!(
+        out.contains("NOT SYNCED") && out.contains("unencrypted"),
+        "{out}"
+    );
+    let sent = laptop.ok(&["sync", "--allow-plain", run.trim()]);
     assert!(sent.contains("NOT ENCRYPTED"), "{sent}");
 }
 

@@ -327,3 +327,15 @@ last stored body must still have that hash, otherwise `StoreError::Moved` is ret
 changes. `Workspace::sync` merges a run again, up to three times, on `Moved` or `OutOfSequence`
 (the append path, when the concurrent event took the next seq). Contract test:
 `replace_refuses_a_moved_head`.
+
+## 2026-12-10 Phase 7r2: no plaintext sync by default; every signed text scanned
+
+When `mailbox_recipients()` reports devices without a key, `Workspace::send` now returns
+`Error::WouldSendPlain{run, missing}` before anything is published or the local history changes,
+unless `identity::allows_plain(home, run)` is set (`<home>/synced/<run>.plain`). That is a choice
+of this device for this run: `nero sync --allow-plain RUN` / `--forbid-plain RUN`, or
+`Workspace::allow_plain_sync`. Every device that sends needs the choice, the receiver too, because
+it sends back. The cockpit has no sync yet, so there is nothing to change there. `scan_runbook` now
+also reads step instructions, variable label, default and hint, and the runbook's open points.
+`secrets.md` no longer promises that secrets "never" reach a signature: it describes a scan of every
+signed text.
