@@ -356,6 +356,12 @@ pub fn command_for(
                 .or(note)
                 .ok_or("Give a reason for the decision. It is kept in the signed history.")?,
         },
+        "deviate" => Command::Deviate {
+            step: step_id()?,
+            instead: note.ok_or("Say what was done instead of what the runbook says.")?,
+            why: rationale.ok_or("Say why it was done differently.")?,
+        },
+        "close" => Command::Close { note },
         "cancel" => Command::Cancel {
             reason: note
                 .or(rationale)
@@ -575,6 +581,52 @@ mod tests {
         assert_eq!(who.short, &who.device[..8]);
     }
 
+    #[tokio::test]
+    async fn a_deviation_shows_on_the_step_and_the_run_closes_when_done() {
+        let e = env().await;
+        let s = &e.session;
+        let small = e._root.path().join("small.yaml");
+        std::fs::write(
+            &small,
+            "id: 0193a5f0-0000-7000-8000-0000000000c8\ntitle: s\nrevision: 1\nsteps:\n  - {id: copy, title: Copy, kind: manual}\n  - {id: check, title: Check, kind: manual, final: true}\n",
+        )
+        .unwrap();
+        let v = s.start_run(small.to_str().unwrap()).await.expect("starts");
+        let run = v.run_id.clone();
+        assert!(!v.can_close && v.closed.is_none());
+        assert!(v.steps[1].is_final);
+        let act = |action: &'static str,
+                   step: Option<&'static str>,
+                   note: Option<&'static str>,
+                   why: Option<&'static str>| {
+            s.act(&run, action, step, note, why, Default::default())
+        };
+        assert!(
+            act("deviate", Some("copy"), Some("rsync"), None)
+                .await
+                .is_err()
+        );
+        let v = act("deviate", Some("copy"), Some("used rsync"), Some("no scp"))
+            .await
+            .expect("deviation");
+        assert_eq!(v.steps[0].deviations[0].instead, "used rsync");
+        assert!(v.steps[0].deviations[0].you);
+        assert_eq!(
+            v.steps[0].state, "ready",
+            "a deviation does not start or pass a step"
+        );
+        for step in ["copy", "check"] {
+            act("start", Some(step), None, None).await.expect("start");
+            act("pass", Some(step), None, None).await.expect("pass");
+        }
+        let v = s.cockpit(&run).await.expect("view");
+        assert!(v.can_close);
+        let v = act("close", None, Some("all good"), None)
+            .await
+            .expect("close");
+        assert_eq!(v.closed.as_ref().unwrap().note.as_deref(), Some("all good"));
+        assert!(!v.can_close && !v.can_cancel);
+    }
     #[tokio::test]
     async fn run_through_the_first_steps() {
         let e = env().await;

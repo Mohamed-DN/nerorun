@@ -45,7 +45,7 @@ Notes for the operator, also documentation.
   documentation inside the step above it.
 - **Sub-steps** are one level deeper (`###`) under a step with `kind: group`.
 - **The step's fields** go in a ```` ```nero ```` block in its section, with the same names as in
-  YAML (`kind`, `risk`, `depends_on`, `exclusive`, `distinct_approver`, `agent`, `agent_override`,
+  YAML (`kind`, `risk`, `depends_on`, `exclusive`, `distinct_approver`, `agent`, `agent_override`, `final`,
   `expected`, `rollback`). Without the block the step is `kind: manual`, risk low.
 - **The command** is the first other code block in the step's section. Write examples elsewhere
   (in the introduction, or after the command).
@@ -115,6 +115,20 @@ step (in the cockpit under **Open points** above the steps, or `nero point <run>
 id`). A point is closed with a sentence on how it was settled (`nero close-point <run> 2 "agreed:
 23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
 close them. The execution record lists every point with its state.
+
+## Done differently, final checks and closing a run
+
+When a step is done in another way than the runbook says, record it as a **deviation**: what
+was done instead, and why (in the cockpit, **Done differently** on the step, or
+`nero deviate <run> <step> --instead "used rsync" --why "no scp on the target"`). A deviation is
+a signed entry of its own. It never passes or fails the step. It shows on the step, in the
+history, and in its own **Deviations** section of the execution record and the timeline.
+
+A step marked `final: true` is a final check. It becomes ready only after every other step
+passed or was skipped. No step may depend on it, and a group cannot be final. Once every step is
+done and every final check passed, the run can be closed (**Close the run** in the run panel, or
+`nero close <run> --note "..."`). Closing records who closed it and when. A run with a failed
+final check stays open, and nothing more can be recorded after a run is closed.
 
 ## One file or many
 

@@ -153,6 +153,22 @@ enum Cmd {
         number: u32,
         note: String,
     },
+    /// Declare that a step was done differently from the runbook: what was done instead, and
+    /// why. Signed on its own; it does not pass the step.
+    Deviate {
+        run: RunId,
+        step: String,
+        #[arg(long)]
+        instead: String,
+        #[arg(long)]
+        why: String,
+    },
+    /// Close a run once every step passed or was skipped and its final checks passed.
+    Close {
+        run: RunId,
+        #[arg(long)]
+        note: Option<String>,
+    },
     /// Exchange runs with your other devices through a shared folder (cloud drive, network
     /// share, USB stick). Remembers the folder; NERO_MAILBOX also sets it.
     ///
@@ -589,6 +605,27 @@ async fn main() -> Result<()> {
         Cmd::ClosePoint { run, number, note } => {
             record(run, Command::ClosePoint { number, note }).await?;
             println!("open point {number} closed");
+        }
+        Cmd::Deviate {
+            run,
+            step,
+            instead,
+            why,
+        } => {
+            record(
+                run,
+                Command::Deviate {
+                    step: step.into(),
+                    instead,
+                    why,
+                },
+            )
+            .await?;
+            println!("deviation recorded");
+        }
+        Cmd::Close { run, note } => {
+            record(run, Command::Close { note }).await?;
+            println!("run closed");
         }
         Cmd::Set { run, assignment } => {
             let Some((name, value)) = assignment.split_once('=') else {

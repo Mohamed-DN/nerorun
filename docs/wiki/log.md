@@ -372,3 +372,19 @@ lists the steps written in that file. `open_run_window(run, parent)` opens the w
 covers `["main", "run-*"]`, and `S.runId`/`S.parentOf` start from the URL. In the browser preview
 the command fails and the child run opens in the same window. The real second window was not
 clicked through in this session.
+
+## 2026-12-10 Phase 7h (1): deviations, final checks, closing a run
+
+`Command::Deviate{step, instead, why}` records `RunEvent::DeviationDeclared{step, attempt, instead,
+why}`, which is redacted like other free text. It is allowed on any step, whatever its state, and
+changes no state. Agents may record one only on steps marked for agents. It is shown in
+`StepView.deviations`, in the pack's `deviations` field (only when the step has some), and in a
+`## Deviations` table in both the timeline and the execution record. `StepDef.is_final` is written
+`final:` in YAML and in Markdown. `waiting_on` of a final step adds every non-final leaf that has
+not passed or been skipped, so the usual promotion makes it ready. Validation refuses
+`final` on a group (`FinalGroup`) and a non-final step that depends on a final one
+(`DependsOnFinal`). `Command::Close{note}` gives `RunClosed{note}` only when `unfinished()` is
+empty. A skipped final check counts as unfinished. After closing, `decide` refuses everything, the
+same as after a cancel. The pack has `closed` only for a closed run. In the CLI these are
+`nero deviate` and `nero close`. In the cockpit they are the `deviate` and `close` actions through
+`act`, so no new Tauri command or permission was needed.

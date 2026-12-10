@@ -453,3 +453,41 @@ fn a_plain_text_runbook_is_imported_as_markdown() {
         "an import never overwrites a file"
     );
 }
+
+#[test]
+fn a_deviation_is_recorded_and_a_run_closes_only_when_finished() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("small.yaml"),
+        "id: 0193a5f0-0000-7000-8000-0000000000c7\ntitle: s\nrevision: 1\nsteps:\n  - {id: copy, title: Copy, kind: manual}\n  - {id: check, title: Check, kind: manual, final: true}\n",
+    )
+    .unwrap();
+    let run = env
+        .ok(&["run", "start", "small.yaml", "--quiet"])
+        .trim()
+        .to_owned();
+    env.ok(&["step", "start", &run, "copy"]);
+    env.ok(&[
+        "deviate",
+        &run,
+        "copy",
+        "--instead",
+        "used rsync",
+        "--why",
+        "no scp",
+    ]);
+    env.ok(&["step", "pass", &run, "copy"]);
+    env.nero(&["close", &run])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("check"));
+    env.ok(&["step", "start", &run, "check"]);
+    env.ok(&["step", "pass", &run, "check"]);
+    env.ok(&["close", &run, "--note", "done"]);
+    let report = env.ok(&["run", "report", &run]);
+    assert!(
+        report.contains("## Deviations") && report.contains("used rsync"),
+        "{report}"
+    );
+    assert!(report.contains("Closed by"), "{report}");
+}

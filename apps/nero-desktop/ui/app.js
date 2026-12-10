@@ -426,6 +426,13 @@
         h('button', { type: 'button', class: 'btn btn-outline', text: 'Add device', disabled: S.busy, onclick: invite }),
         S.errors.invite ? h('p', { class: 'error', role: 'alert', text: S.errors.invite }) : null));
     }
+    if (view.can_close) {
+      box.append(h('div', { class: 'form-stack' },
+        h('label', { for: fid('run:close-note'), text: 'Close the run' }),
+        textInput('run:close-note', 'Closing note', 'Optional: how it went, what to follow up'),
+        h('p', { class: 'sign-note', text: 'Every step passed or was skipped, and the final checks passed. Closing signs the run off: nothing more can be recorded after it.' }),
+        h('button', { type: 'button', class: 'btn btn-primary', 'data-fk': 'run:close', text: 'Close the run', disabled: S.busy, onclick: () => doAct(null, 'close', { note: field('run:close-note') || null }) })));
+    }
     if (view.can_cancel && !view.cancelled) {
       const open = S.fields['run:cancel-open'] === '1';
       const form = h('div', { class: 'form-stack' },
@@ -791,6 +798,7 @@
       : ['Step ' + (step.outline || step.number), step.kind_label, step.risk + ' risk'];
     if (group && step.planned) facts.push('planned for ' + step.planned_label + ' (' + dayWords(step.planned) + ')');
     if (step.exclusive) facts.push('exclusive');
+    if (step.is_final) facts.push('final check: it waits for every other step');
     if (step.agent) facts.push('an AI agent may run it');
     const parent = (S.parentOf || {})[view.run_id];
     if (parent) {
@@ -817,6 +825,13 @@
         h('span', { class: 'pill pill-' + k.state, text: k.state_label }))))));
     }
 
+    if (view.closed) {
+      main.append(h('div', { class: 'notice closed', role: 'status' }, h('strong', { text: 'This run is closed. ' }),
+        'Closed by ' + view.closed.by + ', ' + fmtWhen(view.closed.at) + (view.closed.note ? ': ' + view.closed.note : '') + '. Nothing more can be recorded.'));
+    } else if (view.can_close) {
+      main.append(h('div', { class: 'notice done', role: 'status' }, h('strong', { text: 'Every step is done. ' }),
+        'Close the run from the run panel to sign it off.'));
+    }
     if (view.cancelled) {
       main.append(h('div', { class: 'notice closed', role: 'status' }, h('strong', { text: 'This run was cancelled. ' }), 'Reason: ' + view.cancelled + '. Nothing more can be recorded.'));
     }
@@ -865,6 +880,11 @@
     const below = h('div', { class: 'below' },
       h('div', {}, h('h2', { text: 'Why this ' + (group ? 'group' : 'step') + (step.state === 'pending' ? ' is waiting' : ' could start') }), why),
       h('div', {}, h('h2', { text: 'Notes on this step' }), notes));
+    if (step.deviations.length) {
+      below.append(h('div', { class: 'deviations' }, h('h2', { text: 'Done differently' }), h('ul', {}, step.deviations.map((d) => h('li', {},
+        h('span', { class: 'note-meta', text: fmtWhen(d.at) + ', ' + d.by + (step.attempts.length > 1 ? ', attempt ' + d.attempt : '') }),
+        d.instead, h('br'), h('span', { class: 'muted', text: 'Why: ' + d.why }))))));
+    }
     const recorded = step.attempts.filter((a) => a.values && a.values.length);
     if (recorded.length) {
       below.append(h('div', {}, h('h2', { text: 'Values recorded' }), recorded.map((a) => h('dl', { class: 'recorded' },
@@ -987,6 +1007,23 @@
       box.append(h('div', { class: 'field' }, h('label', { for: fid(key('skip')), text: 'Why is this step skipped? (required)' }),
         textInput(key('skip'), 'Why this step is skipped', 'For example: already done by the previous shift'),
         h('div', { class: 'btn-row' }, btn('btn-outline', 'act:skip-confirm', 'Skip step', () => { if (requireText(step.id, 'skip', 'Say why this step is skipped. The reason is kept in the history.')) doAct(step.id, 'skip', { note: field(key('skip')) }); }))));
+    }
+    if (has('deviate')) {
+      const open = S.fields[key('dev-open')] === '1';
+      const b = btn('btn-quiet', 'act:deviate', 'Done differently', () => { S.fields[key('dev-open')] = open ? '' : '1'; render({ keepFocus: 'act:deviate', focusField: open ? null : key('dev-instead') }); });
+      b.setAttribute('aria-expanded', String(open));
+      if (row.isConnected || row.parentNode) row.append(b); else box.append(h('div', { class: 'btn-row' }, b));
+      if (open) {
+        box.append(h('div', { class: 'field' },
+          h('label', { for: fid(key('dev-instead')), text: 'What was done instead? (required)' }),
+          textInput(key('dev-instead'), 'What was done instead', 'For example: copied with rsync instead of scp', true),
+          h('label', { for: fid(key('dev-why')), text: 'Why? (required)' }),
+          textInput(key('dev-why'), 'Why it was done differently', 'For example: scp is not installed on the target'),
+          h('p', { class: 'hint', text: 'A deviation is signed on its own and listed in the record. It does not pass or fail the step.' }),
+          h('div', { class: 'btn-row' }, btn('btn-outline', 'act:deviate-save', 'Record the deviation', () => {
+            if (requireText(step.id, 'dev-instead', 'Say what was done instead.') && requireText(step.id, 'dev-why', 'Say why it was done differently.')) doAct(step.id, 'deviate', { note: field(key('dev-instead')), rationale: field(key('dev-why')) });
+          }))));
+      }
     }
     if (has('note')) {
       const open = S.fields[key('note-open')] === '1';

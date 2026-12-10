@@ -42,8 +42,12 @@ pub enum RunError {
     },
     #[error("gate `{step}` must be approved by someone who did not execute the steps it guards")]
     ApproverIsExecutor { step: StepId },
-    #[error("the run is cancelled; nothing more can be recorded")]
+    #[error("the run is cancelled or closed; nothing more can be recorded")]
     RunClosed,
+    #[error("a deviation needs what was done instead and why")]
+    EmptyDeviation,
+    #[error("the run cannot be closed yet: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]
+    NotFinished { waiting_on: Vec<StepId> },
     #[error("inconsistent history: {0}")]
     Corrupt(String),
     #[error("event {seq} breaks the runbook rules: {reason}")]

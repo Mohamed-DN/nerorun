@@ -83,6 +83,27 @@ pub struct StepView {
     pub notes: Vec<Note>,
     pub gate: Option<GateRecord>,
     pub skip_reason: Option<String>,
+    /// What was done differently from the runbook, as declared, in order.
+    pub deviations: Vec<Deviation>,
+}
+
+/// A declared deviation: the step was done differently from the runbook.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Deviation {
+    /// The attempt it was declared during.
+    pub attempt: u32,
+    pub instead: String,
+    pub why: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
+}
+
+/// Who closed a finished run, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Closure {
+    pub by: DeviceId,
+    pub at: Timestamp,
+    pub note: Option<String>,
 }
 
 impl StepView {
@@ -174,6 +195,8 @@ pub struct RunState {
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
+    /// Set once the run was closed after its last step (and its final checks) passed.
+    pub closed: Option<Closure>,
     /// The runbook's variables, as declared.
     pub variables: Vec<nero_core::VariableDef>,
     /// Values given during the run, by variable name (an empty value was removed: the default
@@ -242,6 +265,7 @@ impl RunState {
                 notes: Vec::new(),
                 gate: None,
                 skip_reason: None,
+                deviations: Vec::new(),
             })
             .collect();
         Self {
@@ -259,6 +283,7 @@ impl RunState {
             parts: Vec::new(),
             steps,
             cancelled: None,
+            closed: None,
             variables: runbook.variables.clone(),
             variable_values: std::collections::BTreeMap::new(),
             open_points: runbook
@@ -371,9 +396,35 @@ impl RunState {
     /// Dependencies of `step` (including inherited ones) that have not passed. Skipped does not
     /// count as passed; a group has passed only when all of its sub-steps have.
     pub fn waiting_on(&self, step: &StepView) -> Vec<StepId> {
-        self.effective_deps(step)
+        let mut waiting: Vec<StepId> = self
+            .effective_deps(step)
             .into_iter()
             .filter(|d| self.step(d).is_none_or(|v| v.state != StepState::Passed))
+            .collect();
+        // A final check also waits for every other step to be over (passed or skipped).
+        if step.def.is_final {
+            waiting.extend(
+                self.leaves()
+                    .filter(|s| {
+                        !s.def.is_final
+                            && !matches!(s.state, StepState::Passed | StepState::Skipped)
+                    })
+                    .map(|s| s.def.id.clone()),
+            );
+        }
+        waiting
+    }
+
+    /// The steps that keep the run from being closed: every step must have passed or been
+    /// skipped, and a final check must have passed.
+    pub fn unfinished(&self) -> Vec<StepId> {
+        self.leaves()
+            .filter(|s| match s.state {
+                StepState::Passed => false,
+                StepState::Skipped => s.def.is_final,
+                _ => true,
+            })
+            .map(|s| s.def.id.clone())
             .collect()
     }
 
@@ -490,7 +541,7 @@ impl RunState {
 
     /// Validates a command and returns the event it would record. Writes nothing.
     pub fn decide(&self, actor: DeviceId, command: Command) -> Result<RunEvent, RunError> {
-        if self.cancelled.is_some() {
+        if self.cancelled.is_some() || self.closed.is_some() {
             return Err(RunError::RunClosed);
         }
         if !self.participants.contains(&actor) {
@@ -717,6 +768,30 @@ impl RunState {
                 }
             }
             Command::Cancel { reason } => RunEvent::RunCancelled { reason },
+            Command::Deviate { step, instead, why } => {
+                let view = self
+                    .step(&step)
+                    .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
+                let (instead, why) = (instead.trim().to_owned(), why.trim().to_owned());
+                if instead.is_empty() || why.is_empty() {
+                    return Err(RunError::EmptyDeviation);
+                }
+                RunEvent::DeviationDeclared {
+                    attempt: view.current_attempt(),
+                    step,
+                    instead,
+                    why,
+                }
+            }
+            Command::Close { note } => {
+                let waiting_on = self.unfinished();
+                if !waiting_on.is_empty() {
+                    return Err(RunError::NotFinished { waiting_on });
+                }
+                RunEvent::RunClosed {
+                    note: note.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()),
+                }
+            }
             Command::AddParticipant {
                 device,
                 role,
@@ -825,6 +900,7 @@ impl RunState {
             Command::Start { step }
             | Command::Pass { step, .. }
             | Command::Fail { step, .. }
+            | Command::Deviate { step, .. }
             | Command::Retry { step } => match self.step(step) {
                 Some(view) if view.def.agent => Ok(()),
                 Some(_) => deny(&format!(
@@ -839,6 +915,7 @@ impl RunState {
             Command::Gate { .. } => deny("decide gates"),
             Command::Skip { .. } => deny("skip steps"),
             Command::Cancel { .. } => deny("cancel runs"),
+            Command::Close { .. } => deny("close runs"),
             Command::AddParticipant { .. } => deny("add participants"),
             Command::RevokeParticipant { .. } => deny("revoke participants"),
         }
@@ -957,6 +1034,28 @@ impl RunState {
                     opened_by: Some(by),
                     opened_at: Some(at),
                     closed: None,
+                });
+            }
+            RunEvent::DeviationDeclared {
+                step,
+                attempt,
+                instead,
+                why,
+            } => {
+                let deviation = Deviation {
+                    attempt: *attempt,
+                    instead: instead.clone(),
+                    why: why.clone(),
+                    by,
+                    at,
+                };
+                self.step_mut(step)?.deviations.push(deviation);
+            }
+            RunEvent::RunClosed { note } => {
+                self.closed = Some(Closure {
+                    by,
+                    at,
+                    note: note.clone(),
                 });
             }
             RunEvent::PointClosed { number, note } => {

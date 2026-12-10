@@ -39,7 +39,7 @@ pub fn evidence_pack(run: &Run) -> Value {
                     attempt
                 })
                 .collect();
-            json!({
+            let mut step = json!({
                 "id": v.def.id,
                 "title": v.def.title,
                 "kind": v.def.kind,
@@ -51,7 +51,12 @@ pub fn evidence_pack(run: &Run) -> Value {
                 "gate": v.gate,
                 "skip_reason": v.skip_reason,
                 "notes": v.notes,
-            })
+            });
+            // Only on steps with deviations, so other packs stay as they were.
+            if !v.deviations.is_empty() {
+                step["deviations"] = json!(v.deviations);
+            }
+            step
         })
         .collect();
 
@@ -72,6 +77,9 @@ pub fn evidence_pack(run: &Run) -> Value {
         "steps": steps,
         "events": run.events(),
     });
+    if let Some(closed) = &s.closed {
+        pack["closed"] = json!(closed);
+    }
     // Only for a runbook put together from several files, so other packs stay as they were.
     if !s.parts.is_empty() {
         pack["parts"] = json!(s.parts);
@@ -274,6 +282,8 @@ pub fn timeline(run: &Run) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
+    closing_line(&mut out, s);
+    deviations_section(&mut out, s, &|id| step_ref(id));
 
     out.push_str("\n## What this record proves\n\n");
     let mut lines = what_it_proves(s).into_iter();
@@ -284,6 +294,56 @@ pub fn timeline(run: &Run) -> String {
         let _ = writeln!(out, "- {line}");
     }
     out
+}
+
+fn time(t: jiff::Timestamp) -> String {
+    t.strftime("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+/// "Closed by ... at ...", when the run was closed.
+fn closing_line(out: &mut String, s: &crate::RunState) {
+    use std::fmt::Write;
+    if let Some(c) = &s.closed {
+        let _ = write!(out, "- Closed by {} at {} UTC", c.by.short(), time(c.at));
+        match &c.note {
+            Some(note) => {
+                let _ = writeln!(out, ": {note}.");
+            }
+            None => out.push_str(".\n"),
+        }
+    }
+}
+
+/// A section listing every declared deviation, in step order: what was done instead and why.
+fn deviations_section(
+    out: &mut String,
+    s: &crate::RunState,
+    name: &dyn Fn(&nero_core::StepId) -> String,
+) {
+    use std::fmt::Write;
+    let all: Vec<_> = s
+        .outline()
+        .into_iter()
+        .flat_map(|o| o.step.deviations.iter().map(move |d| (o.step, d)))
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    out.push_str(
+        "\n## Deviations\n\n| Step | Done instead | Why | Declared by |\n|---|---|---|---|\n",
+    );
+    for (step, d) in all {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} at {} (attempt {}) |",
+            cell(&name(&step.def.id)),
+            cell(&d.instead),
+            cell(&d.why),
+            d.by.short(),
+            time(d.at),
+            d.attempt
+        );
+    }
 }
 
 /// What a verified history proves and what it cannot, in sentences (ADR 0011): first a summary,
@@ -367,7 +427,6 @@ pub fn execution_record(run: &Run) -> String {
 
     let s = run.state();
     let events = run.events();
-    let time = |t: jiff::Timestamp| t.strftime("%Y-%m-%d %H:%M:%S").to_string();
     let outline = s.outline();
     let leaves: Vec<_> = outline
         .iter()
@@ -539,6 +598,14 @@ pub fn execution_record(run: &Run) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
+    closing_line(&mut out, s);
+    deviations_section(&mut out, s, &|id| match s.label_of(id) {
+        Some(label) => format!(
+            "{label} {}",
+            s.step(id).map_or("", |v| v.def.title.as_str())
+        ),
+        None => format!("`{id}`"),
+    });
     if !s.open_points.is_empty() {
         out.push_str("\n## Open points\n\n| # | Point | State |\n|---|---|---|\n");
         for p in &s.open_points {

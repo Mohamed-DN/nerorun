@@ -95,6 +95,8 @@ struct Fields {
     planned: Option<jiff::civil::Date>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runbook: Option<crate::LinkedRunbook>,
+    #[serde(rename = "final", default, skip_serializing_if = "std::ops::Not::not")]
+    is_final: bool,
     /// A file holding this group's sub-steps (see [`crate::parts`]). Kept as written; joining
     /// the parts replaces it with the sub-steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,6 +419,7 @@ impl RunbookDoc {
                 depends_on: step.depends_on.clone(),
                 exclusive: step.exclusive,
                 distinct_approver: step.distinct_approver,
+                is_final: step.is_final,
                 agent: step.agent,
                 agent_override: step.agent_override.clone(),
                 expected: step.expected.clone(),
@@ -494,6 +497,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         depends_on: fields.depends_on,
         exclusive: fields.exclusive,
         distinct_approver: fields.distinct_approver,
+        is_final: fields.is_final,
         agent: fields.agent,
         agent_override: fields.agent_override,
         command,
@@ -623,6 +627,7 @@ fn render_step(step: &EditStep) -> String {
         depends_on: def.depends_on.clone(),
         exclusive: def.exclusive,
         distinct_approver: def.distinct_approver,
+        is_final: def.is_final,
         agent: def.agent,
         agent_override: def.agent_override.clone(),
         expected: def.expected.clone(),

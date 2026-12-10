@@ -35,7 +35,7 @@
   const hash = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0');
   const T0 = now0 - 40 * MIN;
 
-  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null }));
+  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null, deviations: [] }));
   const byId = (id) => steps.find((s) => s.def.id === id);
   const history = [];
   const participants = [
@@ -43,6 +43,7 @@
     { device: APPROVER, role: 'operator', creator: false },
   ];
   let cancelled = null;
+  let closed = null;
 
   function log(text, detail, who, at) {
     const dev = who || me;
@@ -123,15 +124,15 @@
   const joinAnd = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
   function actionsFor(s) {
-    if (cancelled) return [];
-    if (isGroup(s)) return ['note'];
+    if (cancelled || closed) return [];
+    if (isGroup(s)) return ['note', 'deviate'];
     const a = [];
     const gate = s.def.kind === 'gate';
     if (s.def.kind === 'runbook') {
       if (s.state === 'ready') a.push('start_child', 'skip');
       if (s.state === 'running') a.push('end_child');
       if (s.state === 'failed') a.push('retry');
-      a.push('note');
+      a.push('note', 'deviate');
       return a;
     }
     if (s.state === 'ready' && !gate) a.push('start');
@@ -142,7 +143,7 @@
       const executedByMe = s.def.needs.concat(['freeze']).some((id) => byId(id).attempts.some((t) => t.by === me)) || (!asApprover);
       if (!executedByMe) a.push('gate_go', 'gate_nogo');
     }
-    a.push('note');
+    a.push('note', 'deviate');
     return a;
   }
 
@@ -204,7 +205,8 @@
           ? (gateDep ? 'Gate ' + num(gateDep.def.id) + ' was decided ' + (gateDep.gate.decision === 'go' ? 'Go' : 'No-go') + ' by ' + short(gateDep.gate.by) + ': \u201c' + gateDep.gate.rationale + '\u201d. That device ran neither the freeze nor the backup, as the runbook requires.'
             : 'Step ' + needsOf(s).map(num).join(', ') + ' passed.')
           : null,
-        actions: actionsFor(s),
+        actions: actionsFor(s), is_final: false,
+        deviations: (s.deviations || []).map((d) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length }, d)),
         link: s.def.link ? Object.assign({ child_run: s.child_run || null }, s.def.link) : null,
         variables_used: usedIn(s.def), variables_missing: missingIn(s.def),
         planned: s.def.planned || null, planned_label: s.def.planned ? new Date(s.def.planned + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '') : null,
@@ -218,7 +220,7 @@
     return {
       run_id: RUN_ID, title: 'Synthetic database migration (demo)', revision: 1, verified: true,
       created_at: iso(T0), created_at_unix: T0, passed, total: leaves.length, counts: passed + ' of ' + leaves.length + ' passed',
-      cancelled, focus, steps: rows,
+      cancelled, closed, can_close: !cancelled && !closed && leaves.every((r) => r.state === 'passed' || r.state === 'skipped'), focus, steps: rows,
       participants: participants.map((p) => ({ device: p.device, short: short(p.device), role: p.role, you: p.device === me, creator: p.creator })),
       me, me_short: short(me), can_invite: me === OPERATOR && !cancelled, can_cancel: !cancelled,
       variables: VARS.map((v) => ({ id: v.id, label: v.label, value: varOf(v.id), default: v.default, required: v.required, hint: v.hint,
@@ -256,6 +258,15 @@
 
   function act(a) {
     if (cancelled && a.action !== 'note') refuse('This run was cancelled. Nothing more can be recorded.');
+    if (closed) refuse('This run is closed. Nothing more can be recorded.');
+    if (a.action === 'close') { closed = { by: 'you', at: iso(Math.floor(Date.now() / 1000)), note: a.note || null }; log('Run closed', a.note); return view(); }
+    if (a.action === 'deviate') {
+      const d = byId(a.step);
+      if (!a.note || !a.rationale) refuse('A deviation needs what was done instead and why.');
+      d.deviations.push({ instead: a.note, why: a.rationale, at: iso(Math.floor(Date.now() / 1000)) });
+      log('Deviation declared on step ' + num(a.step), a.note + ' (why: ' + a.rationale + ')');
+      return view();
+    }
     if (a.action === 'cancel') { cancelled = a.note || a.rationale; log('Run cancelled', cancelled); steps.forEach((s) => { if (['pending', 'ready', 'running', 'blocked'].includes(s.state)) s.state = 'cancelled'; }); promote(); return view(); }
     const s = a.step ? byId(a.step) : null;
     if (a.action === 'note') { if (s) s.notes.push({ at: iso(Math.floor(Date.now() / 1000)), author: 'you', you: true, text: a.note }); log(s ? 'Note on step ' + num(a.step) : 'Note on the run', a.note); return view(); }

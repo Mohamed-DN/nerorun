@@ -22,6 +22,10 @@ pub struct CockpitView {
     /// For example "3 of 6 passed".
     pub counts: String,
     pub cancelled: Option<String>,
+    /// Who closed the run and when, once it is closed.
+    pub closed: Option<ClosedRow>,
+    /// This device may close the run now: every step passed or was skipped, final checks passed.
+    pub can_close: bool,
     /// Index into `steps` the interface should show first.
     pub focus: usize,
     pub steps: Vec<StepRow>,
@@ -132,6 +136,10 @@ pub struct StepRow {
     pub actions: Vec<&'static str>,
     /// For a `kind: runbook` step: the runbook it runs.
     pub link: Option<LinkRow>,
+    /// A final check: it waits for every other step, and the run closes once it passed.
+    pub is_final: bool,
+    /// What was done differently from the runbook, as declared.
+    pub deviations: Vec<DeviationRow>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -160,6 +168,23 @@ pub struct AttemptRow {
 pub struct ValueRow {
     pub label: String,
     pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ClosedRow {
+    pub by: String,
+    pub at: String,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DeviationRow {
+    pub attempt: u32,
+    pub instead: String,
+    pub why: String,
+    pub by: String,
+    pub you: bool,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -361,6 +386,12 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
         total,
         counts,
         cancelled: state.cancelled.clone(),
+        closed: state.closed.as_ref().map(|c| ClosedRow {
+            by: who(state, c.by, me),
+            at: c.at.to_string(),
+            note: c.note.clone(),
+        }),
+        can_close: state.decide(me, Command::Close { note: None }).is_ok(),
         focus: focus_index(&steps),
         steps,
         participants,
@@ -601,6 +632,19 @@ fn step_row(
             .map(|d| d.strftime("%a %-d %b %Y").to_string()),
         why_started: why_started(state, step, me, is_gate),
         actions: actions(state, &id, me),
+        is_final: step.def.is_final,
+        deviations: step
+            .deviations
+            .iter()
+            .map(|d| DeviationRow {
+                attempt: d.attempt,
+                instead: d.instead.clone(),
+                why: d.why.clone(),
+                by: who(state, d.by, me),
+                you: d.by == me,
+                at: d.at.to_string(),
+            })
+            .collect(),
         link: step.def.runbook.map(|l| LinkRow {
             runbook: l.id.to_string(),
             revision: l.revision,
@@ -621,7 +665,7 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
         .step(id)
         .and_then(|s| s.attempts.last())
         .and_then(|a| a.child_run);
-    let candidates: [(&'static str, Command); 10] = [
+    let candidates: [(&'static str, Command); 11] = [
         (
             "start_child",
             Command::StartChild {
@@ -683,6 +727,14 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
             Command::Note {
                 step: Some(step()),
                 text: text(),
+            },
+        ),
+        (
+            "deviate",
+            Command::Deviate {
+                step: step(),
+                instead: text(),
+                why: text(),
             },
         ),
     ];
@@ -973,6 +1025,15 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
             non_empty(rationale),
         ),
         RunEvent::RunCancelled { reason } => ("Run cancelled".to_owned(), non_empty(reason)),
+        RunEvent::DeviationDeclared {
+            step, instead, why, ..
+        } => (
+            format!("Deviation declared on {}", step_label(state, step)),
+            Some(format!("{instead} (why: {why})")),
+        ),
+        RunEvent::RunClosed { note } => {
+            ("Run closed".to_owned(), note.as_deref().and_then(non_empty))
+        }
         RunEvent::ParticipantAdded { device, role, .. } => (
             format!(
                 "Added device {} as {}",
@@ -1094,7 +1155,7 @@ mod tests {
         assert!(v.steps[0].actions.contains(&"skip"));
         assert!(!v.steps[0].actions.contains(&"pass"));
         assert_eq!(row(&v, "backup").sentence, "Waiting on step 1");
-        assert_eq!(row(&v, "backup").actions, vec!["skip", "note"]);
+        assert_eq!(row(&v, "backup").actions, vec!["skip", "note", "deviate"]);
         assert_eq!(row(&v, "unfreeze").sentence, "Waiting on step 5");
         assert!(v.can_invite);
         assert!(v.can_cancel);
@@ -1112,7 +1173,7 @@ mod tests {
         assert_eq!(s.state, "running");
         assert_eq!(s.sentence, "Running for 4 min");
         assert!(!s.needs_verification);
-        assert_eq!(s.actions, vec!["pass", "fail", "note"]);
+        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate"]);
         assert_eq!(v.focus, 0);
     }
 
@@ -1287,7 +1348,7 @@ mod tests {
         assert!(s.needs_verification);
         assert!(s.sentence.contains("Outcome unknown"), "{}", s.sentence);
         // Never offered as done on its own; a person may still record the result.
-        assert_eq!(s.actions, vec!["pass", "fail", "note"]);
+        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate"]);
     }
 
     #[test]
@@ -1482,7 +1543,7 @@ mod tests {
         assert_eq!(v.total, 6);
         let prepare = row(&v, "prepare");
         assert_eq!((prepare.kind, prepare.children), ("group", 2));
-        assert_eq!(prepare.actions, ["note"]);
+        assert_eq!(prepare.actions, ["note", "deviate"]);
         assert_eq!(row(&v, "disk").sentence, "Waiting on step 1");
         assert_eq!(row(&v, "go-release").sentence, "Waiting on step 2");
 

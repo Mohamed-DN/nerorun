@@ -121,6 +121,11 @@ pub struct StepDef {
     /// For `kind: runbook`: the runbook of the library this step runs, by id and revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runbook: Option<LinkedRunbook>,
+    /// A final check: it becomes ready only when every other step has passed or was skipped, and
+    /// a run with final checks closes only once they all passed. Never on a group, and no step
+    /// may depend on it.
+    #[serde(rename = "final", default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_final: bool,
     /// Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16
     /// levels). Emptied when the runbook is loaded: children become top-level entries that name
     /// their `parent`.
@@ -187,6 +192,12 @@ pub enum DefinitionError {
     LinkMissing(StepId),
     #[error("step `{0}` names a runbook to run, but only `kind: runbook` steps do")]
     LinkOnWrongKind(StepId),
+    #[error(
+        "step `{step}` depends on `{on}`, a final check: final checks come after every other step"
+    )]
+    DependsOnFinal { step: StepId, on: StepId },
+    #[error("group `{0}` is marked final: mark its last sub-steps `final: true` instead")]
+    FinalGroup(StepId),
     #[error("open point {0} is empty")]
     EmptyOpenPoint(usize),
     #[error("step `{0}` has a planned date, but only groups have one (use `kind: group`)")]
@@ -289,6 +300,20 @@ impl Runbook {
                 (true, false) => return Err(DefinitionError::LinkMissing(step.id.clone())),
                 (false, true) => return Err(DefinitionError::LinkOnWrongKind(step.id.clone())),
                 _ => {}
+            }
+            if step.is_final && step.kind == StepKind::Group {
+                return Err(DefinitionError::FinalGroup(step.id.clone()));
+            }
+            if let Some(on) = step
+                .depends_on
+                .iter()
+                .find(|d| self.step(d).is_some_and(|d| d.is_final))
+                && !step.is_final
+            {
+                return Err(DefinitionError::DependsOnFinal {
+                    step: step.id.clone(),
+                    on: on.clone(),
+                });
             }
             if step.planned.is_some() && step.kind != StepKind::Group {
                 return Err(DefinitionError::PlannedNotAGroup(step.id.clone()));

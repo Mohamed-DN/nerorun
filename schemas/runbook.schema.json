@@ -215,6 +215,10 @@
             "$ref": "#/$defs/FieldDef"
           }
         },
+        "final": {
+          "description": "A final check: it becomes ready only when every other step has passed or was skipped, and\na run with final checks closes only once they all passed. Never on a group, and no step\nmay depend on it.",
+          "type": "boolean"
+        },
         "id": {
           "description": "Short identifier you choose, unique within the runbook (for example `backup`).",
           "$ref": "#/$defs/StepId"

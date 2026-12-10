@@ -98,6 +98,18 @@ pub enum Command {
         number: u32,
         note: String,
     },
+    /// Declares that a step was (or is being) done differently from the runbook: what was done
+    /// instead, and why. Recorded on its own; it never passes or fails the step.
+    Deviate {
+        step: StepId,
+        instead: String,
+        why: String,
+    },
+    /// Closes a run whose steps are all done and whose final checks passed. Nothing more can be
+    /// recorded after it.
+    Close {
+        note: Option<String>,
+    },
 }
 
 impl Command {
@@ -155,6 +167,14 @@ impl Command {
                 number,
                 note: clean(note),
             },
+            Command::Deviate { step, instead, why } => Command::Deviate {
+                step,
+                instead: clean(instead),
+                why: clean(why),
+            },
+            Command::Close { note } => Command::Close {
+                note: note.map(clean),
+            },
             other @ (Command::Start { .. }
             | Command::StartChild { .. }
             | Command::EndChild { .. }
@@ -175,6 +195,8 @@ impl Command {
             Command::SetVariable { value, .. } => Some(value),
             Command::OpenPoint { text, .. } => Some(text),
             Command::ClosePoint { note, .. } => Some(note),
+            Command::Deviate { instead, .. } => Some(instead),
+            Command::Close { note } => note.as_deref(),
             Command::Start { .. }
             | Command::Retry { .. }
             | Command::StartChild { .. }
@@ -280,6 +302,16 @@ pub enum RunEvent {
         number: u32,
         note: String,
     },
+    DeviationDeclared {
+        step: StepId,
+        attempt: u32,
+        instead: String,
+        why: String,
+    },
+    RunClosed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
 }
 
 impl RunEvent {
@@ -293,14 +325,16 @@ impl RunEvent {
             | RunEvent::StepRetried { step, .. }
             | RunEvent::ChildStarted { step, .. }
             | RunEvent::ChildEnded { step, .. }
-            | RunEvent::GateDecided { step, .. } => Some(step),
+            | RunEvent::GateDecided { step, .. }
+            | RunEvent::DeviationDeclared { step, .. } => Some(step),
             RunEvent::NoteAdded { step, .. } => step.as_ref(),
             RunEvent::RunCreated { .. }
             | RunEvent::RunCancelled { .. }
             | RunEvent::ParticipantAdded { .. }
             | RunEvent::ParticipantRevoked { .. }
             | RunEvent::VariableSet { .. }
-            | RunEvent::PointClosed { .. } => None,
+            | RunEvent::PointClosed { .. }
+            | RunEvent::RunClosed { .. } => None,
             RunEvent::PointOpened { step, .. } => step.as_ref(),
         }
     }
@@ -369,6 +403,10 @@ impl RunEvent {
             RunEvent::PointClosed { number, note } => {
                 format!("closed open point {number} ({note})")
             }
+            RunEvent::DeviationDeclared {
+                step, instead, why, ..
+            } => format!("declared a deviation on `{step}`: {instead} (because {why})"),
+            RunEvent::RunClosed { note } => with("closed the run".into(), note),
         }
     }
 
@@ -416,6 +454,10 @@ impl RunEvent {
             RunEvent::VariableSet { name, value } => Command::SetVariable { name, value },
             RunEvent::PointOpened { text, step, .. } => Command::OpenPoint { text, step },
             RunEvent::PointClosed { number, note } => Command::ClosePoint { number, note },
+            RunEvent::DeviationDeclared {
+                step, instead, why, ..
+            } => Command::Deviate { step, instead, why },
+            RunEvent::RunClosed { note } => Command::Close { note },
         })
     }
 }

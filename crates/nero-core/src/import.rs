@@ -348,6 +348,7 @@ fn new_step(id: &str, title: &str, kind: StepKind) -> EditStep {
             depends_on: Vec::new(),
             exclusive: false,
             distinct_approver: true,
+            is_final: false,
             agent: false,
             agent_override: None,
             command: None,
