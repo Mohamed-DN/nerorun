@@ -10,6 +10,13 @@ fn main() {
         "invite",
         "export_pack",
         "whoami",
+        "library",
+        "library_open_file",
+        "library_new",
+        "library_act",
+        "library_start",
+        "library_open_in_editor",
+        "choose_workspace",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))
         .expect("failed to run the Tauri build step");

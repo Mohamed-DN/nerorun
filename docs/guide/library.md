@@ -30,3 +30,17 @@ nero library list
 
 Each published revision must have a higher `revision` than the one before, so every run stays
 tied to exactly what it ran.
+
+## In the desktop app
+
+Choose **Runbooks** at the top. The library opens by itself when there is no run yet.
+
+- **New runbook**: type a name, choose *Create and choose where to save*; Windows asks for the
+  folder and file name. The file starts with three example steps to change.
+- **Add a file you already have**: Windows' Open window, filtered to YAML and Markdown.
+- **Open the file** opens it in your editor (the cockpit's own editor comes in phase 7d2).
+- **Publish**, **Make changes**, **Retire** and **Start a run** appear only when the stage allows
+  them.
+
+The window itself has no permission to read or write files: the dialogs are opened by the app's
+Rust side and only the path you picked comes back.

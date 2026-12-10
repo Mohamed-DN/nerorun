@@ -116,3 +116,11 @@ through the same decide/apply rules like runs. Stage derived: Draft, InReview, I
 BeingChanged, Retired. Approvals bind to the content hash; publishing without review is recorded
 as such (empty approvers). Workspace: `.nero/library/<id>.json`, start_published, library_new from
 a Markdown template (create-only). CLI `nero library`. Desktop dialogs and library view next.
+
+## [2026-12-10] ingest | Phase 7d1, part 2: library screen and native dialogs
+Desktop: Runbooks screen (cards with stage badge, actions from the stage), New runbook via the
+native Save dialog, Add file via Open dialog, Open another workspace folder, Open the file in the
+system editor. tauri-plugin-dialog used from Rust only; the capability grants the page no dialog or
+fs permission. Old "type a path" start panel removed. Browser demo (mock.js) has the library too.
+Lesson: the preview launcher used a stale serve config on port 8765 serving another folder; serve
+from an absolute root when checking UI changes.

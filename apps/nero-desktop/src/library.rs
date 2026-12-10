@@ -1,0 +1,218 @@
+//! The library screen: what the cockpit shows of the workspace's runbooks, and the actions on
+//! them. No Tauri here; the dialogs that pick files live in `main.rs`.
+
+use std::path::Path;
+
+use nero_core::RunbookId;
+use nero_runbook::{Lifecycle, LifecycleCommand, Stage};
+use serde::Serialize;
+
+use crate::session::{Session, explain};
+use crate::view::{CockpitView, cockpit_view};
+
+/// One runbook as the library screen shows it.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct LibraryItem {
+    pub id: String,
+    pub title: String,
+    /// `draft`, `in_review`, `in_use`, `being_changed` or `retired`.
+    pub stage: Stage,
+    /// The stage in words, for the badge.
+    pub stage_label: String,
+    /// What the stage means for the operator, in one sentence.
+    pub stage_hint: String,
+    pub published_revision: Option<u32>,
+    /// Whether the published revision was approved (false: published without review).
+    pub reviewed: bool,
+    /// The draft file, as stored (relative to the workspace when inside it).
+    pub file: String,
+    /// What this device may do now: `start`, `open_file`, `publish`, `edit`, `retire`.
+    pub actions: Vec<&'static str>,
+}
+
+/// How a stage is named and explained on screen.
+pub fn stage_words(stage: Stage) -> (&'static str, &'static str) {
+    match stage {
+        Stage::Draft => (
+            "In preparation",
+            "Being written. It cannot start runs until it is published.",
+        ),
+        Stage::InReview => (
+            "In review",
+            "Waiting for its approvers. Runs use the published revision, if any.",
+        ),
+        Stage::InUse => ("In use", "Published. Runs start from this revision."),
+        Stage::BeingChanged => (
+            "Being changed",
+            "A new draft is open. Runs still start from the published revision.",
+        ),
+        Stage::Retired => ("Retired", "Kept for the record. It starts no runs."),
+    }
+}
+
+pub fn item(entry: &Lifecycle) -> LibraryItem {
+    let stage = entry.stage();
+    let (label, hint) = stage_words(stage);
+    let mut actions = Vec::new();
+    if entry.published().is_some() {
+        actions.push("start");
+    }
+    if stage != Stage::Retired {
+        actions.push("open_file");
+    }
+    if matches!(stage, Stage::Draft | Stage::BeingChanged) {
+        actions.push("publish");
+    }
+    if stage == Stage::InUse {
+        actions.push("edit");
+    }
+    if stage != Stage::Retired {
+        actions.push("retire");
+    }
+    LibraryItem {
+        id: entry.runbook_id().to_string(),
+        title: entry.title().to_owned(),
+        stage,
+        stage_label: label.to_owned(),
+        stage_hint: hint.to_owned(),
+        published_revision: entry.published().map(|rb| rb.revision),
+        reviewed: !entry.approvers_of_published().is_empty(),
+        file: entry.path().to_owned(),
+        actions,
+    }
+}
+
+fn parse(id: &str) -> Result<RunbookId, String> {
+    id.trim()
+        .parse()
+        .map_err(|_| format!("`{id}` is not a runbook id."))
+}
+
+impl Session {
+    pub async fn library(&self) -> Result<Vec<LibraryItem>, String> {
+        let ws = self.workspace().await?;
+        Ok(ws
+            .library()
+            .map_err(|e| explain(&e))?
+            .iter()
+            .map(item)
+            .collect())
+    }
+
+    /// Adds an existing runbook file (picked in the Open dialog) as a draft.
+    pub async fn library_add(&self, file: &Path) -> Result<LibraryItem, String> {
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        Ok(item(&ws.library_add(&key, file).map_err(|e| explain(&e))?))
+    }
+
+    /// Writes a new runbook from the template where the Save dialog said, and adds it.
+    pub async fn library_new(&self, file: &Path, title: &str) -> Result<LibraryItem, String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("Give the new runbook a name.".into());
+        }
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        Ok(item(
+            &ws.library_new(&key, file, title).map_err(|e| explain(&e))?,
+        ))
+    }
+
+    /// `publish`, `edit` or `retire` (with a reason).
+    pub async fn library_act(
+        &self,
+        id: &str,
+        action: &str,
+        reason: Option<&str>,
+    ) -> Result<LibraryItem, String> {
+        let id = parse(id)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let entry = match action {
+            "publish" => ws.library_publish_draft(&key, id),
+            "edit" => ws.library_change(&key, id, LifecycleCommand::OpenDraft),
+            "retire" => {
+                let reason = reason
+                    .map(str::trim)
+                    .filter(|r| !r.is_empty())
+                    .ok_or_else(|| "Say why it is retired, for the record.".to_owned())?;
+                ws.library_change(
+                    &key,
+                    id,
+                    LifecycleCommand::Retire {
+                        reason: reason.into(),
+                    },
+                )
+            }
+            other => return Err(format!("Unknown action `{other}`.")),
+        };
+        Ok(item(&entry.map_err(|e| explain(&e))?))
+    }
+
+    /// Starts a run of the published revision.
+    pub async fn library_start(&self, id: &str) -> Result<CockpitView, String> {
+        let id = parse(id)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let run = ws
+            .start_published(&key, id)
+            .await
+            .map_err(|e| explain(&e))?;
+        Ok(cockpit_view(&run, self.me()))
+    }
+
+    /// The draft file's absolute path, to open in the system's editor.
+    pub async fn library_file(&self, id: &str) -> Result<std::path::PathBuf, String> {
+        let ws = self.workspace().await?;
+        ws.library_file(parse(id)?).map_err(|e| explain(&e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = include_str!("../../../fixtures/synthetic/db-migration.yaml");
+
+    #[tokio::test]
+    async fn the_library_screen_offers_only_what_the_stage_allows() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("migration.yaml"), FIXTURE).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+
+        let draft = s.library_add(&root.join("migration.yaml")).await.unwrap();
+        assert_eq!(draft.stage_label, "In preparation");
+        assert_eq!(draft.actions, vec!["open_file", "publish", "retire"]);
+        assert!(
+            s.library_start(&draft.id).await.is_err(),
+            "a draft starts no runs"
+        );
+
+        let used = s.library_act(&draft.id, "publish", None).await.unwrap();
+        assert_eq!(used.actions, vec!["start", "open_file", "edit", "retire"]);
+        assert_eq!(used.published_revision, Some(1));
+        assert!(!used.reviewed);
+        s.library_start(&draft.id).await.unwrap();
+
+        let refused = s.library_act(&draft.id, "retire", Some("  ")).await;
+        assert!(refused.is_err());
+        let retired = s
+            .library_act(&draft.id, "retire", Some("replaced"))
+            .await
+            .unwrap();
+        assert!(retired.actions.is_empty());
+
+        let new = s
+            .library_new(&root.join("new.md"), "Restart the demo service")
+            .await
+            .unwrap();
+        assert_eq!(new.stage_label, "In preparation");
+        assert_eq!(s.library().await.unwrap().len(), 2);
+        assert!(s.library_new(&root.join("x.md"), " ").await.is_err());
+    }
+}

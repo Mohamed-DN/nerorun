@@ -4,12 +4,14 @@
 //! All rules live in the engine; the interface (in `ui/`) only shows what [`view`] returns.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod library;
 mod session;
 mod view;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use library::LibraryItem;
 use session::{Identity, RunSummary, Session};
 use tauri::State;
 use view::CockpitView;
@@ -109,6 +111,143 @@ async fn export_pack(state: State<'_, AppState>, run: String) -> Result<String, 
     state.current()?.export_pack(&run).await
 }
 
+// ---- library ----------------------------------------------------------------------------
+// The Open and Save dialogs are opened here, in Rust: the window itself gets no file-system or
+// dialog permission, only the path the person picked comes back.
+
+fn runbook_dialog(
+    app: &tauri::AppHandle,
+    root: &std::path::Path,
+) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog().file().set_directory(root).add_filter(
+        "Runbook (Markdown or YAML)",
+        &["md", "markdown", "yaml", "yml"],
+    )
+}
+
+fn picked(path: Option<tauri_plugin_dialog::FilePath>) -> Result<Option<PathBuf>, String> {
+    path.map(|p| p.into_path().map_err(|e| e.to_string()))
+        .transpose()
+}
+
+#[tauri::command]
+async fn library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, String> {
+    state.current()?.library().await
+}
+
+/// Asks for a runbook file with the system's Open dialog and adds it as a draft. `None` when the
+/// person cancelled.
+#[tauri::command]
+async fn library_open_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<LibraryItem>, String> {
+    let session = state.current()?;
+    let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
+    let Some(file) = picked(
+        runbook_dialog(&app, &root)
+            .set_title("Add a runbook to the library")
+            .blocking_pick_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    session.library_add(&file).await.map(Some)
+}
+
+/// Asks where to save a new runbook with the system's Save dialog, writes it from the template and
+/// adds it as a draft. `None` when the person cancelled.
+#[tauri::command]
+async fn library_new(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<Option<LibraryItem>, String> {
+    let session = state.current()?;
+    let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
+    let name: String = title
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let name = format!("{}.md", name.trim_matches('-'));
+    let Some(file) = picked(
+        runbook_dialog(&app, &root)
+            .set_title("Save the new runbook")
+            .set_file_name(name)
+            .blocking_save_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    session.library_new(&file, &title).await.map(Some)
+}
+
+#[tauri::command]
+async fn library_act(
+    state: State<'_, AppState>,
+    runbook: String,
+    action: String,
+    reason: Option<String>,
+) -> Result<LibraryItem, String> {
+    state
+        .current()?
+        .library_act(&runbook, &action, reason.as_deref())
+        .await
+}
+
+#[tauri::command]
+async fn library_start(state: State<'_, AppState>, runbook: String) -> Result<CockpitView, String> {
+    state.current()?.library_start(&runbook).await
+}
+
+/// Opens the draft file in the application the system uses for it (an editor, until the cockpit
+/// has its own).
+#[tauri::command]
+async fn library_open_in_editor(state: State<'_, AppState>, runbook: String) -> Result<(), String> {
+    let file = state.current()?.library_file(&runbook).await?;
+    if !file.is_file() {
+        return Err(format!(
+            "{} is missing. Was it moved or renamed?",
+            file.display()
+        ));
+    }
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command
+        .arg(&file)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open {}: {e}", file.display()))
+}
+
+/// Asks for a workspace folder with the system's folder dialog and opens it.
+#[tauri::command]
+async fn choose_workspace(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<Identity>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(folder) = picked(
+        app.dialog()
+            .file()
+            .set_title("Open a workspace folder")
+            .blocking_pick_folder(),
+    )?
+    else {
+        return Ok(None);
+    };
+    open_workspace(state, Some(folder.to_string_lossy().into_owned()))
+        .await
+        .map(Some)
+}
+
 #[tauri::command]
 fn whoami(state: State<'_, AppState>) -> Result<Identity, String> {
     Ok(state.current()?.whoami())
@@ -121,6 +260,7 @@ fn main() {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             root: Mutex::new(root),
             session: Mutex::new(None),
@@ -133,7 +273,14 @@ fn main() {
             act,
             invite,
             export_pack,
-            whoami
+            whoami,
+            library,
+            library_open_file,
+            library_new,
+            library_act,
+            library_start,
+            library_open_in_editor,
+            choose_workspace
         ])
         .run(tauri::generate_context!())
         .expect("the nerorun window could not start");

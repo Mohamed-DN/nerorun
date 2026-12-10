@@ -18,20 +18,11 @@
     <div class="top-spacer"></div>
     <div id="verified" class="verified" role="status"></div>
     <div class="top-actions">
-      <button type="button" id="start-toggle" class="btn btn-quiet" aria-expanded="false" aria-controls="start-panel">Start a run</button>
+      <button type="button" id="library-toggle" class="btn btn-quiet" aria-pressed="false">Runbooks</button>
       <button type="button" id="look-toggle" class="btn btn-outline" aria-expanded="false" aria-controls="look-panel">Colours</button>
     </div>
   </header>
 
-  <form id="start-panel" class="start-panel" hidden>
-    <label for="runbook-path">Runbook file</label>
-    <div class="start-row">
-      <input id="runbook-path" name="runbook-path" type="text" autocomplete="off" spellcheck="false" placeholder="runbooks/cutover.yaml">
-      <button type="submit" class="btn btn-primary" id="start-submit">Start run</button>
-    </div>
-    <p class="hint">A path to a runbook file (YAML). A relative path starts from the workspace folder. Starting a run is signed with this device's key.</p>
-    <p class="error" id="start-error" role="alert" hidden></p>
-  </form>
 
   <form id="look-panel" class="look-panel" hidden>
     <fieldset class="look-themes">

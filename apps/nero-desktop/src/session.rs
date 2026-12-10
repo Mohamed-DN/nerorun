@@ -63,7 +63,11 @@ impl Session {
         }
     }
 
-    async fn workspace(&self) -> Result<Workspace, String> {
+    pub(crate) fn me(&self) -> DeviceId {
+        self.me
+    }
+
+    pub(crate) async fn workspace(&self) -> Result<Workspace, String> {
         Workspace::open(&self.root, &self.home)
             .await
             .map_err(|e| explain(&e))

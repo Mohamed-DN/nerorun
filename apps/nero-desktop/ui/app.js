@@ -27,6 +27,9 @@
     banner: null, // { kind: 'error' | 'status' | 'load', text }
     busy: false,
     seenAt: null,
+    screen: 'runs', // 'runs' or 'library'
+    library: [],
+    libraryOpen: {}, // per runbook: 'retire' while its retire form is open
   };
 
   // ---- small DOM helpers (all text goes through textContent) ------------------------------
@@ -78,6 +81,7 @@
     try {
       const runs = await call('list_runs');
       S.runs = runs;
+      S.library = await call('library');
       if (!S.runId || !runs.some((r) => r.run_id === S.runId)) {
         const first = runs.find((r) => !r.problem) || runs[0];
         S.runId = first ? first.run_id : null;
@@ -146,29 +150,6 @@
     return false;
   }
 
-  async function startRun(path) {
-    const err = $('start-error');
-    err.hidden = true;
-    $('start-submit').disabled = true;
-    try {
-      const view = await call('start_run', { runbookPath: path });
-      S.runId = view.run_id;
-      S.view = view;
-      S.picked = null;
-      S.errors = {};
-      S.fields = {};
-      $('runbook-path').value = '';
-      setStartOpen(false);
-      S.banner = { kind: 'status', text: 'Run started: ' + view.title + '.' };
-      await refresh();
-    } catch (e) {
-      err.textContent = e.message;
-      err.hidden = false;
-    } finally {
-      $('start-submit').disabled = false;
-    }
-  }
-
   async function exportPack() {
     if (!S.runId) return;
     S.banner = { kind: 'status', text: 'Writing the evidence pack...' };
@@ -203,12 +184,6 @@
   }
 
   // ---- header -----------------------------------------------------------------------------
-  function setStartOpen(open) {
-    $('start-panel').hidden = !open;
-    $('start-toggle').setAttribute('aria-expanded', String(open));
-    if (open) $('runbook-path').focus();
-  }
-
   function renderHeader() {
     const pick = $('run-picker');
     pick.replaceChildren();
@@ -234,6 +209,9 @@
       v.append(icon(WARN, 18, 'currentColor'), h('strong', { text: 'History not verified' }));
     }
     $('demo-note').hidden = !(backend && backend.demo);
+    const lib = $('library-toggle');
+    lib.setAttribute('aria-pressed', String(onLibrary()));
+    lib.textContent = onLibrary() && S.runs.length ? 'Back to the run' : 'Runbooks';
   }
 
   function renderBanner() {
@@ -500,17 +478,148 @@
     return aside;
   }
 
-  // ---- body ---------------------------------------------------------------------------------
-  function renderEmpty() {
-    return h('section', { class: 'empty' },
-      h('h1', { text: 'No runs in this workspace yet' }),
-      h('p', { text: 'A run is one execution of a runbook, step by step, with every decision signed and kept in the history.' }),
-      h('ol', {},
-        h('li', {}, 'Choose Start a run.'),
-        h('li', {}, 'Type the path of a runbook file (YAML). To try nerorun, use ', h('code', { text: 'fixtures/synthetic/db-migration.yaml' }), ' from the nerorun source folder.'),
-        h('li', {}, 'The run opens here with its first step ready to start.')),
-      h('button', { type: 'button', class: 'btn btn-primary', text: 'Start a run', onclick: () => setStartOpen(true) }));
+  // ---- library --------------------------------------------------------------------------------
+  // The workspace's runbooks and their stage. Files are picked with the system's own Open and
+  // Save dialogs (opened by the app, not by this page); nothing here takes a typed path.
+  function showScreen(screen) {
+    S.screen = screen;
+    S.banner = null;
+    render();
   }
+
+  async function libraryCall(cmd, args, done) {
+    if (S.busy) return;
+    S.busy = true;
+    S.banner = null;
+    try {
+      const result = await call(cmd, args);
+      if (done) await done(result);
+    } catch (e) {
+      S.banner = { kind: 'error', text: e.message };
+    }
+    S.busy = false;
+    try { S.library = await call('library'); } catch (_) { /* shown on the next refresh */ }
+    render();
+  }
+
+  function newRunbook() {
+    const title = field('lib:new-title');
+    S.errors.libNew = null;
+    if (!title) {
+      S.errors.libNew = 'Give the new runbook a name first.';
+      render({ focusField: 'lib:new-title' });
+      return;
+    }
+    libraryCall('library_new', { title }, (item) => {
+      if (!item) return; // the Save dialog was cancelled
+      delete S.fields['lib:new-title'];
+      S.banner = { kind: 'status', text: 'Created "' + item.title + '" in ' + item.file + '. It opens in preparation: edit the file, then publish it.' };
+    });
+  }
+
+  function addFile() {
+    libraryCall('library_open_file', {}, (item) => {
+      if (!item) return;
+      S.banner = { kind: 'status', text: 'Added "' + item.title + '" from ' + item.file + ', in preparation.' };
+    });
+  }
+
+  function chooseFolder() {
+    libraryCall('choose_workspace', {}, async (identity) => {
+      if (!identity) return;
+      S.identity = identity;
+      S.runId = null;
+      S.view = null;
+      await refresh();
+      S.banner = { kind: 'status', text: 'Opened the workspace ' + identity.workspace + '.' };
+    });
+  }
+
+  function startFromLibrary(item) {
+    libraryCall('library_start', { runbook: item.id }, async (view) => {
+      S.runId = view.run_id;
+      S.view = view;
+      S.picked = null;
+      S.errors = {};
+      S.fields = {};
+      S.screen = 'runs';
+      await refresh();
+      S.banner = { kind: 'status', text: 'Run started from revision ' + item.published_revision + ' of "' + item.title + '".' };
+    });
+  }
+
+  function libraryAct(item, action) {
+    const reason = action === 'retire' ? field('lib:retire:' + item.id) : null;
+    libraryCall('library_act', { runbook: item.id, action, reason }, (after) => {
+      delete S.libraryOpen[item.id];
+      delete S.fields['lib:retire:' + item.id];
+      const said = {
+        publish: 'Published revision ' + after.published_revision + ' of "' + after.title + '". Runs now start from it.',
+        edit: 'A new draft of "' + after.title + '" is open. Runs keep using revision ' + after.published_revision + ' until you publish again; raise `revision` in the file first.',
+        retire: '"' + after.title + '" is retired. It stays in the library for the record.',
+      };
+      S.banner = { kind: 'status', text: said[action] };
+    });
+  }
+
+  function stageBadge(item) {
+    return h('span', { class: 'stage stage-' + item.stage.replace(/_/g, '-'), text: item.stage_label });
+  }
+
+  function renderLibraryItem(item) {
+    const can = (a) => item.actions.includes(a);
+    const published = item.published_revision
+      ? 'Revision ' + item.published_revision + (item.reviewed ? ', approved before publishing.' : ', published without review.')
+      : 'Not published yet.';
+    const buttons = h('div', { class: 'lib-actions' },
+      can('start') ? h('button', { type: 'button', class: 'btn btn-primary', 'data-fk': 'lib:start:' + item.id, text: 'Start a run', onclick: () => startFromLibrary(item) }) : null,
+      can('open_file') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Open the file', title: 'Opens ' + item.file + ' in your editor', onclick: () => libraryCall('library_open_in_editor', { runbook: item.id }) }) : null,
+      can('publish') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Publish', title: 'Runs will start from the file as it is now', onclick: () => libraryAct(item, 'publish') }) : null,
+      can('edit') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Make changes', title: 'Open a new draft; the published revision stays in use', onclick: () => libraryAct(item, 'edit') }) : null,
+      can('retire') && S.libraryOpen[item.id] !== 'retire' ? h('button', { type: 'button', class: 'btn btn-quiet', text: 'Retire', onclick: () => { S.libraryOpen[item.id] = 'retire'; render({ focusField: 'lib:retire:' + item.id }); } }) : null);
+    const retire = S.libraryOpen[item.id] === 'retire'
+      ? h('form', { class: 'lib-retire', onsubmit: (e) => { e.preventDefault(); libraryAct(item, 'retire'); } },
+        h('label', { for: 'retire-' + item.id, text: 'Why is it retired?' }),
+        h('input', { id: 'retire-' + item.id, type: 'text', 'data-fk': 'lib:retire:' + item.id, value: S.fields['lib:retire:' + item.id] || '', oninput: (e) => { S.fields['lib:retire:' + item.id] = e.target.value; }, placeholder: 'Replaced by the new procedure' }),
+        h('button', { type: 'submit', class: 'btn btn-outline', text: 'Retire it' }),
+        h('button', { type: 'button', class: 'btn btn-quiet', text: 'Keep it', onclick: () => { delete S.libraryOpen[item.id]; render(); } }))
+      : null;
+    return h('li', { class: 'lib-item' },
+      h('div', { class: 'lib-head' }, h('h3', { text: item.title }), stageBadge(item)),
+      h('p', { class: 'muted', text: item.stage_hint + ' ' + published }),
+      h('p', { class: 'lib-file' }, h('code', { text: item.file })),
+      buttons, retire);
+  }
+
+  function renderLibrary() {
+    const items = S.library || [];
+    const intro = items.length
+      ? 'Prepare a runbook, publish it, then start runs from it. Runs always use the published revision, never a draft.'
+      : 'Your runbooks live here. Write a new one from a starting template, or add a YAML or Markdown file you already have.';
+    const create = h('form', { class: 'lib-new', onsubmit: (e) => { e.preventDefault(); newRunbook(); } },
+      h('label', { for: 'lib-new-title', text: 'New runbook' }),
+      h('div', { class: 'lib-new-row' },
+        h('input', { id: 'lib-new-title', type: 'text', 'data-fk': 'lib:new-title', value: S.fields['lib:new-title'] || '', placeholder: 'Restart the payment service', oninput: (e) => { S.fields['lib:new-title'] = e.target.value; } }),
+        h('button', { type: 'submit', class: 'btn btn-primary', text: 'Create and choose where to save' })),
+      S.errors.libNew ? h('p', { class: 'error', role: 'alert', text: S.errors.libNew }) : null,
+      h('p', { class: 'hint', text: 'You pick the folder and file name in the next window. The file starts with three example steps to change.' }));
+    const other = h('div', { class: 'lib-other' },
+      h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a file you already have', onclick: addFile }),
+      h('button', { type: 'button', class: 'btn btn-quiet', text: 'Open another workspace folder', onclick: chooseFolder }));
+    return h('section', { class: 'library', 'aria-labelledby': 'library-h' },
+      h('div', { class: 'lib-top' },
+        h('div', {}, h('h1', { id: 'library-h', text: 'Runbooks' }), h('p', { class: 'muted', text: intro })),
+        h('div', { class: 'lib-tools' }, create, other)),
+      items.length ? h('ul', { class: 'lib-list' }, items.map(renderLibraryItem)) : null,
+      S.identity ? h('p', { class: 'hint lib-where', text: 'Workspace: ' + S.identity.workspace }) : null);
+  }
+
+  // The library is shown when asked for, and whenever there is no run to show.
+  function onLibrary() {
+    return S.screen === 'library' || (!S.runs.length && !S.view);
+  }
+
+  // ---- body ---------------------------------------------------------------------------------
 
   function renderProblem(text) {
     return h('section', { class: 'empty', role: 'alert' },
@@ -530,8 +639,8 @@
     renderBanner();
     const content = $('content');
     content.replaceChildren();
-    if (!S.runs.length && !S.view) {
-      content.append(renderEmpty());
+    if (onLibrary()) {
+      content.append(renderLibrary());
     } else if (!S.view) {
       content.append(renderProblem(S.loadError || 'Loading the run...'));
     } else {
@@ -564,14 +673,7 @@
 
   function wire() {
     $('run-picker').addEventListener('change', (e) => selectRun(e.target.value));
-    $('start-toggle').addEventListener('click', () => setStartOpen($('start-panel').hidden));
-    $('start-panel').addEventListener('submit', (e) => {
-      e.preventDefault();
-      startRun($('runbook-path').value);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !$('start-panel').hidden) { setStartOpen(false); $('start-toggle').focus(); }
-    });
+    $('library-toggle').addEventListener('click', () => showScreen(onLibrary() ? 'runs' : 'library'));
     // Another device or the MCP agent may write to the same workspace.
     setInterval(() => { if (!document.hidden && !S.busy && !isEditing()) refresh(); }, 3000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

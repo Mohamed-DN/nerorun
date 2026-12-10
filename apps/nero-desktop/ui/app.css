@@ -138,14 +138,7 @@ ol, ul { list-style: none; }
 .btn-quiet:hover:not(:disabled) { text-decoration: underline; }
 .btn-big { min-height: 48px; padding: 10px 22px; }
 
-/* Start panel, banner */
-.start-panel {
-  padding: 16px 32px; background: var(--surface); border-bottom: 1px solid var(--line);
-  display: grid; gap: 8px; max-width: 100%;
-}
-.start-panel label { font-weight: 600; font-size: 14px; }
-.start-row { display: flex; flex-wrap: wrap; gap: 12px; }
-.start-row input { flex: 1 1 320px; }
+/* Banner, fields */
 input[type="text"], textarea {
   min-height: 44px; width: 100%; background: var(--field); border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px 12px;
 }
@@ -315,6 +308,34 @@ h2.sec { font-size: 15px; font-weight: 600; margin: 32px 0 10px; }
 .empty code { font-family: var(--font-mono); font-size: 13px; background: var(--neutral-tint); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
 .empty .btn { margin-top: 24px; }
 
+/* Runbook library */
+.library { flex: 1 1 100%; display: grid; gap: 24px; max-width: 1180px; }
+.lib-top { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; justify-content: space-between; }
+.lib-top h1 { font-size: 36px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
+.lib-top > div:first-child { flex: 1 1 320px; max-width: 52ch; }
+.lib-top > div:first-child p { margin-top: 10px; }
+.lib-tools { flex: 1 1 420px; max-width: 560px; display: grid; gap: 14px; background: var(--surface); border-radius: 16px; padding: 20px; }
+.lib-new { display: grid; gap: 8px; }
+.lib-new label { font-weight: 600; font-size: 14px; }
+.lib-new-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.lib-new-row input { flex: 1 1 220px; }
+.lib-other { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.lib-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.lib-item { background: var(--surface); border-radius: 16px; padding: 20px; display: grid; gap: 10px; align-content: start; }
+.lib-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.lib-head h3 { font-size: 19px; line-height: 1.25; font-weight: 600; }
+.lib-file code { font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.lib-retire { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; }
+.lib-retire label { grid-column: 1 / -1; font-size: 14px; font-weight: 600; }
+.lib-where { margin-top: -8px; }
+.stage { flex: none; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 3px 11px; border: 1px solid var(--line-strong); color: var(--text-2); white-space: nowrap; }
+.stage-draft { border-style: dashed; }
+.stage-in-review { border-color: var(--signal-text); color: var(--signal-ink); background: var(--signal-tint); }
+.stage-in-use { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.stage-being-changed { border-color: var(--accent); color: var(--accent-text); }
+.stage-retired { color: var(--muted); background: var(--neutral-tint); border-color: transparent; text-decoration: line-through; }
+
 @media (max-width: 1099px) {
   .rail-col, .hist-col { flex: 1 1 100%; max-width: none; }
   .main-col { flex: 1 1 100%; order: 2; }
@@ -322,7 +343,7 @@ h2.sec { font-size: 15px; font-weight: 600; margin: 32px 0 10px; }
   .hist-col { order: 3; }
 }
 @media (max-width: 700px) {
-  .top, .start-panel, .banner, .demo-note { padding-left: 16px; padding-right: 16px; }
+  .top, .banner, .demo-note { padding-left: 16px; padding-right: 16px; }
   .content { padding: 16px; }
   .main-col { padding: 24px 20px; border-radius: 16px; }
   h1.step-title { font-size: 32px; }

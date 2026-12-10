@@ -220,6 +220,27 @@
     return view();
   }
 
+  const STAGES = {
+    draft: ['In preparation', 'Being written. It cannot start runs until it is published.'],
+    in_use: ['In use', 'Published. Runs start from this revision.'],
+    being_changed: ['Being changed', 'A new draft is open. Runs still start from the published revision.'],
+    retired: ['Retired', 'Kept for the record. It starts no runs.'],
+  };
+  const library = [
+    { id: 'demo-1', title: 'Synthetic database migration (demo)', file: 'runbooks/db-migration.md', published: 1, draftOpen: false, retired: false },
+    { id: 'demo-2', title: 'Synthetic service restart (demo)', file: 'drafts/service-restart.md', published: null, draftOpen: true, retired: false },
+  ];
+  function libItem(e) {
+    const stage = e.retired ? 'retired' : !e.published ? 'draft' : e.draftOpen ? 'being_changed' : 'in_use';
+    const actions = [];
+    if (e.published && !e.retired) actions.push('start');
+    if (!e.retired) actions.push('open_file');
+    if (stage === 'draft' || stage === 'being_changed') actions.push('publish');
+    if (stage === 'in_use') actions.push('edit');
+    if (!e.retired) actions.push('retire');
+    return { id: e.id, title: e.title, stage, stage_label: STAGES[stage][0], stage_hint: STAGES[stage][1], published_revision: e.published, reviewed: false, file: e.file, actions };
+  }
+
   const commands = {
     open_workspace: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
     whoami: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
@@ -234,6 +255,25 @@
       return view();
     },
     export_pack: () => 'demo only, nothing written: evidence-' + RUN_ID + '.json',
+    // The library, in memory: same item shape and stage rules as the app (src/library.rs).
+    library: () => library.map(libItem),
+    library_new: (a) => {
+      if (!(a.title || '').trim()) refuse('Give the new runbook a name.');
+      const entry = { id: 'demo-' + (library.length + 1), title: a.title.trim(), file: 'drafts/' + a.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.md', published: null, draftOpen: true, retired: false };
+      library.push(entry);
+      return libItem(entry);
+    },
+    library_open_file: () => refuse('Choosing a file needs the desktop app. This browser preview shows demo data only.'),
+    choose_workspace: () => refuse('Choosing a folder needs the desktop app.'),
+    library_open_in_editor: () => refuse('Opening the file needs the desktop app.'),
+    library_act: (a) => {
+      const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
+      if (a.action === 'publish') { e.published = (e.published || 0) + 1; e.draftOpen = false; }
+      else if (a.action === 'edit') e.draftOpen = true;
+      else if (a.action === 'retire') { if (!(a.reason || '').trim()) refuse('Say why it is retired, for the record.'); e.retired = true; }
+      return libItem(e);
+    },
+    library_start: () => view(),
   };
 
   window.NeroMock = {

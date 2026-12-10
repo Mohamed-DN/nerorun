@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The cockpit window may call the app's own commands and nothing else: no fs, shell, dialog or http plugins.",
+  "description": "The cockpit window may call the app's own commands and nothing else: no fs, shell, dialog or http plugins. File dialogs are opened by the app's Rust commands, never by the page.",
   "windows": ["main"],
   "permissions": [
     "allow-open-workspace",
@@ -11,6 +11,13 @@
     "allow-act",
     "allow-invite",
     "allow-export-pack",
-    "allow-whoami"
+    "allow-whoami",
+    "allow-library",
+    "allow-library-open-file",
+    "allow-library-new",
+    "allow-library-act",
+    "allow-library-start",
+    "allow-library-open-in-editor",
+    "allow-choose-workspace"
   ]
 }
