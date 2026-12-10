@@ -1,0 +1,170 @@
+//! Golden fixtures: a signed run and its evidence pack, committed to the repository.
+//!
+//! They pin the on-disk formats. If a change to the code makes these files stop opening, or
+//! makes them serialize differently, every existing history and evidence pack would break the
+//! same way, so the change needs a format version and a migration instead.
+//!
+//! The keys are fixed test keys, public in this file: never use them for anything real.
+//! Regenerate only on purpose, when the format version changes:
+//! `NERO_WRITE_GOLDEN=1 cargo test -p nero-runbook --test golden`
+
+mod common;
+
+use common::*;
+use nero_core::Runbook;
+use nero_log::{DeviceKey, SignedEvent};
+use nero_runbook::{Command, Decision, Role, Run, RunEvent, report};
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/golden");
+const RUNBOOK: &str = include_str!("../../../fixtures/synthetic/release-with-substeps.yaml");
+
+fn key(byte: u8) -> DeviceKey {
+    DeviceKey::from_bytes(&[byte; 32])
+}
+
+/// A release run touching every kind of event: sub-steps, an agent, a failure and retry, a gate
+/// decided by a second person, a note, a skip.
+fn build() -> Run {
+    let (op, approver, agent) = (key(7), key(9), key(11));
+    let mut run = Run::create(&op, Runbook::from_yaml(RUNBOOK).unwrap(), at(0));
+    let mut t = 0;
+    let mut act = |run: &mut Run, who: &DeviceKey, command: Command| {
+        t += 60;
+        run.execute(who, command, at(t)).unwrap();
+    };
+    act(
+        &mut run,
+        &op,
+        Command::AddParticipant {
+            device: approver.device_id(),
+            role: Role::Operator,
+        },
+    );
+    act(
+        &mut run,
+        &op,
+        Command::AddParticipant {
+            device: agent.device_id(),
+            role: Role::Agent,
+        },
+    );
+    act(&mut run, &op, start("freeze"));
+    act(&mut run, &op, pass("freeze"));
+    act(&mut run, &op, start("build"));
+    act(&mut run, &op, pass("build"));
+    act(&mut run, &agent, start("disk"));
+    act(
+        &mut run,
+        &agent,
+        Command::Pass {
+            step: "disk".into(),
+            note: Some("12 GB free".into()),
+        },
+    );
+    act(&mut run, &op, start("replicas"));
+    act(&mut run, &op, fail("replicas", "lag 40 s"));
+    act(
+        &mut run,
+        &op,
+        Command::Retry {
+            step: "replicas".into(),
+        },
+    );
+    act(&mut run, &op, start("replicas"));
+    act(&mut run, &op, pass("replicas"));
+    act(
+        &mut run,
+        &approver,
+        Command::Gate {
+            step: "go-release".into(),
+            decision: Decision::Go,
+            rationale: "checks green".into(),
+        },
+    );
+    act(
+        &mut run,
+        &op,
+        Command::Note {
+            step: Some("deploy".into()),
+            text: "window 22:00-23:00".into(),
+        },
+    );
+    act(
+        &mut run,
+        &op,
+        Command::Skip {
+            step: "deploy".into(),
+            reason: "rehearsal only".into(),
+        },
+    );
+    run
+}
+
+fn read(name: &str) -> String {
+    let path = format!("{DIR}/{name}");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn pretty<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string_pretty(value).unwrap() + "\n"
+}
+
+#[test]
+fn write_golden_files_on_request() {
+    if std::env::var_os("NERO_WRITE_GOLDEN").is_none() {
+        return;
+    }
+    let run = build();
+    std::fs::create_dir_all(DIR).unwrap();
+    std::fs::write(format!("{DIR}/run-v1.events.json"), pretty(&run.events())).unwrap();
+    std::fs::write(
+        format!("{DIR}/run-v1.evidence.json"),
+        pretty(&report::evidence_pack(&run)),
+    )
+    .unwrap();
+    std::fs::write(format!("{DIR}/run-v1.timeline.md"), report::timeline(&run)).unwrap();
+}
+
+#[test]
+fn the_committed_history_still_opens_and_serializes_byte_for_byte() {
+    let text = read("run-v1.events.json");
+    let events: Vec<SignedEvent<RunEvent>> = serde_json::from_str(&text).unwrap();
+    assert_eq!(pretty(&events), text, "the event format changed");
+    let run = Run::open(events).expect("the committed history must open with today's rules");
+    assert_eq!(run.events().len(), 17);
+    let state = run.state();
+    assert_eq!(state.title, "Synthetic service release (demo)");
+    assert_eq!(
+        format!("{:?}", state.step(&"prepare".into()).unwrap().state),
+        "Passed"
+    );
+    assert_eq!(
+        format!("{:?}", state.step(&"deploy".into()).unwrap().state),
+        "Skipped"
+    );
+    assert_eq!(state.step(&"replicas".into()).unwrap().attempts.len(), 2);
+}
+
+#[test]
+fn the_committed_evidence_pack_still_verifies_and_is_rebuilt_identically() {
+    let text = read("run-v1.evidence.json");
+    let pack: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let run = report::verify_pack(&pack).expect("the committed pack must verify");
+    assert_eq!(
+        pretty(&report::evidence_pack(&run)),
+        text,
+        "the evidence pack format changed"
+    );
+}
+
+#[test]
+fn the_committed_timeline_is_what_the_report_writes_today() {
+    let events: Vec<SignedEvent<RunEvent>> =
+        serde_json::from_str(&read("run-v1.events.json")).unwrap();
+    let run = Run::open(events).unwrap();
+    assert_eq!(
+        report::timeline(&run),
+        read("run-v1.timeline.md"),
+        "the timeline changed"
+    );
+}

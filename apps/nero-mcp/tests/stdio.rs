@@ -247,6 +247,7 @@ async fn an_agent_works_its_step_under_its_own_key() {
             "pass_step",
             "retry_step",
             "run_status",
+            "run_timeline",
             "start_step"
         ]
     );
@@ -256,6 +257,15 @@ async fn an_agent_works_its_step_under_its_own_key() {
     assert_eq!(
         listed["runs"][0]["steps_you_may_act_on"][0]["step"],
         "verify"
+    );
+
+    let timeline = client.tool_ok("run_timeline", json!({"run": run}));
+    assert!(
+        timeline["markdown"]
+            .as_str()
+            .unwrap()
+            .starts_with("# Timeline: "),
+        "{timeline}"
     );
 
     let status = client.tool_ok("run_status", json!({"run": run}));

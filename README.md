@@ -26,6 +26,8 @@ what, in which order, under which rules, from one file, without trusting a serve
 - **Honest about the unknown.** A step that was running when the app closed is shown as "outcome
   unknown" until a person checks; nothing is ever marked passed on its own.
 - **Evidence pack.** One JSON file per run that an auditor re-verifies with `nero pack verify`.
+- **Timeline for the review.** `nero run report <run>` writes every event in order, with time,
+  author, step and the outcome, as Markdown ready for an incident review or an audit.
 - **Desktop cockpit.** Step tree, the current step with its command and actions, and the signed
   history side by side. Light, dark and high-contrast themes, with custom colours that are
   contrast-checked.
@@ -48,6 +50,7 @@ nero run start fixtures/synthetic/db-migration.yaml        # prints the run id
 nero step start <run> freeze && nero step pass <run> freeze
 nero run status <run>                                      # tree with outline numbers
 nero run export <run> -o evidence.json && nero pack verify evidence.json
+nero run report <run> -o timeline.md                       # Markdown timeline for the review
 nero sync ~/Dropbox/nerorun                                # share runs with your other devices
 ```
 

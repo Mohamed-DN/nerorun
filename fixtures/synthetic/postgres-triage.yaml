@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=../../schemas/runbook.schema.json
+# Synthetic PostgreSQL triage: a demo database is slow. An AI agent runs the read-only checks
+# (agent: true); a person reads them and decides what to change. Each check is read-only and
+# time-limited, so it is safe to run on a busy server.
+id: 0193a5f0-7a2e-7000-8000-0000000000f3
+title: Synthetic PostgreSQL triage - demo database slow
+revision: 1
+steps:
+  - id: scope
+    title: Write down the symptom, since when, and who is affected
+    kind: manual
+    risk: low
+    expected: A note with the symptom, the start time and the affected service
+  - id: checks
+    title: Read-only checks
+    kind: group
+    depends_on: [scope]
+    steps:
+      - id: activity
+        title: Look at active sessions and what they wait on
+        kind: sql
+        agent: true
+        command: >-
+          BEGIN READ ONLY; SET LOCAL statement_timeout = '5s';
+          SELECT state, wait_event_type, wait_event, count(*) FROM pg_stat_activity
+          GROUP BY 1, 2, 3 ORDER BY 4 DESC; COMMIT;
+        expected: Note the largest group of sessions and their wait event
+      - id: locks
+        title: Find sessions blocked by others
+        kind: sql
+        agent: true
+        command: >-
+          BEGIN READ ONLY; SET LOCAL statement_timeout = '5s';
+          SELECT pid, pg_blocking_pids(pid) AS blocked_by, left(query, 60) FROM pg_stat_activity
+          WHERE cardinality(pg_blocking_pids(pid)) > 0; COMMIT;
+        expected: List of blocked sessions and who blocks them, or "none"
+      - id: replication
+        title: Check replication lag on the demo replicas
+        kind: sql
+        agent: true
+        command: >-
+          BEGIN READ ONLY; SET LOCAL statement_timeout = '5s';
+          SELECT application_name, replay_lag FROM pg_stat_replication; COMMIT;
+        expected: Lag of each replica, in seconds
+      - id: bloat
+        title: Look for tables with many dead rows
+        kind: sql
+        agent: true
+        command: >-
+          BEGIN READ ONLY; SET LOCAL statement_timeout = '5s';
+          SELECT relname, n_dead_tup, last_autovacuum FROM pg_stat_user_tables
+          ORDER BY n_dead_tup DESC LIMIT 10; COMMIT;
+        expected: The ten tables with the most dead rows and when they were last vacuumed
+  - id: diagnosis
+    title: Decide the cause and the change, or escalate
+    kind: manual
+    risk: medium
+    depends_on: [checks]
+    expected: A note naming the cause, the change to make, or who the incident goes to
+  - id: go-change
+    title: GO / NO-GO for the change
+    kind: gate
+    risk: high
+    depends_on: [diagnosis]
+    expected: The change is understood, reversible, and someone else agrees
+  - id: change
+    title: Apply the change
+    kind: manual
+    risk: high
+    depends_on: [go-change]
+    expected: The change named in the diagnosis is applied, with its exact command in a note
+    rollback: Undo the change as written in the diagnosis note
+  - id: confirm
+    title: Confirm the symptom is gone
+    kind: sql
+    agent: true
+    depends_on: [change]
+    command: >-
+      BEGIN READ ONLY; SET LOCAL statement_timeout = '5s';
+      SELECT state, wait_event_type, count(*) FROM pg_stat_activity GROUP BY 1, 2; COMMIT;
+    expected: No large group of waiting sessions for 15 minutes

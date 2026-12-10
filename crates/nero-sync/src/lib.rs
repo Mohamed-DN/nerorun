@@ -27,7 +27,7 @@ mod rebase;
 
 pub use mailbox::{Fetched, Mailbox, MailboxError};
 pub use merge::{MergeError, Merged, merge};
-pub use rebase::{Conflict, Rebased, Reconciled, SyncError, describe, rebase, reconcile};
+pub use rebase::{Conflict, Rebased, Reconciled, SyncError, rebase, reconcile};
 
 /// A signed event of a run.
 pub type Event = nero_log::SignedEvent<nero_runbook::RunEvent>;

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use nero_core::RunId;
 use nero_log::DeviceKey;
-use nero_runbook::{Command, Decision, Run, RunError, RunEvent};
+use nero_runbook::{Command, Run, RunError};
 use thiserror::Error;
 
 use crate::{Event, MergeError, merge};
@@ -36,36 +36,6 @@ pub struct Rebased {
     /// devices that started the same step).
     pub already: Vec<Event>,
     pub conflicts: Vec<Conflict>,
-}
-
-/// What an event records, in words, for notes and reports.
-pub fn describe(event: &RunEvent) -> String {
-    let with = |what: &str, text: &Option<String>| match text {
-        Some(t) => format!("{what} ({t})"),
-        None => what.to_owned(),
-    };
-    match event {
-        RunEvent::RunCreated { .. } => "created the run".into(),
-        RunEvent::StepStarted { step, .. } => format!("started `{step}`"),
-        RunEvent::StepPassed { step, note, .. } => with(&format!("PASSED `{step}`"), note),
-        RunEvent::StepFailed { step, note, .. } => with(&format!("FAILED `{step}`"), note),
-        RunEvent::StepSkipped { step, reason } => format!("skipped `{step}` ({reason})"),
-        RunEvent::StepRetried { step, .. } => format!("retried `{step}`"),
-        RunEvent::NoteAdded { text, .. } => format!("noted: {text}"),
-        RunEvent::GateDecided {
-            step,
-            decision,
-            rationale,
-        } => {
-            let d = match decision {
-                Decision::Go => "GO",
-                Decision::NoGo => "NO-GO",
-            };
-            format!("decided {d} on `{step}` ({rationale})")
-        }
-        RunEvent::RunCancelled { reason } => format!("cancelled the run ({reason})"),
-        RunEvent::ParticipantAdded { device, .. } => format!("invited {}", device.short()),
-    }
 }
 
 fn step_of(command: &Command) -> Option<nero_core::StepId> {
@@ -109,7 +79,7 @@ pub fn rebase(
                     "sync conflict: {} recorded offline at {}: {}; not applied because {reason}. A person must decide.",
                     original.author.short(),
                     original.at,
-                    describe(&original.payload),
+                    original.payload.describe(),
                 );
                 let note = Command::Note {
                     step: step_of(&command),

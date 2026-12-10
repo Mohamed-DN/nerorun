@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../../schemas/runbook.schema.json
+# Synthetic Oracle restore drill: prove that last night's RMAN backup can really be restored, on
+# an isolated drill host, never on production. Read-only backup checks may be done by an AI
+# agent; the restore itself is gated and done by a person.
+id: 0193a5f0-7a2e-7000-8000-0000000000f4
+title: Synthetic Oracle RMAN restore drill (demo)
+revision: 1
+steps:
+  - id: announce
+    title: Book the drill host and announce the drill
+    kind: manual
+    risk: low
+    expected: Drill host reserved and isolated from production networks
+  - id: backup-checks
+    title: Check the backup before restoring it
+    kind: group
+    depends_on: [announce]
+    steps:
+      - id: list-backups
+        title: List last night's backup sets
+        kind: shell
+        agent: true
+        command: rman target / cmdfile=list_backup_last_24h.rman
+        expected: One full or level 0 backup and its archived logs from the last 24 hours
+      - id: validate
+        title: Validate the backup without restoring
+        kind: shell
+        agent: true
+        depends_on: [list-backups]
+        command: rman target / cmdfile=restore_database_validate.rman
+        expected: RMAN reports no corrupt or missing pieces
+  - id: go-restore
+    title: GO / NO-GO for the restore on the drill host
+    kind: gate
+    risk: high
+    depends_on: [backup-checks]
+    expected: Validation clean; the target is the drill host, not production
+  - id: restore
+    title: Restore and recover the database on the drill host
+    kind: shell
+    risk: high
+    exclusive: true
+    depends_on: [go-restore]
+    command: rman target / cmdfile=drill_restore_and_recover.rman
+    expected: Database opened with RESETLOGS on the drill host
+    rollback: Drop the drill database; production is untouched
+  - id: verify
+    title: Check the restored data
+    kind: group
+    depends_on: [restore]
+    steps:
+      - id: row-counts
+        title: Compare row counts of the key demo tables with last night's report
+        kind: sql
+        agent: true
+        command: SELECT table_name, num_rows FROM user_tables WHERE table_name LIKE 'DEMO_%';
+        expected: Counts match the nightly report within the expected change
+      - id: timing
+        title: Record how long the restore took
+        kind: manual
+        expected: Restore time noted and compared with the recovery time objective
+  - id: cleanup
+    title: Drop the drill database and release the host
+    kind: shell
+    risk: medium
+    depends_on: [verify]
+    command: ./drop_drill_database.sh
+    expected: Drill host free again; timeline exported for the drill record

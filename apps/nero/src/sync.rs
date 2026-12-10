@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use miette::{IntoDiagnostic, Result, miette};
-use nero_sync::{Mailbox, describe};
+use nero_sync::Mailbox;
 use nero_workspace::{RunSync, Workspace};
 
 const REMEMBERED: &str = "mailbox";
@@ -73,7 +73,7 @@ fn render(result: &RunSync, me: nero_core::DeviceId) -> String {
         };
         out.push_str(&format!(
             "  CONFLICT: {who} {} offline at {}; not applied because {}\n",
-            describe(&c.original.payload),
+            c.original.payload.describe(),
             c.original.at,
             c.reason
         ));

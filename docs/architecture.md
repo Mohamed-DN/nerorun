@@ -13,7 +13,7 @@ the sync design; decisions are in [adr/](adr/).
 ┌──────────────┐  ┌──────────────────────────┐  ┌──────────────┐  ┌──────────────────┐
 │ nero (CLI)   │  │ nero-desktop (Tauri 2)   │  │ nero-mcp     │  │ evidence pack    │
 │ clap, miette │  │ Rust commands + static   │  │ rmcp, stdio  │  │ (one JSON file)  │
-│              │  │ HTML/JS cockpit, CSP     │  │ 8 tools      │  │ `nero pack verify`│
+│              │  │ HTML/JS cockpit, CSP     │  │ 9 tools      │  │ `nero pack verify`│
 └──────┬───────┘  └────────────┬─────────────┘  └──────┬───────┘  └────────┬─────────┘
        └───────────────────────┼───────────────────────┘                   │
                                ▼                                           │
@@ -47,12 +47,12 @@ to the engine applies to the CLI, the cockpit and AI agents at once, and to repl
 |---|---|---|
 | `nero-core` | — | `RunId`, `StepId`, `DeviceId`; `Runbook` parsing (YAML), flattening of sub-steps, validation (unique ids, known dependencies, no cycles through dependencies or the group tree, depth ≤ 16), content hash; the step state machine (`StepState` × `Transition`). |
 | `nero-log` | core | `SignedEvent<P>`: sequence number, previous hash, timestamp, author, payload, BLAKE3 hash, ed25519 signature. `verify` checks the whole chain; `Head {seq, hash}` detects truncation and forks against a remembered head. |
-| `nero-runbook` | core, log | The engine. `Command` → `decide` → `RunEvent` → `apply` → `RunState`. `Run::open` replays a stored history and re-decides every event. `report` builds and verifies the evidence pack. |
+| `nero-runbook` | core, log | The engine. `Command` → `decide` → `RunEvent` → `apply` → `RunState`. `Run::open` replays a stored history and re-decides every event. `report` builds and verifies the evidence pack and writes the Markdown timeline. `RunEvent::describe` is the one wording of an event, shared by timeline, sync notes and CLI. |
 | `nero-store` | core, log | Append-only persistence behind `Store` (`append`, `load`, `runs`). `TursoStore` (Turso Database 0.8.4, pinned) and `MemoryStore` for tests. |
 | `nero-sync` | core, log, runbook | Sync between devices (ADR 0009): `merge` picks the canonical history of a forked run, `rebase` re-applies this device's own losing actions or notes them as conflicts, `reconcile` does both for one device; `Mailbox` is a create-only shared folder. Pure except the mailbox. |
 | `nero-workspace` | core, log, runbook, store, sync | A workspace folder: `init`/`open`, `start_run`, `record`, `load_run` (verify, run-id check, head check, remember head), `sync` (send first, then adopt the merged history). Device identity, seen heads and re-applied events in the device home. |
 | `apps/nero` | all | Command line: `init`, `whoami`, `validate`, `run …`, `step …`, `gate go/nogo`, `note`, `pack verify`, `sync [folder]`, `schema`. |
-| `apps/nero-mcp` | workspace, runbook | MCP server over stdio for AI agents: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`, `retry_step`, `add_note`. Never runs a step's command. |
+| `apps/nero-mcp` | workspace, runbook | MCP server over stdio for AI agents: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`, `retry_step`, `add_note`, `run_timeline`. Never runs a step's command. |
 | `apps/nero-desktop` | workspace, runbook | Tauri 2 shell. `view.rs` turns a run into one plain `CockpitView` (pure, unit-tested); `session.rs` holds the open workspace; `ui/` is static HTML/CSS/JS with no framework. |
 
 ## 3. The engine loop
@@ -157,6 +157,10 @@ run can always be exported as an evidence pack.
 CI on Linux, Windows and macOS: `cargo fmt --check`, `clippy -D warnings`, all tests, and
 `cargo deny` (licenses, advisories, bans, sources). Toolchain pinned to Rust 1.100 (edition 2024).
 Every crate is `publish = false` until a release is planned.
+
+Golden fixtures (`fixtures/golden/`): a signed run, its evidence pack and its timeline, made with
+fixed public test keys. CI checks on every OS that they still open, verify and serialize byte for
+byte (`nero-runbook/tests/golden.rs`); a format change must come with a version and a migration.
 
 A scale probe (500 steps in 50 groups, 900 events) measures live execution and replay on demand:
 `cargo test --release -p nero-runbook --test scale -- --ignored --nocapture`. It is a probe, not a

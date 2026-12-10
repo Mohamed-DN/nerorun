@@ -25,7 +25,9 @@ review afterwards needs an honest timeline.
   and timed. Devices that worked apart sync through a shared folder, and contradictions are
   written on the step for a person. Try
   [incident-service-down.yaml](../fixtures/synthetic/incident-service-down.yaml).
-- **Missing:** a timeline report for the incident review (Markdown from the evidence pack), step
+- **Also today:** `nero run report` writes the timeline for the incident review (Markdown,
+  from the signed history). A read-only triage an agent can do: [postgres-triage.yaml](../fixtures/synthetic/postgres-triage.yaml).
+- **Missing:** step
   owners and parallel lanes, sync without a shared folder (device to device), notifications.
 
 ## 3. Maintenance of your own servers
@@ -48,6 +50,9 @@ enough that nobody remembers the steps, and painful when it goes wrong.
 
 - **Today:** `nero run export` writes one JSON file; `nero pack verify` re-checks signatures,
   chain, runbook rules and summary on any machine, without the workspace.
+- **Also today:** a restore drill that proves a backup can be restored, with the gate before the
+  restore: [oracle-restore-drill.yaml](../fixtures/synthetic/oracle-restore-drill.yaml); its
+  timeline is the drill record.
 - **Missing:** verifying in a browser with nothing installed (WASM), a printable report.
 
 ## 5. Working with AI agents without giving them the keys
@@ -61,7 +66,7 @@ enough that nobody remembers the steps, and painful when it goes wrong.
 
 ## What to build next for these cases, by value for effort
 
-1. Timeline report (Markdown) from a run: small, used by every incident review and audit.
+1. ~~Timeline report~~: done (`nero run report`).
 2. Encrypted mailbox (M2): needed before anyone syncs real runs through a cloud drive.
 3. Parameters: one runbook for every environment.
 4. Evidence attachments: command output and screenshots, hashed into the signed history.

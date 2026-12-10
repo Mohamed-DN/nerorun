@@ -260,3 +260,25 @@ fn sync_without_a_folder_explains_what_to_do() {
         .failure()
         .stderr(predicate::str::contains("no mailbox folder chosen yet"));
 }
+
+#[test]
+fn report_writes_the_timeline_of_a_run() {
+    let env = Env::new();
+    let run = env.ok(&["run", "start", "migration.yaml", "--quiet"]);
+    let run = run.trim();
+    env.ok(&["step", "start", run, "freeze"]);
+    env.ok(&["step", "fail", run, "freeze", "--note", "nobody answered"]);
+    let md = env.ok(&["run", "report", run]);
+    assert!(
+        md.starts_with("# Timeline: Synthetic database migration (demo), revision 1"),
+        "{md}"
+    );
+    assert!(md.contains("FAILED `freeze` (nobody answered)"), "{md}");
+    assert!(
+        md.contains("- 1 failed attempt: 1 `freeze` (nobody answered)."),
+        "{md}"
+    );
+    env.ok(&["run", "report", run, "-o", "timeline.md"]);
+    let saved = std::fs::read_to_string(env.path().join("timeline.md")).unwrap();
+    assert_eq!(saved, md);
+}

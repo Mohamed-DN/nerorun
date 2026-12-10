@@ -33,7 +33,7 @@ enum Cmd {
     Validate { file: PathBuf },
     /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
     Schema,
-    /// Runs: start, list, status, verify, export.
+    /// Runs: start, list, status, verify, export, report.
     #[command(subcommand)]
     Run(RunCmd),
     /// Record what happened to a step.
@@ -76,6 +76,12 @@ enum RunCmd {
     },
     /// Write the evidence pack (JSON) to stdout or a file.
     Export {
+        run: RunId,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Write the run's timeline (Markdown) for an incident review or an audit.
+    Report {
         run: RunId,
         #[arg(short, long)]
         output: Option<PathBuf>,
@@ -318,6 +324,16 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                     println!("evidence written to {}", path.display());
                 }
                 None => println!("{text}"),
+            }
+        }
+        RunCmd::Report { run, output } => {
+            let text = report::timeline(&workspace().await?.load_run(run).await?);
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, text).into_diagnostic()?;
+                    println!("timeline written to {}", path.display());
+                }
+                None => print!("{text}"),
             }
         }
         RunCmd::Invite { run, device, agent } => {

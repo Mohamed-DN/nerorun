@@ -64,6 +64,16 @@ nero run export $RUN -o evidence.json      # evidence pack: state + signed event
 nero pack verify evidence.json              # re-checks it alone, no workspace needed
 ```
 
+For an incident review or an audit, write the timeline: every event in order with its time, how
+long after the start, who recorded it and on which step, then the outcome (steps passed, failed
+attempts with their notes, gate decisions, skips, open steps):
+
+```sh
+nero run report $RUN -o timeline.md
+```
+
+A real example, from the committed golden run: [fixtures/golden/run-v1.timeline.md](../../fixtures/golden/run-v1.timeline.md).
+
 ## Sync with your other devices
 
 Pick a folder all your devices can see: a folder of your cloud drive (Dropbox, OneDrive, Google
@@ -197,6 +207,6 @@ Then register the server with your MCP client (Claude Code, Claude Desktop, …)
 ```
 
 Tools: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`,
-`retry_step`, `add_note`. The server only records: the agent runs the step's command with its own
+`retry_step`, `add_note`, `run_timeline`. The server only records: the agent runs the step's command with its own
 tools, then reports the real outcome. Every call is signed with the agent's key and shows up in
 `nero run status` and in the evidence pack as the agent's work.

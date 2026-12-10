@@ -234,6 +234,17 @@ impl AgentServer {
         reply(self.status(&run).await)
     }
 
+    /// The run's timeline as Markdown.
+    #[tool(
+        description = "Get the run's timeline as Markdown: every recorded event in order with time, author and step, then the outcome (passed, failed attempts, gates, open steps). Use it to draft an incident review."
+    )]
+    async fn run_timeline(
+        &self,
+        Parameters(RunArgs { run }): Parameters<RunArgs>,
+    ) -> CallToolResult {
+        reply(self.timeline(&run).await)
+    }
+
     /// Shows one step in full.
     #[tool(
         description = "Show one step in full: command, expected result, rollback, dependencies, state, attempts and notes."
@@ -367,6 +378,13 @@ impl AgentServer {
             "participant": state.participants.contains(&agent),
             "steps": steps,
         }))
+    }
+
+    async fn timeline(&self, run: &str) -> Result<Value, String> {
+        let ws = self.open().await?;
+        let id = parse_run(run)?;
+        let loaded = ws.load_run(id).await.map_err(|e| describe(&e))?;
+        Ok(json!({ "run": id.to_string(), "markdown": nero_runbook::report::timeline(&loaded) }))
     }
 
     async fn step(&self, run: &str, step: &str) -> Result<Value, String> {

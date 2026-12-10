@@ -1,0 +1,31 @@
+# Wiki log
+
+## [2026-12-09] ingest | Masterplan, architecture draft, sync design, research
+Planning documents written; decisions recorded as ADRs 0001-0006.
+
+## [2026-12-09] ingest | M1 core
+Engine, signed log, Turso store, CLI. Replay re-decides every event so forged histories do not open.
+
+## [2026-12-10] ingest | Sub-steps, MCP server, desktop cockpit
+ADR 0007 (groups), ADR 0008 (Tauri). M1 complete.
+
+## [2026-12-10] decision | Co-author lines removed from history
+History rewritten on the owner's approval; commits carry no co-author line from now on.
+
+## [2026-12-10] ingest | VS Code support
+`nero schema`, JSON Schema committed with a drift test, VS Code guide.
+
+## [2026-12-10] ingest | M2 first slice: sync of runs
+ADR 0009. See [sync.md](sync.md). Two traps found and fixed (forged duplicate, interrupted re-base).
+
+## [2026-12-10] ingest | Agent skills and the user's other repositories
+Skills installed (text only, audited); survey of the user's repos; ideas in [sources.md](sources.md).
+Project moved to the owner's folder `Claude Code/NeroRun`.
+
+## [2026-12-10] decision | Wiki and glossary created
+`docs/wiki/` (this wiki) and `GLOSSARY.md` at the root.
+
+## [2026-12-10] ingest | Timeline report, golden fixtures, two example runbooks
+`nero run report` and MCP `run_timeline` (Markdown timeline with outcome); golden run, pack and
+timeline in `fixtures/golden/` checked in CI; `postgres-triage.yaml`, `oracle-restore-drill.yaml`
+from the ideas in [sources.md](sources.md). 147 tests.

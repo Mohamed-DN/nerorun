@@ -111,6 +111,58 @@ pub enum RunEvent {
 }
 
 impl RunEvent {
+    /// The step this event is about, if any.
+    pub fn step(&self) -> Option<&StepId> {
+        match self {
+            RunEvent::StepStarted { step, .. }
+            | RunEvent::StepPassed { step, .. }
+            | RunEvent::StepFailed { step, .. }
+            | RunEvent::StepSkipped { step, .. }
+            | RunEvent::StepRetried { step, .. }
+            | RunEvent::GateDecided { step, .. } => Some(step),
+            RunEvent::NoteAdded { step, .. } => step.as_ref(),
+            RunEvent::RunCreated { .. }
+            | RunEvent::RunCancelled { .. }
+            | RunEvent::ParticipantAdded { .. } => None,
+        }
+    }
+
+    /// What this event records, in words, for notes, reports and timelines.
+    pub fn describe(&self) -> String {
+        let with = |what: String, text: &Option<String>| match text {
+            Some(t) => format!("{what} ({t})"),
+            None => what,
+        };
+        match self {
+            RunEvent::RunCreated { .. } => "created the run".into(),
+            RunEvent::StepStarted { step, attempt } if *attempt > 1 => {
+                format!("started `{step}` (attempt {attempt})")
+            }
+            RunEvent::StepStarted { step, .. } => format!("started `{step}`"),
+            RunEvent::StepPassed { step, note, .. } => with(format!("PASSED `{step}`"), note),
+            RunEvent::StepFailed { step, note, .. } => with(format!("FAILED `{step}`"), note),
+            RunEvent::StepSkipped { step, reason } => format!("skipped `{step}` ({reason})"),
+            RunEvent::StepRetried { step, .. } => format!("retried `{step}`"),
+            RunEvent::NoteAdded { text, .. } => format!("noted: {text}"),
+            RunEvent::GateDecided {
+                step,
+                decision,
+                rationale,
+            } => {
+                let d = match decision {
+                    Decision::Go => "GO",
+                    Decision::NoGo => "NO-GO",
+                };
+                format!("decided {d} on `{step}` ({rationale})")
+            }
+            RunEvent::RunCancelled { reason } => format!("cancelled the run ({reason})"),
+            RunEvent::ParticipantAdded { device, role } => match role {
+                Role::Operator => format!("invited {} as an operator", device.short()),
+                Role::Agent => format!("invited {} as an AI agent", device.short()),
+            },
+        }
+    }
+
     /// The command that, validated against the state before this event, must produce exactly this
     /// event. Replay uses it to re-check every recorded event against the engine's rules.
     pub fn as_command(&self) -> Option<Command> {

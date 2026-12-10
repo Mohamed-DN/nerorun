@@ -110,3 +110,147 @@ pub fn verify_pack(pack: &Value) -> Result<Run, PackError> {
     }
     Ok(run)
 }
+
+/// A table cell: one line, and a `|` that cannot end the cell.
+fn cell(text: &str) -> String {
+    text.replace(['\r', '\n'], " ").replace('|', "\\|")
+}
+
+fn elapsed(seconds: i64) -> String {
+    let s = seconds.max(0);
+    format!("+{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// The run as a Markdown timeline, for an incident review or an audit: every event of the signed
+/// history in order, with its time, its author and its step, then the outcome.
+pub fn timeline(run: &Run) -> String {
+    use std::collections::BTreeSet;
+    use std::fmt::Write;
+
+    let s = run.state();
+    let events = run.events();
+    let started = events.first().map_or(0, |e| e.at.as_second());
+    let authors: BTreeSet<_> = events.iter().map(|e| e.author).collect();
+    let verified = if nero_log::verify(events).is_ok() {
+        "yes"
+    } else {
+        "NO"
+    };
+    let step_name = |id: &nero_core::StepId| match (s.label_of(id), s.step(id)) {
+        (Some(label), Some(view)) => format!("{label} {}", view.def.title),
+        _ => id.to_string(),
+    };
+    let step_ref = |id: &nero_core::StepId| match s.label_of(id) {
+        Some(label) => format!("{label} `{id}`"),
+        None => format!("`{id}`"),
+    };
+
+    let mut out = String::new();
+    let _ = writeln!(out, "# Timeline: {}, revision {}\n", s.title, s.revision);
+    let _ = writeln!(
+        out,
+        "Run `{}`. Runbook hash `{}`.\nHistory verified: {verified}, {} events, signed by {} devices.\n",
+        s.run,
+        &s.runbook_hash[..s.runbook_hash.len().min(16)],
+        events.len(),
+        authors.len(),
+    );
+    out.push_str("| # | Time (UTC) | After start | Who | Step | What |\n");
+    out.push_str("|---|---|---|---|---|---|\n");
+    for e in events {
+        let who = match s.role_of(e.author) {
+            Some(crate::Role::Agent) => format!("{} (AI agent)", e.author.short()),
+            _ => e.author.short(),
+        };
+        let step = e.payload.step().map(step_name).unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {who} | {} | {} |",
+            e.seq,
+            e.at.strftime("%Y-%m-%d %H:%M:%S"),
+            elapsed(e.at.as_second() - started),
+            cell(&step),
+            cell(&e.payload.describe()),
+        );
+    }
+
+    out.push_str("\n## Outcome\n\n");
+    let leaves: Vec<_> = s
+        .outline()
+        .into_iter()
+        .map(|o| o.step)
+        .filter(|v| v.def.kind != nero_core::StepKind::Group)
+        .collect();
+    let passed = leaves
+        .iter()
+        .filter(|v| v.state == nero_core::StepState::Passed)
+        .count();
+    let _ = writeln!(out, "- {passed} of {} steps passed.", leaves.len());
+
+    let failed: Vec<String> = leaves
+        .iter()
+        .flat_map(|v| {
+            v.attempts
+                .iter()
+                .filter(|a| a.outcome == Some(nero_core::StepState::Failed))
+                .map(|a| match &a.note {
+                    Some(note) => format!("{} ({note})", step_ref(&v.def.id)),
+                    None => step_ref(&v.def.id),
+                })
+        })
+        .collect();
+    if !failed.is_empty() {
+        let noun = if failed.len() == 1 {
+            "failed attempt"
+        } else {
+            "failed attempts"
+        };
+        let _ = writeln!(out, "- {} {noun}: {}.", failed.len(), failed.join(", "));
+    }
+    for v in &leaves {
+        if let Some(g) = &v.gate {
+            let d = match g.decision {
+                crate::Decision::Go => "GO",
+                crate::Decision::NoGo => "NO-GO",
+            };
+            let _ = writeln!(
+                out,
+                "- Gate `{}`: {d} by {}: {}.",
+                v.def.id,
+                g.by.short(),
+                g.rationale
+            );
+        }
+    }
+    for v in &leaves {
+        if let Some(reason) = &v.skip_reason {
+            let _ = writeln!(out, "- Skipped {}: {reason}.", step_ref(&v.def.id));
+        }
+    }
+    let list = |pick: &dyn Fn(&crate::StepView) -> bool| {
+        leaves
+            .iter()
+            .filter(|v| pick(v))
+            .map(|v| step_ref(&v.def.id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let unknown = list(&|v| v.needs_verification);
+    if !unknown.is_empty() {
+        let _ = writeln!(out, "- Outcome unknown, a person must check: {unknown}.");
+    }
+    let open = list(&|v| {
+        !v.needs_verification
+            && !matches!(
+                v.state,
+                nero_core::StepState::Passed | nero_core::StepState::Skipped
+            )
+    });
+    if !open.is_empty() {
+        let _ = writeln!(out, "- Not finished: {open}.");
+    }
+    if let Some(reason) = &s.cancelled {
+        let _ = writeln!(out, "- The run was cancelled: {reason}.");
+    }
+    out
+}
