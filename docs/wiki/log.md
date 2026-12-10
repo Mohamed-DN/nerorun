@@ -456,3 +456,38 @@ The editor has a third view, **Design** (`renderDesign`), next to Blocks and Mar
 picture, summary, owner/team and tags. The Design view was checked in the browser preview,
 including the gallery and the three designs at 1440x900 (`mock.js ?design=`). It was not
 clicked through in the real Tauri window.
+
+## 2026-12-10 Phase 7d3: source and split view (spike: no CodeMirror)
+
+**Spike outcome:** CodeMirror 6 was not adopted. It ships as ES modules that need a bundler or a
+vendored build, and the UI has neither (plain files served under a strict CSP, `script-src
+'self'`). What the phase needed is a plain textarea with:
+
+- a line-number gutter, scrolled with the textarea;
+- problems on their lines;
+- a check as you type.
+
+Revisit when syntax highlighting is wanted.
+
+**Backend:** `Session::editor_check_source(id, text) -> SourceCheck{doc, issues}` reads the text
+with the same `read_blocks` as save and writes nothing. `EditorView.issues` carries the problems
+with `Issue{message, line}`. `locate()` finds the line in two ways:
+
+- from a "line N" in the parser's message, plus one for front matter, which starts after `---`;
+- else from the last line defining a step the message names in backticks (`{#id}` or `id: x`).
+
+**UI:** "Show the blocks beside the text" puts the source pane and the block canvas side by side
+(`.ed-split`). 600 ms after typing stops, the text is checked:
+
+- If it makes blocks, it is saved through `saveSource({quiet})` and the blocks follow.
+- If not, the issues show and nothing is overwritten.
+- Text typed while a save is in flight is kept and checked next.
+
+Block edits re-render the text after their save.
+
+**Checked:** in the browser preview with mock.js, where a TODO line is flagged as a problem.
+
+`parts_open_beside_the_runbook_and_save_with_their_own_base` failed once, at its
+`editor_save_source(..).unwrap()`. That run was the full workspace suite under load, and the error
+text was not kept. It did not fail again in 21 runs of the library tests or 3 runs of the full
+suite. If it fails again, capture the `Err` text before changing anything.

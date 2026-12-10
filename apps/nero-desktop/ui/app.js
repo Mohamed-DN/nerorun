@@ -1394,6 +1394,7 @@
       if (S.editor !== E) return;
       E.view = view;
       E.source = view.source;
+      E.issues = view.issues;
       E.status = JSON.stringify(E.doc) === sent ? 'saved' : 'unsaved';
       E.error = null;
     } catch (e) {
@@ -1403,6 +1404,8 @@
     }
     E.saving = false;
     if (E.again || E.status === 'unsaved') { E.timer = setTimeout(save, 300); }
+    // Side by side, the text follows what the blocks saved.
+    if (E.split && E.mode === 'source' && S.screen === 'editor') { render({}); return; }
     renderSaveState();
     renderProblems();
   }
@@ -1467,23 +1470,26 @@
     render();
   }
 
-  async function saveSource() {
+  async function saveSource(opts) {
     const E = S.editor;
+    const quiet = opts && opts.quiet;
+    const sent = E.source;
     E.saving = true;
     renderSaveState();
     try {
-      const view = await call('editor_save_source', { runbook: E.view.item.id, text: E.source, base: E.view.base });
+      const view = await call('editor_save_source', { runbook: E.view.item.id, text: sent, base: E.view.base });
       E.view = view;
-      E.source = view.source;
+      E.issues = view.issues;
       if (view.doc) { snapshot(); E.doc = JSON.parse(JSON.stringify(view.doc)); }
-      E.status = 'saved';
+      // Text typed while it was saving stays; it is checked and saved next.
+      if (E.source === sent) { E.source = view.source; E.status = 'saved'; } else { E.status = 'unsaved'; clearTimeout(E.checkTimer); E.checkTimer = setTimeout(checkSource, 300); }
       E.error = null;
     } catch (e) {
       E.status = 'error';
       E.error = e.message;
     }
     E.saving = false;
-    render();
+    render(quiet ? { keepFocus: 'source' } : {});
   }
 
   // ---- tree helpers: a step and the sub-steps after it that are deeper form a block.
@@ -1885,13 +1891,14 @@
     if (E.mode === 'design' && doc) {
       return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice, renderDesign(doc, ro));
     }
-    if (E.mode === 'source' || !doc) {
+    const splitToggle = doc && !E.part ? h('label', { class: 'ed-check ed-split-toggle' },
+      h('input', { type: 'checkbox', 'data-fk': 'ed:split', checked: !!E.split, onchange: (e) => { E.split = e.target.checked; render({ keepFocus: 'ed:split' }); } }),
+      'Show the blocks beside the text') : null;
+    if ((E.mode === 'source' && !E.split) || !doc) {
       return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,
         h('div', { class: 'ed-source' },
           !doc ? h('p', { class: 'error', role: 'alert', text: 'The blocks view cannot show this file: ' + (v.problems[0] || 'it is not a runbook') + '. Fix it here, then save.' }) : null,
-          h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Runbook source', 'data-fk': 'source', spellcheck: 'false', readonly: ro || null, value: E.source, oninput: (e) => { E.source = e.target.value; E.status = 'unsaved'; renderSaveState(); } }),
-          ro ? null : h('div', { class: 'ed-source-tools' }, h('button', { type: 'button', class: 'btn btn-primary', text: 'Save this text', onclick: saveSource }), h('p', { class: 'hint', text: 'Saved as typed. Errors in the text are shown here and nothing is lost.' })),
-          E.error ? h('p', { class: 'error', role: 'alert', text: E.error }) : null));
+          splitToggle, renderSourcePane(E, ro)));
     }
 
     const nums = outline(doc.steps);
@@ -1908,8 +1915,66 @@
       cards.push(renderStepCard(doc, i, nums));
     });
     cards.push(addBetween(doc, doc.steps.length, 0));
+    if (E.mode === 'source' && E.split) {
+      return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,
+        h('div', { class: 'ed-source' }, splitToggle),
+        h('div', { class: 'ed-split' }, h('div', { class: 'ed-split-text' }, renderSourcePane(E, ro)), h('div', { class: 'ed-canvas ed-split-blocks', 'aria-label': 'Blocks' }, head, cards)));
+    }
     return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,
       h('div', { class: 'ed-body' }, renderOutline(doc, nums), h('div', { class: 'ed-canvas' }, head, cards)));
+  }
+
+  // ---- the source view: line numbers, problems on their lines, and (side by side with the
+  // blocks) a check as you type that keeps both views in step.
+  function renderSourcePane(E, ro) {
+    const issues = E.issues || E.view.issues || [];
+    const lines = (E.source.match(/\n/g) || []).length + 1;
+    const marked = new Map();
+    for (const i of issues) if (i.line) marked.set(i.line, (marked.get(i.line) ? marked.get(i.line) + ' ' : '') + i.message);
+    const gutter = h('div', { class: 'ed-lines', 'aria-hidden': 'true' },
+      Array.from({ length: lines }, (_, n) => h('span', { class: marked.has(n + 1) ? 'has-issue' : null, title: marked.get(n + 1) || null, text: String(n + 1) })));
+    const area = h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Runbook source', 'data-fk': 'source', spellcheck: 'false', wrap: 'off', readonly: ro || null, value: E.source,
+      oninput: (e) => {
+        E.source = e.target.value; E.status = 'unsaved'; renderSaveState();
+        if (E.split) { clearTimeout(E.checkTimer); E.checkTimer = setTimeout(checkSource, 600); }
+      },
+      onscroll: (e) => { gutter.scrollTop = e.target.scrollTop; } });
+    const jump = (line) => {
+      const at = E.source.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+      area.focus();
+      area.setSelectionRange(at, at);
+      const per = area.scrollHeight / lines;
+      area.scrollTop = Math.max(0, (line - 4) * per);
+    };
+    return h('div', { class: 'ed-source-pane' },
+      h('div', { class: 'ed-code-wrap' }, gutter, area),
+      issues.length ? h('ul', { class: 'ed-issues', 'aria-label': 'Problems in the text' }, issues.map((i) => h('li', {},
+        i.line ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline', 'data-fk': 'issue:' + i.line, text: 'Line ' + i.line, onclick: () => jump(i.line) }) : null,
+        ' ' + i.message))) : null,
+      ro ? null : h('div', { class: 'ed-source-tools' }, h('button', { type: 'button', class: 'btn btn-primary', text: 'Save this text', onclick: saveSource }),
+        h('p', { class: 'hint', text: E.split ? 'Checked as you type; when the text makes valid blocks it is saved and the blocks follow. Edits in the blocks come back here.' : 'Saved as typed. Errors in the text are shown here and nothing is lost.' })),
+      E.error ? h('p', { class: 'error', role: 'alert', text: E.error }) : null);
+  }
+
+  async function checkSource() {
+    const E = S.editor;
+    if (!E || !E.split) return;
+    const text = E.source;
+    let res;
+    try {
+      res = await call('editor_check_source', { runbook: E.view.item.id, text });
+    } catch (e) {
+      E.error = e.message;
+      render({ keepFocus: 'source' });
+      return;
+    }
+    if (S.editor !== E || E.source !== text) return; // typed on meanwhile: a newer check follows
+    E.issues = res.issues;
+    if (res.doc && E.view.editable) {
+      await saveSource({ quiet: true });
+      return;
+    }
+    render({ keepFocus: 'source' });
   }
 
   function editorKeys(e) {

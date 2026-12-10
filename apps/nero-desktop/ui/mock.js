@@ -338,12 +338,22 @@
     steps[0].notes = 'Open the demo dashboard and compare with the table below.\n\n| Check | Expected |\n|---|---|\n| Queue length | under 100 |';
     return { id: e.id, title: e.title, revision: e.published || 1, agent_max_risk: null, intro: '\nDescribe here what this procedure is for, when to use it and who runs it.\n\n', steps };
   }
+  function demoIssues(text) {
+    return text.split('\n').map((l, i) => (/TODO/.test(l) ? { line: i + 1, message: 'it still says TODO (the demo flags it)' } : null)).filter(Boolean);
+  }
+
+  function demoText(e) {
+    const d = e.doc;
+    return '---\nid: ' + d.id + '\ntitle: ' + d.title + '\nrevision: ' + d.revision + '\n---\n' + (d.intro || '\n') +
+      d.steps.map((s) => '#'.repeat(2 + s.depth) + ' ' + s.def.title + ' {#' + s.def.id + '}\n\n' + (s.notes ? s.notes.trim() + '\n\n' : '')).join('');
+  }
+
   function editorView(e) {
     const item = libItem(e);
     const ids = new Set(e.doc.steps.map((s) => s.def.id));
     const problems = [];
     e.doc.steps.forEach((s) => (s.def.depends_on || []).forEach((d) => { if (!ids.has(d)) problems.push('step `' + s.def.id + '` depends on `' + d + '`, which does not exist'); }));
-    return { item, doc: JSON.parse(JSON.stringify(e.doc)), base: 'demo', markdown: true, editable: item.actions.includes('publish'), problems, source: '(the demo keeps no file text)',
+    return { item, doc: JSON.parse(JSON.stringify(e.doc)), base: 'demo', markdown: true, editable: item.actions.includes('publish'), problems, source: e.text || demoText(e), issues: [],
       parts: [{ path: 'parts/rollback.md', base: 'demo', text: '## Restore the backup {#restore}\n\nRestore backup.dump on the source database.\n\n## Tell the team {#tell}\n\nSay the change was rolled back.\n' }],
       origin: [{ step: 'restore', file: 'parts/rollback.md' }, { step: 'tell', file: 'parts/rollback.md' }] };
   }
@@ -437,7 +447,16 @@
       e.doc = a.doc;
       return editorView(e);
     },
-    editor_save_source: () => refuse('The demo keeps no text. In the app the file is saved as typed.'),
+    // The demo checks only one thing: a line with TODO is a problem.
+    editor_check_source: (a) => {
+      const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
+      return { doc: JSON.parse(JSON.stringify(e.doc || demoDoc(e))), issues: demoIssues(a.text) };
+    },
+    editor_save_source: (a) => {
+      const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
+      e.text = a.text;
+      return Object.assign(editorView(e), { issues: demoIssues(a.text) });
+    },
     editor_save_part: () => refuse('The demo keeps no text. In the app the part file is saved as typed.'),
     // A rough stand-in for the app's Markdown renderer, enough to show the preview in a browser.
     editor_preview: (a) => {

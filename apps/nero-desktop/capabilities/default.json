@@ -31,6 +31,7 @@
     "allow-editor-save",
     "allow-editor-save-source",
     "allow-editor-save-part",
+    "allow-editor-check-source",
     "allow-editor-preview",
     "allow-library-import",
     "allow-editor-add-image"

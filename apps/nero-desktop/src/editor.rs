@@ -28,10 +28,70 @@ pub struct EditorView {
     pub problems: Vec<String>,
     /// The file as it is now, for the source view.
     pub source: String,
+    /// `problems` again, each with the line of `source` it is about when it can be told.
+    pub issues: Vec<Issue>,
     /// The part files this runbook includes (`include:`), each opened in its own tab.
     pub parts: Vec<PartText>,
     /// Which part file each step comes from; steps of the runbook's own file are not listed.
     pub origin: Vec<StepOrigin>,
+}
+
+/// A problem of the runbook's text, on the line it is about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Issue {
+    pub message: String,
+    /// 1-based line in the text, when the problem names one or names a step found in the text.
+    pub line: Option<u32>,
+}
+
+/// What the source view gets while someone types: the blocks the text makes, if it makes any,
+/// and its problems on their lines. Nothing is written.
+#[derive(Clone, Debug, Serialize)]
+pub struct SourceCheck {
+    pub doc: Option<EditDoc>,
+    pub issues: Vec<Issue>,
+}
+
+/// The line a problem is about: the line number the parser gave (front matter lines counted
+/// from the top of the file), or else the last line defining a step the message names.
+fn locate(text: &str, message: &str, markdown: bool) -> Option<u32> {
+    if let Some(at) = message.find("line ") {
+        let digits: String = message[at + 5..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if let Ok(n) = digits.parse::<u32>() {
+            // Front matter starts after the opening `---`.
+            let offset = u32::from(markdown && message.starts_with("front matter"));
+            return Some(n + offset);
+        }
+    }
+    message.split('`').skip(1).step_by(2).find_map(|name| {
+        let marks = [format!("{{#{name}}}"), format!("id: {name}")];
+        text.lines()
+            .enumerate()
+            .filter(|(_, l)| {
+                marks.iter().any(|m| {
+                    l.contains(m.as_str())
+                        && (m.starts_with('{') || {
+                            let rest = &l[l.find(m.as_str()).unwrap_or(0) + m.len()..];
+                            !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')
+                        })
+                })
+            })
+            .last()
+            .map(|(i, _)| i as u32 + 1)
+    })
+}
+
+fn issues(text: &str, problems: &[String], markdown: bool) -> Vec<Issue> {
+    problems
+        .iter()
+        .map(|p| Issue {
+            line: locate(text, p, markdown),
+            message: p.clone(),
+        })
+        .collect()
 }
 
 /// A part file as the editor shows it.
@@ -156,6 +216,7 @@ impl Session {
             (Vec::new(), Vec::new())
         };
         Ok(EditorView {
+            issues: issues(&draft.text, &problems, draft.markdown),
             parts,
             origin,
             editable: matches!(entry.stage(), Stage::Draft | Stage::BeingChanged),
@@ -203,6 +264,19 @@ impl Session {
     }
 
     /// Saves the source text as typed in the source view.
+    /// Checks the source as typed, without writing it: the blocks it makes and its problems
+    /// on their lines.
+    pub async fn editor_check_source(&self, id: &str, text: &str) -> Result<SourceCheck, String> {
+        let runbook_id = parse_id(id)?;
+        let ws = self.workspace().await?;
+        let draft = ws.library_draft(runbook_id).map_err(|e| explain(&e))?;
+        let (doc, problems) = read_blocks(text, draft.markdown, &draft.path);
+        Ok(SourceCheck {
+            doc,
+            issues: issues(text, &problems, draft.markdown),
+        })
+    }
+
     /// Writes one part file of the draft. Only a file the draft includes now, only while the
     /// draft may be changed, and only if the file is still as it was read (`base`).
     pub async fn editor_save_part(
@@ -521,6 +595,52 @@ mod tests {
             flagged.problems.iter().any(|p| p.contains("accent")),
             "{:?}",
             flagged.problems
+        );
+    }
+
+    #[tokio::test]
+    async fn source_is_checked_as_typed_with_problems_on_their_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let view = s.editor_load(&item.id).await.unwrap();
+        let on_disk = std::fs::read_to_string(root.join("r.md")).unwrap();
+
+        let fine = s.editor_check_source(&item.id, &view.source).await.unwrap();
+        assert!(
+            fine.doc.is_some() && fine.issues.is_empty(),
+            "{:?}",
+            fine.issues
+        );
+
+        // A second step with an id already used: the problem points at that heading.
+        let dup = format!(
+            "{}\n## Again {{#change}}\n\nOnce more.\n",
+            view.source.trim_end()
+        );
+        let line = dup.lines().position(|l| l.contains("## Again")).unwrap() as u32 + 1;
+        let checked = s.editor_check_source(&item.id, &dup).await.unwrap();
+        let issue = checked
+            .issues
+            .iter()
+            .find(|i| i.message.contains("change"))
+            .expect("duplicate flagged");
+        assert_eq!(issue.line, Some(line), "{:?}", checked.issues);
+
+        // Broken front matter: no blocks, and the problem names a line.
+        let broken = view.source.replacen("title:", "title: [", 1);
+        let checked = s.editor_check_source(&item.id, &broken).await.unwrap();
+        assert!(checked.doc.is_none());
+        assert!(checked.issues[0].line.is_some(), "{:?}", checked.issues);
+
+        assert_eq!(
+            std::fs::read_to_string(root.join("r.md")).unwrap(),
+            on_disk,
+            "checking writes nothing"
         );
     }
 

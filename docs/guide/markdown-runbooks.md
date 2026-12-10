@@ -116,6 +116,18 @@ id`). A point is closed with a sentence on how it was settled (`nero close-point
 23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
 close them. The execution record lists every point with its state.
 
+## Text and blocks side by side
+
+The **Markdown** (or **YAML**) view of the editor shows the file as text, with line numbers. Tick
+**Show the blocks beside the text** to see the blocks next to it. Each time you stop typing, the
+text is checked:
+
+- When it reads as a runbook, it is saved and the blocks follow.
+- When it does not, nothing is lost. The problems are listed under the text, and each one names
+  the line it is about. Click a line to jump to it.
+
+Edits made in the blocks come back into the text in the same way.
+
 ## How a runbook looks
 
 The **Design** view of the editor decides how a runbook looks, in every run, on every device, and

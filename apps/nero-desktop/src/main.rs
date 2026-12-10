@@ -382,6 +382,15 @@ async fn editor_save(
 }
 
 #[tauri::command]
+async fn editor_check_source(
+    state: State<'_, AppState>,
+    runbook: String,
+    text: String,
+) -> Result<editor::SourceCheck, String> {
+    state.current()?.editor_check_source(&runbook, &text).await
+}
+
+#[tauri::command]
 async fn editor_save_part(
     state: State<'_, AppState>,
     runbook: String,
@@ -514,6 +523,7 @@ fn main() {
             editor_save,
             editor_save_source,
             editor_save_part,
+            editor_check_source,
             editor_preview,
             library_import,
             editor_add_image

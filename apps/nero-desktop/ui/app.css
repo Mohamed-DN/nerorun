@@ -774,3 +774,15 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .ds-kinds thead th { color: var(--muted); font-size: 13px; }
 .ds-kinds td { display: table-cell; }
 .ds-kinds td .ed-check { display: inline-flex; margin-right: 8px; }
+/* Source view: line numbers, problems on their lines, side by side with the blocks */
+.ed-code-wrap { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--code-bg); }
+.ed-code-wrap .ed-source-text { border: 0; border-radius: 0; flex: 1; min-width: 0; white-space: pre; overflow: auto; }
+.ed-lines { display: flex; flex-direction: column; padding: 12px 8px; overflow: hidden; text-align: right; user-select: none; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; color: var(--code-line); background: var(--code-bg); border-right: 1px solid var(--code-line); min-width: 3.2em; }
+.ed-lines .has-issue { color: #FFB089; font-weight: 700; box-shadow: inset 3px 0 0 var(--signal); }
+.ed-issues { list-style: none; padding: 0; margin: 10px 0 0; font-size: 14px; }
+.ed-issues li { padding: 4px 0 4px 10px; border-left: 3px solid var(--signal); margin-bottom: 6px; }
+.ed-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ed-split-text { position: sticky; top: 8px; }
+.ed-split-text .ed-source-text { min-height: 70vh; }
+.ed-split-toggle { margin-bottom: 8px; }
+@media (max-width: 1000px) { .ed-split { grid-template-columns: 1fr; } .ed-split-text { position: static; } }
