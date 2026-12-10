@@ -338,3 +338,132 @@ fn work_a_revoked_device_did_offline_after_its_revocation_is_refused() {
         "B recorded after its revocation"
     );
 }
+
+#[test]
+fn events_without_their_creation_wait_rather_than_count_as_a_second_creation() {
+    let (a, _b, run, _mailbox, _dir) = pair();
+    let without_creation = a.chain[1..].to_vec();
+    assert!(matches!(
+        merge(run, without_creation),
+        Err(nero_sync::MergeError::NoCreation(r)) if r == run
+    ));
+}
+
+#[test]
+fn everything_built_on_a_rejected_event_is_rejected_with_it() {
+    let (a, _b, run, _mailbox, _dir) = pair();
+    // A stranger extends the run with two events; the second builds on the first.
+    let stranger = Device::new();
+    let mut log = nero_log::EventLog::from_events(a.chain.clone()).unwrap();
+    let first = log
+        .append(
+            &stranger.key,
+            RunEvent::StepStarted {
+                step: "freeze".into(),
+                attempt: 1,
+            },
+            at(9),
+        )
+        .clone();
+    let second = log
+        .append(
+            &stranger.key,
+            RunEvent::NoteAdded {
+                step: None,
+                text: "on top".into(),
+            },
+            at(10),
+        )
+        .clone();
+    let merged = merge(run, a.chain.iter().cloned().chain([first, second.clone()])).unwrap();
+    assert_eq!(merged.canonical, a.chain);
+    assert_eq!(merged.rejected.len(), 2, "{:?}", merged.rejected);
+    let (_, why) = merged
+        .rejected
+        .iter()
+        .find(|(e, _)| e.hash == second.hash)
+        .unwrap();
+    assert!(
+        why.contains("invalid"),
+        "rejected because of its parent, not waiting: {why}"
+    );
+}
+
+#[test]
+fn a_device_with_events_already_in_the_history_re_applies_the_one_that_lost_a_fork() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    // B already has an event in the shared history.
+    b.act(note("freeze", "B was here"));
+    b.sync(&mailbox, run);
+    a.sync(&mailbox, run);
+    // Apart, both record; whichever loses the fork must be re-applied, not taken as "already".
+    a.act(note("freeze", "from A"));
+    b.act(note("freeze", "from B"));
+    a.sync(&mailbox, run);
+    b.sync(&mailbox, run);
+    settle(&mut [&mut a, &mut b], &mailbox, run);
+    let texts: Vec<String> = notes(&a);
+    for expected in ["B was here", "from A", "from B"] {
+        assert_eq!(
+            texts.iter().filter(|t| t.contains(expected)).count(),
+            1,
+            "{expected} in {texts:?}"
+        );
+    }
+}
+
+#[test]
+fn received_counts_only_what_was_new_to_this_device() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    a.act(start("freeze"));
+    a.sync(&mailbox, run);
+    assert_eq!(b.sync(&mailbox, run).received, 1);
+    assert_eq!(b.sync(&mailbox, run).received, 0);
+}
+
+/// The lost event of another device is still counted when that device has other events in the
+/// history: matching is by author, time and content together.
+#[test]
+fn another_devices_lost_event_is_counted_even_if_it_has_others_in_the_history() {
+    for _ in 0..40 {
+        let (mut a, mut b, run, mailbox, _dir) = pair();
+        a.act(note("freeze", "from A"));
+        b.act(note("freeze", "from B"));
+        a.sync(&mailbox, run);
+        let report = b.sync(&mailbox, run);
+        let a_lost = !notes(&b).iter().any(|t| t == "from A");
+        if a_lost {
+            assert_eq!(report.others_off_branch, 1);
+            return;
+        }
+        assert_eq!(report.others_off_branch, 0);
+    }
+    panic!("A never lost the fork in 40 tries");
+}
+
+/// Two devices write the very same note while apart: both are kept, and the one that lost the fork
+/// is counted until its author re-applies it. Same content is not the same action.
+#[test]
+fn identical_notes_from_two_devices_are_two_actions() {
+    for _ in 0..40 {
+        let (mut a, mut b, run, mailbox, _dir) = pair();
+        a.act(note("freeze", "same words"));
+        b.act(note("freeze", "same words"));
+        a.sync(&mailbox, run);
+        let report = b.sync(&mailbox, run);
+        let a_lost = !b
+            .chain
+            .iter()
+            .any(|e| e.author == a.id() && matches!(e.payload, RunEvent::NoteAdded { .. }));
+        if a_lost {
+            assert_eq!(report.others_off_branch, 1);
+        }
+        settle(&mut [&mut a, &mut b], &mailbox, run);
+        let same = notes(&a).iter().filter(|t| *t == "same words").count();
+        assert_eq!(same, 2, "both devices' notes are kept");
+        if a_lost {
+            return;
+        }
+    }
+    panic!("A never lost the fork in 40 tries");
+}

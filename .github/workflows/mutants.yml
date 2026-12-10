@@ -1,0 +1,30 @@
+name: mutants
+
+# Mutation testing of the sync and log crates: changes the code on purpose and checks that some
+# test fails. Weekly and on demand (about 25 minutes); results in the run's artifact. Surviving
+# mutants are triaged in docs/wiki/mutation.md.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install --locked cargo-mutants
+      - run: cargo mutants -p nero-sync -p nero-log -j 2 --timeout 300 --no-shuffle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out

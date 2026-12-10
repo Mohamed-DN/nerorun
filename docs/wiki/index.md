@@ -14,6 +14,7 @@
 ## Working on the code
 
 - [environment.md](environment.md): toolchain, Windows quirks, commands that pass CI.
+- [mutation.md](mutation.md): mutation-testing results for sync and log, and the survivors accepted.
 - [lessons.md](lessons.md): mistakes already made once, and the check that now catches each.
 - [skills.md](skills.md): which agent skills to use for which job in this repo.
 - [sources.md](sources.md): outside work this project borrows from (skills, the user's other repos).

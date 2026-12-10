@@ -7,6 +7,8 @@ set -euo pipefail
 # Run id and device id are passed through a sibling folder: the mailbox holds only mailbox files.
 SHARE="${SHARE:-$MAILBOX.share}"; mkdir -p "$MAILBOX" "$SHARE"
 REPO="${REPO:-/opt/nerorun}"
+# Lab containers have no OS credential store (Secret Service): keep the keys in files there.
+export NERO_KEY_STORE="${NERO_KEY_STORE:-file}"
 WS="${WS:-$HOME/nero-lab}"
 step="${1:?usage: $0 b0|a1|b1|a2|b2|check}"
 mkdir -p "$WS" && cd "$WS"

@@ -19,6 +19,9 @@
 - Building turso_core in release needs more than 2 GB: give the build container 6 GB.
 - The desktop crate needs `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
   libayatana-appindicator3-dev` to build tests on Linux.
-- Two-device test: `scripts/lab-sync-test.sh` steps b0, a1, b1, a2, b2, check.
+- Two-device test: `scripts/lab-sync-test.sh` steps b0, a1, b1, a2, b2, check, run in each container
+  with `MAILBOX=/mailbox/box SHARE=/mailbox/share HOME=/root` (the script sets
+  `NERO_KEY_STORE=file`: containers have no Secret Service). 2026-12-10 at 89b3faf: 4 sealed `.age`
+  files, no step name readable in the folder, both devices at 7 identical verified events.
 - `.cargo/config.toml` sets `NERO_KEY_STORE=file`: tests and `cargo run` never write to the real
   credential store. Installed binaries default to the credential store.

@@ -111,3 +111,11 @@ fn the_golden_sealed_file_still_opens() {
     let opened = key.open(&std::fs::read(&file_path).unwrap()).unwrap();
     assert_eq!(opened, events);
 }
+
+#[test]
+fn a_mailbox_key_shows_its_public_half_and_never_its_secret() {
+    let key = MailboxKey::generate();
+    let shown = format!("{key:?}");
+    assert!(shown.contains(&key.recipient()));
+    assert!(!shown.contains(&key.secret()));
+}

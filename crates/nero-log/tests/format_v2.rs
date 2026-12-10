@@ -112,3 +112,34 @@ fn an_unknown_format_is_refused() {
         Err(ChainError::UnsupportedFormat { format: 9, .. })
     ));
 }
+
+#[test]
+fn an_event_without_a_format_field_is_format_one_and_format_two_is_written_out() {
+    let key = DeviceKey::from_bytes(&[3; 32]);
+    let mut v1 = EventLog::with_format(1);
+    let e1 = v1
+        .append(&key, "x".to_owned(), jiff::Timestamp::UNIX_EPOCH)
+        .clone();
+    let text = serde_json::to_string(&e1).unwrap();
+    assert!(!text.contains("\"format\""));
+    let back: SignedEvent<String> = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.format, 1);
+    assert!(check_event(&back).is_ok());
+
+    let mut v2 = EventLog::new();
+    let e2 = v2
+        .append(&key, "x".to_owned(), jiff::Timestamp::UNIX_EPOCH)
+        .clone();
+    let text = serde_json::to_string(&e2).unwrap();
+    assert!(text.contains("\"format\":2"), "{text}");
+    let back: SignedEvent<String> = serde_json::from_str(&text).unwrap();
+    assert!(check_event(&back).is_ok());
+}
+
+#[test]
+fn a_device_key_shows_its_id_and_never_its_secret() {
+    let key = DeviceKey::from_bytes(&[5; 32]);
+    let shown = format!("{key:?}");
+    assert!(shown.contains(&key.device_id().to_string()[..8]), "{shown}");
+    assert!(!shown.contains(&hex::encode(key.to_bytes())), "{shown}");
+}

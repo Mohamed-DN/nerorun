@@ -83,3 +83,9 @@ whole history and a revoked one nothing new. Encryption is randomized, so "alrea
 checked by opening the file with the publisher's own key. Mailbox key lives with the signing key
 (credential store entry `<account>-mailbox`, or `device.mailbox`) and moves with `nero key migrate`.
 CLI: `nero whoami --mailbox-key`, `nero run invite --mailbox-key`, `NOT ENCRYPTED` warning.
+
+## [2026-12-10] ingest | Phase 7: model test and mutation testing
+proptest-state-machine model of four devices (act, sync, revoke) in nero-sync/tests/model.rs.
+cargo-mutants on nero-sync and nero-log: 23 survivors, 16 closed by new tests, 7 accepted as
+equivalent (see mutation.md). Weekly workflow `mutants.yml`. Lab re-run on Proxmox with the
+encrypted mailbox passed.

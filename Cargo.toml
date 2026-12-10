@@ -40,6 +40,7 @@ schemars = "1"
 
 # dev
 proptest = "1.12"
+proptest-state-machine = "0.9"
 tempfile = "3.27"
 assert_cmd = "2.2"
 predicates = "3"
