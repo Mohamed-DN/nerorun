@@ -24,8 +24,7 @@ fn names_between(text: &str, start: &str, end: &str) -> BTreeSet<String> {
 fn registered_declared_allowed_and_called_commands_agree() {
     let registered = names_between(&read("src/main.rs"), "generate_handler![", "]");
     let declared = names_between(&read("build.rs"), ".commands(&[", "]");
-    let caps: serde_json::Value =
-        serde_json::from_str(&read("capabilities/default.json")).unwrap();
+    let caps: serde_json::Value = serde_json::from_str(&read("capabilities/default.json")).unwrap();
     let allowed: BTreeSet<String> = caps["permissions"]
         .as_array()
         .unwrap()
@@ -34,7 +33,10 @@ fn registered_declared_allowed_and_called_commands_agree() {
         .map(|p| p.replace('-', "_"))
         .collect();
     assert!(registered.len() > 10, "{registered:?}");
-    assert_eq!(declared, registered, "build.rs and generate_handler! differ");
+    assert_eq!(
+        declared, registered,
+        "build.rs and generate_handler! differ"
+    );
     assert_eq!(
         allowed, registered,
         "capabilities/default.json and generate_handler! differ"
