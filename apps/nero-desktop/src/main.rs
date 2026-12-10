@@ -8,6 +8,7 @@ mod editor;
 mod library;
 mod session;
 mod view;
+mod windows;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -148,34 +149,47 @@ async fn open_run_window(
     run: String,
     parent: Option<String>,
 ) -> Result<(), String> {
+    open_window(
+        &app,
+        windows::run_window(&run, parent.as_deref())?,
+        (1200.0, 800.0),
+    )
+}
+
+/// Opens one pane of a run (steps, history or step) in a window of its own, for a second
+/// monitor, or brings it forward when it is already open.
+#[tauri::command]
+async fn open_pane_window(app: tauri::AppHandle, run: String, pane: String) -> Result<(), String> {
+    open_window(&app, windows::pane_window(&run, &pane)?, (520.0, 820.0))
+}
+
+/// Closes a pane's window, when the pane is brought back into the main window.
+#[tauri::command]
+async fn close_pane_window(app: tauri::AppHandle, run: String, pane: String) -> Result<(), String> {
     use tauri::Manager;
-    let id: nero_core::RunId = run
-        .trim()
-        .parse()
-        .map_err(|_| format!("`{run}` is not a run id."))?;
-    let parent: Option<nero_core::RunId> = match parent {
-        Some(p) => Some(
-            p.trim()
-                .parse()
-                .map_err(|_| format!("`{p}` is not a run id."))?,
-        ),
-        None => None,
-    };
-    let label = format!("run-{}", id.to_string().replace('-', ""));
-    if let Some(window) = app.get_webview_window(&label) {
+    let plan = windows::pane_window(&run, &pane)?;
+    match app.get_webview_window(&plan.label) {
+        Some(w) => w.close().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+fn open_window(
+    app: &tauri::AppHandle,
+    plan: windows::Plan,
+    size: (f64, f64),
+) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window(&plan.label) {
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let mut url = format!("index.html?run={id}");
-    if let Some(p) = parent {
-        url.push_str(&format!("&parent={p}"));
-    }
-    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(url.into()))
-        .title(format!("nerorun: run {}", &id.to_string()[..8]))
-        .inner_size(1200.0, 800.0)
-        .min_inner_size(640.0, 520.0)
+    tauri::WebviewWindowBuilder::new(app, plan.label, tauri::WebviewUrl::App(plan.url.into()))
+        .title(plan.title)
+        .inner_size(size.0, size.1)
+        .min_inner_size(360.0, 420.0)
         .build()
         .map(|_| ())
-        .map_err(|e| format!("Cannot open a window for the run: {e}"))
+        .map_err(|e| format!("Cannot open the window: {e}"))
 }
 
 /// Writes a run's deviations and step notes into a draft revision of its runbook.
@@ -511,6 +525,8 @@ fn main() {
             end_child,
             propose_lessons,
             open_run_window,
+            open_pane_window,
+            close_pane_window,
             whoami,
             library,
             library_open_file,

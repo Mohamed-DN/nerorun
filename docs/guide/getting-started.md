@@ -218,6 +218,25 @@ the right, or stacks the steps over the history in one column on either side (dr
 them to share the height), or shows only the current step. Widths, sides and hidden columns stay on
 this device.
 
+**Focus mode** shows only the current step, in larger type. Turn it on and off with Ctrl+Shift+F or
+from **Layout**. Inside it, N goes to the next step, P goes to the previous one, and Esc leaves.
+When you leave, the columns come back as they were.
+
+**Layout** can also give the steps, the signed history or the current step a window of their own,
+to put on a second monitor:
+
+- The window follows the same run.
+- A step picked in one window is picked in the others.
+- What one window records refreshes the others at once.
+- Closing the window, or **Bring it back here**, puts the pane back.
+
+Under **Saved layouts**, name the arrangement you have (widths, sides, hidden columns, focus mode)
+and switch back to it later. **At start** makes one layout the one this device opens with.
+
+Each run you open joins the **tabs** under the top bar, once there are two. Each tab keeps its own
+layout. Ctrl+PageDown and Ctrl+PageUp move between tabs, or use the arrow keys on a focused tab. ⧉
+opens the run in a window beside this one, and × closes the tab; the run stays in the list.
+
 A step shows its **instructions** (the text of its section in a Markdown runbook) with a Copy button
 on every code block, and the values the runbook asks for: sizes, times, choices and the items of its
 checklist. **Mark passed** says which ones are still missing, by their names; once the step has

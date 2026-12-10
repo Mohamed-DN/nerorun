@@ -17,6 +17,8 @@ fn main() {
         "end_child",
         "propose_lessons",
         "open_run_window",
+        "open_pane_window",
+        "close_pane_window",
         "whoami",
         "library",
         "library_open_file",

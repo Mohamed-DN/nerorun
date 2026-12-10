@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The cockpit window may call the app's own commands and nothing else: no fs, shell, dialog or http plugins. File dialogs are opened by the app's Rust commands, never by the page.",
-  "windows": ["main", "run-*"],
+  "windows": ["main", "run-*", "pane-*"],
   "permissions": [
     "allow-open-workspace",
     "allow-list-runs",
@@ -19,6 +19,8 @@
     "allow-end-child",
     "allow-propose-lessons",
     "allow-open-run-window",
+    "allow-open-pane-window",
+    "allow-close-pane-window",
     "allow-whoami",
     "allow-library",
     "allow-library-open-file",

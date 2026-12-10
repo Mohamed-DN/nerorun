@@ -796,3 +796,30 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .output-text:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .output-body .copy-block { position: absolute; top: 6px; right: 6px; }
 textarea.output-input { font-family: var(--font-mono); font-size: 13px; white-space: pre; }
+/* Focus mode and saved layouts */
+.focus-mode .main-col { max-width: 980px; margin: 0 auto; font-size: 18px; }
+.focus-mode .main-col .step-title { font-size: 2.6rem; }
+.focus-mode .main-col pre, .focus-mode .main-col code { font-size: 16px; }
+.focus-hint { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+.layout-item[data-fk="layout:focus"] { display: flex; align-items: center; }
+.layout-item kbd { margin-left: auto; padding-left: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.layout-head { margin: 4px 12px; font-size: 12px; color: var(--muted); }
+.layout-row { display: flex; align-items: center; gap: 4px; }
+.layout-row > .layout-item:first-child { flex: 1; }
+.layout-mini { flex: 0 0 auto; width: auto; font-size: 12px; color: var(--muted); }
+.layout-name { flex: 1; margin: 4px 0 4px 8px; min-width: 0; }
+/* A pane in a window of its own, and the note left where it was */
+.pane-window .picker, .pane-window #library-toggle, .pane-window #layout-toggle { display: none; }
+.content.pane-only > * { flex: 1 1 auto; max-width: none; width: 100%; }
+.popped-note { margin: 12px 0; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); }
+.popped-note p { margin: 0 0 8px; }
+/* Tabs of runs */
+.run-tabs { padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.run-tab-list { display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.run-tab { display: flex; align-items: center; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; margin-top: 6px; }
+.run-tab.on { border-color: var(--line); background: var(--bg); margin-bottom: -1px; }
+.run-tab-name { font: inherit; font-size: 14px; border: 0; background: none; color: var(--muted); padding: 8px 6px 8px 12px; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-tab.on .run-tab-name { color: var(--text); font-weight: 600; }
+.run-tab-x { font: inherit; border: 0; background: none; color: var(--muted); padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.run-tab-x:hover, .run-tab-name:hover { color: var(--text); }
+.run-tab-name:focus-visible, .run-tab-x:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

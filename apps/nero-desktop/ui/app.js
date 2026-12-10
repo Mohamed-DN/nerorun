@@ -6,9 +6,13 @@
   const tauri = window.__TAURI__ && window.__TAURI__.core;
   const backend = tauri ? { invoke: (cmd, args) => tauri.invoke(cmd, args) } : window.NeroMock;
 
+  // Commands that change a run: after one, the other windows on the run refresh at once.
+  const CHANGES = new Set(['act', 'set_variable', 'open_point', 'close_point', 'start_child', 'end_child', 'invite']);
   async function call(cmd, args) {
     try {
-      return await backend.invoke(cmd, args || {});
+      const out = await backend.invoke(cmd, args || {});
+      if (CHANGES.has(cmd) && args && args.run) post({ t: 'changed', run: args.run });
+      return out;
     } catch (e) {
       throw new Error(typeof e === 'string' ? e : (e && e.message) || 'Something went wrong.');
     }
@@ -36,6 +40,45 @@
     editor: null, // the open runbook editor, see openEditor
     treeOpen: {}, // '<run>:<group>' -> true or false once the operator opened or closed a group
   };
+
+  // ---- windows of the same app talk over one channel: a pane in its own window follows the run,
+  // the step picked in one window is picked in the others, and a closed pane window comes back.
+  const PANE_ONLY = ['steps', 'history', 'step'].includes(OPENED.get('pane')) ? OPENED.get('pane') : null;
+  const bus = typeof BroadcastChannel === 'function' ? new BroadcastChannel('nerorun') : null;
+  function post(msg) { if (bus) bus.postMessage(msg); }
+  S.popped = {}; // panes of this run shown in their own window: steps, history, step
+  if (bus) {
+    bus.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.run !== S.runId) return;
+      if (m.t === 'changed' && !S.busy) refresh();
+      else if (m.t === 'pick' && m.step !== S.picked && S.view && S.view.steps.some((x) => x.id === m.step)) { S.picked = m.step; S.sentPick = m.step; S.mapOpen = false; if (!isEditing()) render({}); }
+      else if (m.t === 'closed' && !PANE_ONLY && S.popped[m.pane]) { delete S.popped[m.pane]; render({}); }
+      else if (m.t === 'opened' && !PANE_ONLY && !S.popped[m.pane]) { S.popped[m.pane] = true; render({}); }
+    };
+  }
+  if (PANE_ONLY) {
+    window.addEventListener('pagehide', () => post({ t: 'closed', run: S.runId, pane: PANE_ONLY }));
+    window.addEventListener('load', () => post({ t: 'opened', run: S.runId, pane: PANE_ONLY }));
+  }
+  async function popOut(pane) {
+    try {
+      await call('open_pane_window', { run: S.runId, pane });
+      S.popped[pane] = true;
+      render({});
+    } catch (e) { S.banner = { kind: 'error', text: e.message }; render({}); }
+  }
+  async function bringBack(pane) {
+    delete S.popped[pane];
+    try { await call('close_pane_window', { run: S.runId, pane }); } catch (_) { /* it was closed already */ }
+    render({ keepFocus: 'popout:' + pane });
+  }
+  const PANE_WORDS = { steps: 'The steps', history: 'The signed history', step: 'The current step' };
+  function poppedNote(pane) {
+    return h('div', { class: 'popped-note', role: 'note' },
+      h('p', { text: { steps: 'The steps are in their own window.', history: 'The signed history is in its own window.', step: 'The current step is in its own window.' }[pane] }),
+      h('button', { type: 'button', class: 'btn btn-outline btn-small', 'data-fk': 'popout:' + pane, text: 'Bring it back here', onclick: () => bringBack(pane) }));
+  }
 
   // ---- small DOM helpers (all text goes through textContent) ------------------------------
   function h(tag, props, ...kids) {
@@ -136,6 +179,7 @@
         S.view = null;
       }
       if (S.runId) {
+        addTab(S.runId);
         try {
           S.view = await call('cockpit', { run: S.runId });
           S.loadError = null;
@@ -157,13 +201,73 @@
     render();
   }
 
-  async function selectRun(id) {
+  // ---- tabs of runs: the runs opened in this window, each keeping its own layout -----------
+  const TABS_KEY = 'nerorun.tabs';
+  function loadTabs() {
+    try { const v = JSON.parse(localStorage.getItem(TABS_KEY) || '{}'); return { open: v.open || [], layouts: v.layouts || {} }; }
+    catch (_) { return { open: [], layouts: {} }; }
+  }
+  function storeTabs(t) { try { localStorage.setItem(TABS_KEY, JSON.stringify(t)); } catch (_) { /* keep it for this session */ } }
+  // Only the main window keeps tabs: a run or pane window shows one run.
+  const TABBED = !OPENED.get('run');
+  function addTab(id) {
+    if (!TABBED || !id) return;
+    const t = loadTabs();
+    if (!t.open.includes(id)) { t.open.push(id); storeTabs(t); }
+  }
+  function closeTab(id) {
+    const t = loadTabs();
+    const i = t.open.indexOf(id);
+    t.open = t.open.filter((x) => x !== id);
+    delete t.layouts[id];
+    storeTabs(t);
+    if (id === S.runId && t.open.length) selectRun(t.open[Math.max(0, i - 1)], 'tab:' + t.open[Math.max(0, i - 1)]);
+    else render({ keepFocus: S.runId ? 'tab:' + S.runId : null });
+  }
+  function renderTabs() {
+    const nav = $('run-tabs');
+    if (!nav) return;
+    const t = loadTabs();
+    const open = t.open.filter((id) => S.runs.some((r) => r.run_id === id));
+    nav.hidden = !TABBED || open.length < 2 || S.screen === 'editor';
+    nav.replaceChildren();
+    if (nav.hidden) return;
+    nav.append(h('div', { class: 'run-tab-list', role: 'tablist', 'aria-label': 'Open runs' }, open.map((id) => {
+      const r = S.runs.find((x) => x.run_id === id);
+      const on = id === S.runId;
+      return h('div', { class: 'run-tab' + (on ? ' on' : '') },
+        h('button', { type: 'button', role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1', class: 'run-tab-name', 'data-fk': 'tab:' + id,
+          title: r.title + ', revision ' + r.revision + ' (' + r.counts + ')', text: r.title, onclick: () => { if (!on) selectRun(id, 'tab:' + id); },
+          onkeydown: (e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            e.preventDefault();
+            const j = (open.indexOf(id) + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length;
+            selectRun(open[j], 'tab:' + open[j]);
+          } }),
+        on ? h('button', { type: 'button', class: 'run-tab-x', 'data-fk': 'tab-beside:' + id, title: 'Open this run in a window of its own, beside this one', 'aria-label': 'Open ' + r.title + ' in its own window',
+          text: '⧉', onclick: () => call('open_run_window', { run: id, parent: null }).catch((e) => { S.banner = { kind: 'error', text: e.message }; render({}); }) }) : null,
+        h('button', { type: 'button', class: 'run-tab-x', 'data-fk': 'tab-close:' + id, 'aria-label': 'Close the tab of ' + r.title, title: 'Close this tab. The run stays in the list.', text: '×', onclick: () => closeTab(id) }));
+    })));
+  }
+
+  async function selectRun(id, focusKey) {
+    if (TABBED && S.runId && id !== S.runId) {
+      // The run left keeps its layout; the run shown gets back its own, if it had one.
+      const t = loadTabs();
+      t.layouts[S.runId] = snapshot();
+      if (t.layouts[id]) { Object.assign(panes, t.layouts[id]); savePanes(); }
+      storeTabs(t);
+    }
+    addTab(S.runId);
+    addTab(id);
     S.runId = id;
     S.picked = null;
     S.view = null;
     S.errors = {};
     S.fields = {};
     await refresh();
+    const el = focusKey && document.querySelector('[data-fk="' + CSS.escape(focusKey) + '"]');
+    if (el) el.focus();
   }
 
   // ---- actions ----------------------------------------------------------------------------
@@ -306,6 +410,7 @@
     });
     pick.disabled = !S.runs.length;
     if (S.runId) pick.value = S.runId;
+    renderTabs();
 
     const v = $('verified');
     v.replaceChildren();
@@ -849,6 +954,7 @@
 
   function renderStep(view, step) {
     const main = h('main', { class: 'main-col', 'aria-labelledby': 'step-h' });
+    if (panes.focus) main.append(h('p', { class: 'focus-hint', text: 'Focus mode. N next step, P previous, Esc to leave (Ctrl+Shift+F too).' }));
     const group = step.kind === 'group';
     const facts = group
       ? ['Group ' + step.outline, step.children + (step.children === 1 ? ' sub-step' : ' sub-steps')]
@@ -2054,6 +2160,34 @@
     savePanes();
     render({ keepFocus: focus || null });
   }
+  // Focus mode: only the current step, in larger type. The columns come back as they were.
+  function setFocusMode(on) {
+    if (on === !!panes.focus) return;
+    if (on) setPanes({ focus: true, before: { railHidden: panes.railHidden, histHidden: panes.histHidden }, railHidden: true, histHidden: true }, 'step-title');
+    else setPanes(Object.assign({ focus: false }, panes.before || { railHidden: false, histHidden: false }, { before: null }), 'step-title');
+  }
+
+  // ---- saved layouts: named arrangements of the columns, kept on this device -----------------
+  const LAYOUTS_KEY = 'nerorun.layouts';
+  const KEEP = ['rail', 'hist', 'railHidden', 'histHidden', 'swapped', 'stacked', 'share', 'strike', 'focus'];
+  function loadLayouts() {
+    try { const v = JSON.parse(localStorage.getItem(LAYOUTS_KEY) || '{}'); return { saved: v.saved || {}, start: v.start || null }; }
+    catch (_) { return { saved: {}, start: null }; }
+  }
+  function storeLayouts(l) { try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify(l)); } catch (_) { /* keep it for this session */ } }
+  function snapshot() { const o = {}; for (const k of KEEP) o[k] = panes[k]; return o; }
+  function saveLayout(name) {
+    const l = loadLayouts();
+    l.saved[name] = snapshot();
+    storeLayouts(l);
+  }
+  function useLayout(name) {
+    const l = loadLayouts().saved[name];
+    if (l) setPanes(Object.assign({}, l, { before: null }), 'layout-toggle');
+  }
+  // The layout chosen to open with, on this device, applied once when the app starts.
+  (() => { const l = loadLayouts(); if (l.start && l.saved[l.start]) Object.assign(panes, l.saved[l.start]); })();
+
   function setPaneHidden(side, hidden) { setPanes({ [side + 'Hidden']: hidden }, (hidden ? 'pane-show:' : 'pane-hide:') + side); }
   const paneIcon = (d) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -2205,6 +2339,24 @@
     const b = document.getElementById('layout-toggle');
     if (b) { b.setAttribute('aria-expanded', 'false'); if (focusButton) b.focus(); }
   }
+  function renderSavedLayouts(item) {
+    const l = loadLayouts();
+    const names = Object.keys(l.saved).sort((a, b) => a.localeCompare(b));
+    const box = h('div', { class: 'layout-saved', role: 'group', 'aria-label': 'Saved layouts' }, h('hr'), h('p', { class: 'layout-head', text: 'Saved layouts' }));
+    for (const n of names) {
+      box.append(h('div', { class: 'layout-row' },
+        item(n + (l.start === n ? ' (opens with)' : ''), null, () => { closeLayoutMenu(true); useLayout(n); }, 'layout:use:' + n),
+        h('button', { type: 'button', role: 'menuitem', class: 'layout-item layout-mini', 'data-fk': 'layout:start:' + n, title: l.start === n ? 'Stop opening with this layout' : 'Open the app with this layout on this device', text: l.start === n ? 'Not at start' : 'At start',
+          onclick: () => { const x = loadLayouts(); x.start = x.start === n ? null : n; storeLayouts(x); closeLayoutMenu(false); openLayoutMenu(); } }),
+        h('button', { type: 'button', role: 'menuitem', class: 'layout-item layout-mini', 'data-fk': 'layout:del:' + n, 'aria-label': 'Delete the layout ' + n, text: 'Delete',
+          onclick: () => { const x = loadLayouts(); delete x.saved[n]; if (x.start === n) x.start = null; storeLayouts(x); closeLayoutMenu(false); openLayoutMenu(); } })));
+    }
+    const input = h('input', { type: 'text', class: 'layout-name', 'data-fk': 'layout:name', 'aria-label': 'Name for this layout', placeholder: 'Name, for example Second monitor', maxlength: '40' });
+    const save = () => { const n = input.value.trim(); if (!n) { input.focus(); return; } saveLayout(n); closeLayoutMenu(false); openLayoutMenu(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } e.stopPropagation(); if (e.key === 'Escape') closeLayoutMenu(true); });
+    box.append(h('div', { class: 'layout-row' }, input, h('button', { type: 'button', role: 'menuitem', class: 'layout-item layout-mini', 'data-fk': 'layout:save', text: 'Save this layout', onclick: save })));
+    return box;
+  }
   function openLayoutMenu() {
     const b = document.getElementById('layout-toggle');
     if (document.getElementById('layout-menu')) { closeLayoutMenu(true); return; }
@@ -2215,11 +2367,18 @@
     const menu = h('div', { id: 'layout-menu', class: 'layout-menu', role: 'menu', 'aria-label': 'Layout' },
       LAYOUTS.map((l) => item(l.label, !focusOnly && currentLayout() === l.id, () => choose(Object.assign({ railHidden: false, histHidden: false }, l.set)), 'layout:' + l.id)),
       h('hr'),
-      item('Only the current step', focusOnly, () => choose(focusOnly ? { railHidden: false, histHidden: false } : { railHidden: true, histHidden: true }), 'layout:focus'),
+      item('Only the current step', focusOnly && !panes.focus, () => choose(focusOnly ? { railHidden: false, histHidden: false, focus: false } : { railHidden: true, histHidden: true }), 'layout:only'),
+      h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(!!panes.focus), class: 'layout-item' + (panes.focus ? ' on' : ''), 'data-fk': 'layout:focus',
+        onclick: () => { closeLayoutMenu(true); setFocusMode(!panes.focus); } }, 'Focus mode', h('kbd', { text: 'Ctrl+Shift+F' })),
+      h('hr'),
+      ['steps', 'history', 'step'].map((p) => item(S.popped[p] ? PANE_WORDS[p] + ': bring back' : PANE_WORDS[p] + ' in a window', null,
+        () => { closeLayoutMenu(true); if (S.popped[p]) bringBack(p); else popOut(p); }, 'layout:pop:' + p)),
+      h('hr'),
       item('Reset widths', null, () => choose({ rail: PANES_DEFAULT.rail, hist: PANES_DEFAULT.hist, share: PANES_DEFAULT.share }), 'layout:reset'),
       h('hr'),
       h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(panes.strike !== false), class: 'layout-item' + (panes.strike !== false ? ' on' : ''),
-        'data-fk': 'layout:strike', text: 'Cross out passed steps', onclick: () => choose({ strike: panes.strike === false }) }));
+        'data-fk': 'layout:strike', text: 'Cross out passed steps', onclick: () => choose({ strike: panes.strike === false }) }),
+      renderSavedLayouts(item));
     menu.addEventListener('keydown', (e) => {
       const items = [...menu.querySelectorAll('.layout-item')];
       const at = items.indexOf(document.activeElement);
@@ -2260,7 +2419,34 @@
       if (to) { e.preventDefault(); goStep(S.view, to.id, panes.railHidden ? 'nav:' + (e.key === 'ArrowUp' ? 'prev' : 'next') : 'rail:' + to.id); }
       return;
     }
+    // Focus mode: Ctrl+Shift+F in and out; inside it N/J and P/K move, Escape leaves.
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'F' || e.key === 'f') && S.view && S.screen !== 'editor') {
+      e.preventDefault(); setFocusMode(!panes.focus); return;
+    }
+    if (panes.focus && S.view && S.screen !== 'editor' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const t = e.target;
+      const typing = t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'radio') || t.isContentEditable);
+      if (e.key === 'Escape' && !typing && !document.getElementById('layout-menu')) { e.preventDefault(); setFocusMode(false); return; }
+      const k = e.key.toLowerCase();
+      if (!typing && ['n', 'j', 'p', 'k'].includes(k)) {
+        const step = S.view.steps.find((s) => s.id === S.picked) || S.view.steps[S.view.focus] || S.view.steps[0];
+        const { prev, next } = neighbours(S.view, step);
+        const to = k === 'n' || k === 'j' ? next : prev;
+        if (to) { e.preventDefault(); goStep(S.view, to.id, 'step-title'); }
+        return;
+      }
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !S.view || S.screen === 'editor') return;
+    if ((e.key === 'PageDown' || e.key === 'PageUp') && TABBED) {
+      // Ctrl+PageDown and Ctrl+PageUp move between the tabs of runs, as in browsers.
+      const open = loadTabs().open.filter((id) => S.runs.some((r) => r.run_id === id));
+      if (open.length > 1) {
+        e.preventDefault();
+        const j = (open.indexOf(S.runId) + (e.key === 'PageDown' ? 1 : open.length - 1)) % open.length;
+        selectRun(open[j], 'tab:' + open[j]);
+      }
+      return;
+    }
     if (e.key === '[') { e.preventDefault(); setPaneHidden('rail', !panes.railHidden); }
     else if (e.key === ']') { e.preventDefault(); setPaneHidden('hist', !panes.histHidden); }
   });
@@ -2283,8 +2469,8 @@
       if (el) scrolled[c] = el.scrollTop;
     }
     content.replaceChildren();
-    content.classList.remove('run-layout');
-    document.querySelector('.app').classList.remove('fit');
+    content.classList.remove('run-layout', 'pane-only');
+    document.querySelector('.app').classList.remove('fit', 'focus-mode');
     if (S.screen === 'editor' && S.editor) {
       content.append(renderEditor());
     } else if (onLibrary()) {
@@ -2303,9 +2489,21 @@
         renderCover(view), renderRunVariables(view), renderRunPoints(view, step), renderRail(view, step, o.animate), renderPeople(view));
       applyAccent(view);
       const hist = renderHistory(view);
-      content.append(...arrangePanes(rail, S.mapOpen ? renderFlowMap(view) : step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
+      const middle = S.mapOpen ? renderFlowMap(view) : step ? renderStep(view, step) : h('main', { class: 'main-col' });
+      if (PANE_ONLY) {
+        content.append(PANE_ONLY === 'steps' ? rail : PANE_ONLY === 'history' ? hist : middle);
+        content.classList.add('pane-only');
+      } else {
+        if (S.popped.steps) rail.replaceChildren(h('h2', { class: 'sub', id: 'steps-h', text: 'Steps' }), poppedNote('steps'));
+        if (S.popped.history) hist.replaceChildren(h('h2', { class: 'sub', text: 'Signed history' }), poppedNote('history'));
+        const mid = S.popped.step && !S.mapOpen ? h('main', { class: 'main-col' }, poppedNote('step')) : middle;
+        content.append(...arrangePanes(rail, mid, hist));
+      }
+      if (S.picked !== S.sentPick) { S.sentPick = S.picked; if (S.picked) post({ t: 'pick', run: view.run_id, step: S.picked }); }
       content.classList.add('run-layout');
       document.querySelector('.app').classList.add('fit');
+      document.querySelector('.app').classList.toggle('focus-mode', !!panes.focus && !PANE_ONLY);
+      document.querySelector('.app').classList.toggle('pane-window', !!PANE_ONLY);
       if (step && S.mainShows !== step.id) { delete scrolled['main-col']; S.mainShows = step.id; }
       for (const [c, top] of Object.entries(scrolled)) {
         const el = content.querySelector('.' + c);

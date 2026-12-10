@@ -513,3 +513,33 @@ suite. If it fails again, capture the `Err` text before changing anything.
   - An "Attach output" form.
 - **Already there before this phase.** Filling fields and copying commands.
 - **Checked** in the browser preview with mock.js.
+
+## 2026-12-11 Phase 7i: windows and layouts like an editor
+
+- **Pop-out panes.** Built from three pieces:
+  - `src/windows.rs` plans each window: `run_window` / `pane_window` give the label (one per run
+    and pane: `run-<hex>`, `pane-<steps|history|step>-<hex>`), the address and the title. Its tests
+    check the labels against the capability's window globs; `pane-*` was added to them.
+  - New commands `open_pane_window` and `close_pane_window`.
+  - The page with `?pane=` renders only that column (`PANE_ONLY`). The main window shows "...is in
+    its own window, Bring it back here" in that pane's place.
+- **Live following between windows.** A `BroadcastChannel('nerorun')` carries:
+  - `changed`, sent after any command that changes a run (`CHANGES` in `call`), so the other
+    windows refresh at once instead of within the 3 s poll;
+  - `pick`, so the picked step is shared;
+  - `opened` and `closed`, sent on load and on pagehide.
+
+  Tauri webviews of one app share an origin, so the channel needs no new permission. This was
+  checked across two browser tabs, not across two Tauri windows yet.
+- **Saved layouts.** Kept under `nerorun.layouts`, as `{saved: {name: snapshot of KEEP keys},
+  start}`. The `start` layout is applied once when the app opens.
+- **Focus mode.** `panes.focus`, which remembers the columns' previous hidden state. It sets the
+  `.focus-mode` class for larger type. Keys: Ctrl+Shift+F, N/J, P/K, Esc. Typing in a field is
+  never taken over.
+- **Tabs of runs.** Kept under `nerorun.tabs`, as `{open, layouts}`, in the main window only.
+  `selectRun` stores the old run's layout and restores the new one's. The tabs use `role=tablist`.
+  Keys: Ctrl+PageDown and Ctrl+PageUp. ⧉ opens the run with `open_run_window`.
+- **The mock** has a second demo run for tabs, and pane windows are opened with `window.open`.
+- **Tests.** There is no JS test harness, so the keyboard checks were run in the browser preview
+  through scripted key events. The Rust side has the `windows.rs` unit tests and
+  `tests/commands.rs`.

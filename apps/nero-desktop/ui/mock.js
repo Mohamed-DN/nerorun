@@ -267,6 +267,8 @@
   }
 
   function refuse(msg) { throw new Error(msg); }
+  const paneWindows = {};
+  const SECOND_RUN = '0193a5f0-7a2e-7000-8000-00000000d3a2';
 
   function act(a) {
     if (cancelled && a.action !== 'note') refuse('This run was cancelled. Nothing more can be recorded.');
@@ -372,8 +374,10 @@
   const commands = {
     open_workspace: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
     whoami: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
-    list_runs: () => { const v = view(); return [{ run_id: v.run_id, title: v.title, revision: v.revision, counts: v.counts, created_at: v.created_at, cancelled: !!v.cancelled, problem: null }]; },
-    cockpit: () => view(),
+    // A second run, to show tabs of runs; it shares the first one's demo steps.
+    list_runs: () => { const v = view(); return [{ run_id: v.run_id, title: v.title, revision: v.revision, counts: v.counts, created_at: v.created_at, cancelled: !!v.cancelled, problem: null },
+      { run_id: SECOND_RUN, title: 'Synthetic restore drill (demo)', revision: 2, counts: v.counts, created_at: v.created_at, cancelled: false, problem: null }]; },
+    cockpit: (a) => (a && a.run === SECOND_RUN ? Object.assign(view(), { run_id: SECOND_RUN, title: 'Synthetic restore drill (demo)', revision: 2 }) : view()),
     start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
     act: (a) => act(a),
     propose_lessons: () => refuse('The demo keeps no runbook files. In the app the lessons are written into a draft of the runbook and the editor opens on it.'),
@@ -459,6 +463,14 @@
       return editorView(e);
     },
     // The demo checks only one thing: a line with TODO is a problem.
+    // In a plain browser a pane window is a browser window on the same page.
+    open_pane_window: (a) => {
+      const w = window.open('index.html?run=' + encodeURIComponent(a.run) + '&pane=' + encodeURIComponent(a.pane), 'pane-' + a.pane, 'width=520,height=820');
+      if (!w) refuse('The browser blocked the new window.');
+      paneWindows[a.pane] = w;
+      return null;
+    },
+    close_pane_window: (a) => { if (paneWindows[a.pane]) paneWindows[a.pane].close(); delete paneWindows[a.pane]; return null; },
     editor_check_source: (a) => {
       const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
       return { doc: JSON.parse(JSON.stringify(e.doc || demoDoc(e))), issues: demoIssues(a.text) };
