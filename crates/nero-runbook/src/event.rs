@@ -209,6 +209,9 @@ impl Command {
 /// What was recorded. Payload of the signed log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+// `RunCreated` carries the whole runbook and happens once per run; boxing it would change every
+// place that builds or reads it for no gain.
+#[allow(clippy::large_enum_variant)]
 pub enum RunEvent {
     RunCreated {
         run: RunId,
