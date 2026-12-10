@@ -1,4 +1,4 @@
-# UI direction (draft, 2026-12-09)
+# UI direction (draft, 2026-12-09, themes 2026-12-10)
 
 First screen designed: the **run cockpit**, the place where a runbook is executed. Everything
 else (editor, knowledge graph, AI chat) will inherit its tokens.
@@ -37,6 +37,25 @@ ring. Everything else stays quiet.
 | Signal | `#C2410C` | Live / needs attention: running step, unknown outcome |
 | Hairline | `#C9D1CC` | Dividers only where they separate meaning |
 
+In code every colour goes through a **semantic token** (`--bg`, `--surface`, `--text`, `--muted`,
+`--line`, `--accent`, `--signal`, `--code-bg` …) in `apps/nero-desktop/ui/app.css`. A theme only
+swaps values; components never name a hex.
+
+### Themes and custom colours
+
+| Theme | Ground / ink / proof | For |
+|---|---|---|
+| Film (default light) | `#E9EDEA` / `#18202B` / `#2448B8` | Daylight desks |
+| Night | `#121820` / `#E4EAE6` / `#7F9CFF` | Control rooms, late cutovers |
+| High contrast | `#FFFFFF` / `#000000` / `#0033CC` | Low vision, projectors, bright sun |
+| Match the system | Film or Night, following the OS | Default choice |
+
+The **Colours** panel also lets the operator pick the two colour roles: the *proof colour*
+(passed, verified) and the *attention colour* (running, failed). A custom colour is checked, not
+trusted: the text variant is moved toward the theme ink until it reaches 4.5:1 on the page, text on
+the colour uses whichever of white, ink or paper contrasts most, and the panel says in words when a
+colour is too faint for step marks (below 3:1). Choices stay on the device and never enter a run.
+
 States differ by **shape and lightness**, not hue alone: filled circle = passed, diamond = gate,
 ring with dot = running, hollow ring = pending. Device authors: circle (you) vs square (others).
 
@@ -56,6 +75,30 @@ commands, rollback statements, hashes. No monospace for labels.
 - Motion only in answer to an action (a step turning cobalt when passed). No ambient animation.
 - Touch targets ≥ 44 px, visible focus ring in Cobalt, layout collapses to one column on narrow
   windows.
+- Sub-steps are indented under their group and numbered as an outline (`5`, `5.1`, `5.2`); a group
+  has its own mark (a rounded square), never a command or buttons, only its sub-steps and notes.
+
+## Anti-slop checklist
+
+Checked against three public design skills that list the tells of generated interfaces
+([Impeccable](https://github.com/pbakaus/impeccable), Apache-2.0;
+[Hallmark](https://github.com/nutlope/hallmark), MIT;
+[avoid-ai-design](https://github.com/funboy322/avoid-ai-design), MIT). Only the rules are used, no
+code. This is an operating tool, so the "operate" rules apply: scanability and precision before
+expression.
+
+- Every colour and font through a token; one theme block per theme.
+- No gradients as decoration, no gradient text, no glow, no `rounded-2xl shadow-lg` everywhere:
+  hairlines and spacing separate things, one radius per nesting level (20 / 12 / 10).
+- No cards inside cards, no icon tiles above headings, no emoji as icons.
+- No eyebrow labels, no tracked capitals, no monospace for labels (only for real code and hashes).
+- No invented numbers: every figure on screen comes from the run.
+- One primary button style; labels are verb + object ("Mark passed", "Export evidence pack").
+- One action appears once: export lives with the signed history, not also in the header.
+- Motion only to confirm an action, transform and opacity only, no overshoot or bounce, and none
+  with reduced motion. Never `transition: all`.
+- Status marks only where they carry meaning (state, author), always with text next to them.
+- Visible focus on every control; muted text at 4.5:1 or more in every theme.
 
 ## Next screens
 

@@ -14,4 +14,4 @@ mod state;
 pub use error::RunError;
 pub use event::{Command, Decision, Role, RunEvent};
 pub use run::Run;
-pub use state::{Attempt, GateRecord, Note, RunState, StepView};
+pub use state::{Attempt, GateRecord, Note, OutlineEntry, RunState, StepView};

@@ -1,6 +1,7 @@
 # NERORUN
 
-> Provisional name. Status: **M1 — provable runbook core** (CLI, no UI or sync yet).
+> Provisional name. Status: **M1 — provable runbook core** (CLI, MCP server for AI agents, desktop
+> cockpit; no sync yet).
 
 A local-first workspace to **write, code, organize knowledge and execute controlled procedures**
 (runbooks), built in Rust.
@@ -28,13 +29,17 @@ Full walkthrough: [docs/guide/getting-started.md](docs/guide/getting-started.md)
 | `crates/nero-log` | Signed (ed25519), hash-chained (BLAKE3), append-only event log |
 | `crates/nero-runbook` | Engine: commands → events → state by replay; gates, retries, evidence pack |
 | `crates/nero-store` | Append-only persistence behind a `Store` trait: Turso Database + in-memory |
+| `crates/nero-workspace` | A workspace folder: `.nero/` store, device identity, run loading with head checks |
 | `apps/nero` | Command line |
+| `apps/nero-mcp` | MCP server: lets an AI agent act on runs as a constrained, signed participant |
+| `apps/nero-desktop` | Desktop run cockpit (Tauri 2): step tree, current step, signed history, colour themes |
 
 ## Documents
 
 | Document | What it is |
 |---|---|
-| [docs/adr/](docs/adr/) | Architecture decisions (0001–0005) |
+| [docs/adr/](docs/adr/) | Architecture decisions (0001–0007) |
+| [docs/design/ui-direction.md](docs/design/ui-direction.md) | Visual direction, tokens, themes and the anti-slop rules the UI follows |
 | [docs/superpowers/plans/](docs/superpowers/plans/) | Implementation plans |
 | [docs/architecture-v0.2-draft.md](docs/architecture-v0.2-draft.md) | Rust-first architecture |
 | [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design |

@@ -1,6 +1,7 @@
 # Getting started with `nero` (M1)
 
-M1 is the provable runbook core: no UI, no sync yet. Every action is a signed event in a
+M1 is the provable runbook core, with a CLI, an MCP server for AI agents and a desktop cockpit; no
+sync yet. Every action is a signed event in a
 hash-chained log stored with Turso in `.nero/` inside your workspace folder.
 
 ## Build
@@ -72,7 +73,7 @@ revision: 1
 steps:
   - id: backup
     title: Take a backup
-    kind: shell            # manual | shell | sql | gate
+    kind: shell            # manual | shell | sql | gate | group
     risk: medium           # low | medium | high
     depends_on: []
     command: pg_dump …     # shown to the operator; M1 never executes it
@@ -85,9 +86,63 @@ steps:
     distinct_approver: true   # default; set false for solo runbooks
 ```
 
+Steps can hold sub-steps. A step of `kind: group` lists `steps:` of its own, to any depth:
+
+```yaml
+  - id: prepare
+    title: Prepare the release
+    kind: group
+    depends_on: [freeze]     # inherited by every sub-step
+    steps:
+      - id: build
+        title: Build the release artifact
+        kind: shell
+      - id: checks
+        title: Pre-flight checks
+        kind: group
+        steps:
+          - { id: disk, title: Check free disk space, kind: shell }
+          - { id: replicas, title: Confirm replicas are in sync, kind: sql, depends_on: [disk] }
+```
+
+A group is never run itself: it passes when all of its sub-steps pass, a failed sub-step fails
+it, and a skipped one keeps it blocked. Whatever depends on a group waits for everything inside
+it. `nero run status` shows the tree with outline numbers (`2`, `2.1`, `2.2.1`); a full example
+is in `fixtures/synthetic/release-with-substeps.yaml`. See ADR 0007.
+
 Rules the engine enforces: dependencies form a DAG (cycles rejected with the steps named); a step
 starts only when its dependencies **passed** (skipped does not count); retry opens a new attempt;
 gates are decided, not started; the approver of a gate ran none of the steps upstream of it;
 reopening never marks a running step as passed. Every rule is re-checked when a run is opened, so a
 history written around the engine does not open either, and each device notices if the newest
 events of a run it has seen were deleted.
+
+## Let an AI agent help (MCP)
+
+An AI agent gets its own identity and the **agent** role. It may execute only the steps a runbook
+marks `agent: true` (in the demo: `verify`, a read-only row count) and add notes. Gates, skips,
+cancellations and invitations stay with people; the engine refuses them, live and on replay.
+
+```sh
+cargo build --release -p nero-mcp
+AGENT=$(nero-mcp --home ./agent-home --whoami)     # creates the agent's key
+nero run invite $RUN $AGENT --agent                 # only the run's creator can do this
+```
+
+Then register the server with your MCP client (Claude Code, Claude Desktop, …), for example:
+
+```json
+{
+  "mcpServers": {
+    "nerorun": {
+      "command": "nero-mcp",
+      "args": ["--workspace", "/path/to/workspace", "--home", "/path/to/agent-home"]
+    }
+  }
+}
+```
+
+Tools: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`,
+`retry_step`, `add_note`. The server only records: the agent runs the step's command with its own
+tools, then reports the real outcome. Every call is signed with the agent's key and shows up in
+`nero run status` and in the evidence pack as the agent's work.

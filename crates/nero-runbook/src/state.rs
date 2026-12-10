@@ -79,6 +79,15 @@ impl StepView {
     }
 }
 
+/// One line of [`RunState::outline`].
+#[derive(Clone, Debug)]
+pub struct OutlineEntry<'a> {
+    pub step: &'a StepView,
+    /// Outline number, for example "2.1".
+    pub label: String,
+    pub depth: usize,
+}
+
 /// The derived state of one run. Rebuilt from events; never stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunState {
@@ -165,6 +174,60 @@ impl RunState {
         self.steps.iter().find(|s| &s.def.id == id)
     }
 
+    /// Steps as a tree, in reading order: every group followed by its sub-steps, each with an
+    /// outline number ("2", "2.1", "2.1.3") and its depth (0 for top-level steps).
+    pub fn outline(&self) -> Vec<OutlineEntry<'_>> {
+        fn walk<'a>(
+            s: &'a RunState,
+            parent: Option<&StepId>,
+            prefix: &str,
+            depth: usize,
+            out: &mut Vec<OutlineEntry<'a>>,
+        ) {
+            let level = s.steps.iter().filter(|v| v.def.parent.as_ref() == parent);
+            for (i, step) in level.enumerate() {
+                let label = format!("{prefix}{}", i + 1);
+                out.push(OutlineEntry {
+                    step,
+                    label: label.clone(),
+                    depth,
+                });
+                if step.def.kind == StepKind::Group {
+                    walk(s, Some(&step.def.id), &format!("{label}."), depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(self.steps.len());
+        walk(self, None, "", 0, &mut out);
+        out
+    }
+
+    /// The outline number of one step ("2.1.3"), without building the whole outline.
+    pub fn label_of(&self, id: &StepId) -> Option<String> {
+        let mut parts = Vec::new();
+        let mut current = self.step(id)?;
+        loop {
+            let parent = current.def.parent.as_ref();
+            let index = self
+                .steps
+                .iter()
+                .filter(|s| s.def.parent.as_ref() == parent)
+                .position(|s| s.def.id == current.def.id)?;
+            parts.push((index + 1).to_string());
+            match parent {
+                Some(p) => current = self.step(p)?,
+                None => break,
+            }
+        }
+        parts.reverse();
+        Some(parts.join("."))
+    }
+
+    /// Steps that are actually executed (everything but groups).
+    pub fn leaves(&self) -> impl Iterator<Item = &StepView> {
+        self.steps.iter().filter(|s| s.def.kind != StepKind::Group)
+    }
+
     fn step_mut(&mut self, id: &StepId) -> Result<&mut StepView, RunError> {
         self.steps
             .iter_mut()
@@ -173,26 +236,94 @@ impl RunState {
     }
 
     /// Dependencies of `step` that have not passed. Skipped does not count as passed.
-    fn waiting_on(&self, step: &StepView) -> Vec<StepId> {
-        step.def
-            .depends_on
-            .iter()
+    /// Its own dependencies plus those of every group it sits in: a sub-step waits for whatever
+    /// its groups wait for.
+    pub fn effective_deps(&self, step: &StepView) -> Vec<StepId> {
+        let mut deps = step.def.depends_on.clone();
+        let mut parent = step.def.parent.clone();
+        while let Some(group) = parent.and_then(|p| self.step(&p)) {
+            deps.extend(group.def.depends_on.iter().cloned());
+            parent = group.def.parent.clone();
+        }
+        deps
+    }
+
+    /// Dependencies of `step` (including inherited ones) that have not passed. Skipped does not
+    /// count as passed; a group has passed only when all of its sub-steps have.
+    pub fn waiting_on(&self, step: &StepView) -> Vec<StepId> {
+        self.effective_deps(step)
+            .into_iter()
             .filter(|d| self.step(d).is_none_or(|v| v.state != StepState::Passed))
-            .cloned()
             .collect()
     }
 
-    /// Moves every pending step whose dependencies all passed to READY.
-    fn promote(&mut self) {
-        let ready: Vec<StepId> = self
-            .steps
+    fn children_of(&self, group: &StepId) -> impl Iterator<Item = &StepView> {
+        self.steps
             .iter()
-            .filter(|s| s.state == StepState::Pending && self.waiting_on(s).is_empty())
-            .map(|s| s.def.id.clone())
-            .collect();
-        for id in ready {
-            if let Ok(step) = self.step_mut(&id) {
-                step.state = StepState::Ready;
+            .filter(move |s| s.def.parent.as_ref() == Some(group))
+    }
+
+    /// The state of a group, derived from its direct sub-steps (which are derived first).
+    fn group_state(&self, group: &StepId) -> StepState {
+        let states: Vec<StepState> = self.children_of(group).map(|c| c.state).collect();
+        let any = |s: StepState| states.contains(&s);
+        if states.iter().all(|s| *s == StepState::Passed) {
+            StepState::Passed
+        } else if self.cancelled.is_some() {
+            StepState::Cancelled
+        } else if any(StepState::Failed) {
+            StepState::Failed
+        } else if any(StepState::Running) {
+            StepState::Running
+        } else if any(StepState::Skipped) || any(StepState::Blocked) {
+            // A skipped sub-step never counts as passed: the group cannot pass on its own.
+            StepState::Blocked
+        } else if any(StepState::Passed) {
+            StepState::Running
+        } else if any(StepState::Ready) {
+            StepState::Ready
+        } else {
+            StepState::Pending
+        }
+    }
+
+    /// Moves every pending step whose dependencies all passed to READY, and re-derives groups.
+    /// Repeats until nothing changes, since a group passing can make other steps ready.
+    fn promote(&mut self) {
+        loop {
+            let mut changed = false;
+            // Children come after their group in `steps`, so walking backwards derives the
+            // innermost groups first.
+            for i in (0..self.steps.len()).rev() {
+                if self.steps[i].def.kind == StepKind::Group {
+                    let next = self.group_state(&self.steps[i].def.id);
+                    if self.steps[i].state != next {
+                        self.steps[i].state = next;
+                        changed = true;
+                    }
+                }
+            }
+            if self.cancelled.is_some() {
+                return;
+            }
+            let ready: Vec<StepId> = self
+                .steps
+                .iter()
+                .filter(|s| {
+                    s.def.kind != StepKind::Group
+                        && s.state == StepState::Pending
+                        && self.waiting_on(s).is_empty()
+                })
+                .map(|s| s.def.id.clone())
+                .collect();
+            for id in ready {
+                if let Ok(step) = self.step_mut(&id) {
+                    step.state = StepState::Ready;
+                    changed = true;
+                }
+            }
+            if !changed {
+                return;
             }
         }
     }
@@ -212,6 +343,13 @@ impl RunState {
             let step = self
                 .step(id)
                 .ok_or_else(|| RunError::UnknownStep(id.clone()))?;
+            if step.def.kind == StepKind::Group {
+                // Groups are never executed; their state follows their sub-steps.
+                return Err(RunError::WrongKind {
+                    step: id.clone(),
+                    kind: StepKind::Group,
+                });
+            }
             if step.state == StepState::Pending && matches!(transition, Transition::Start) {
                 return Err(RunError::DependenciesNotMet {
                     step: id.clone(),
@@ -368,16 +506,18 @@ impl RunState {
         }
     }
 
-    /// All steps `step` depends on, directly or transitively.
+    /// All steps `step` depends on, directly or transitively: inherited dependencies of its
+    /// groups included, and for a group it depends on, every sub-step inside it.
     fn upstream_of(&self, step: &StepView) -> Vec<StepId> {
         let mut seen: Vec<StepId> = Vec::new();
-        let mut stack: Vec<StepId> = step.def.depends_on.clone();
+        let mut stack: Vec<StepId> = self.effective_deps(step);
         while let Some(id) = stack.pop() {
             if seen.contains(&id) {
                 continue;
             }
             if let Some(dep) = self.step(&id) {
-                stack.extend(dep.def.depends_on.iter().cloned());
+                stack.extend(self.effective_deps(dep));
+                stack.extend(self.children_of(&id).map(|c| c.def.id.clone()));
             }
             seen.push(id);
         }
@@ -489,6 +629,7 @@ impl RunState {
                         s.needs_verification = false;
                     }
                 }
+                self.promote(); // re-derives the groups
                 return Ok(());
             }
             RunEvent::ParticipantAdded { device, role } => {
@@ -508,7 +649,7 @@ impl RunState {
     /// history was last written, so its outcome must be confirmed by a person.
     pub(crate) fn mark_unverified_running(&mut self) {
         for s in &mut self.steps {
-            if s.state == StepState::Running {
+            if s.state == StepState::Running && s.def.kind != StepKind::Group {
                 s.needs_verification = true;
             }
         }

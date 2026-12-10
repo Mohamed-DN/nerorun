@@ -38,6 +38,7 @@ pub fn evidence_pack(run: &Run) -> Value {
                 "id": v.def.id,
                 "title": v.def.title,
                 "kind": v.def.kind,
+                "parent": v.def.parent,
                 "risk": v.def.risk,
                 "state": v.state,
                 "needs_verification": v.needs_verification,

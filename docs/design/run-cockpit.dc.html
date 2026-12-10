@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run cockpit</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;400;500;600;700&amp;family=Martian+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E9EDEA}
+a{color:#2448B8}a:hover{color:#18307E}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #2448B8;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1120px; background: #E9EDEA; color: #18202B; font-family: 'Geologica', system-ui, sans-serif; font-size: 15px; line-height: 1.5; box-sizing: border-box; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; padding: 16px 32px; border-bottom: 1px solid #C9D1CC">
+<div style="font-weight: 700; font-size: 20px; letter-spacing: -0.02em">nerorun</div>
+<nav aria-label="Workspace" style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; color: #5A6572; flex: 1 1 auto">
+<a href="#" style="color: #5A6572; text-decoration: none">demo-workspace</a>
+<a href="#" style="color: #5A6572; text-decoration: none">Runbooks</a>
+<span style="color: #18202B; font-weight: 500">Synthetic database migration, revision 1</span>
+</nav>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 14px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2448B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"></path><path d="M8.5 12l2.5 2.5 4.5-5"></path></svg>
+<span><strong style="font-weight: 600">History verified</strong> <span style="color: #5A6572">at 14:40</span></span>
+</div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; padding: 24px 32px 40px; align-items: flex-start; flex: 1 1 auto">
+
+<section aria-labelledby="steps-h" style="flex: 1 1 280px; max-width: 340px; min-width: 260px">
+<h2 id="steps-h" style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Steps</h2>
+<p style="margin: 0 0 20px; font-size: 14px; color: #5A6572">3 of 6 passed. Started 14:02.</p>
+<ol style="list-style: none; margin: 0; padding: 0">
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; border-radius: 50%; background: #2448B8; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="width: 4px; flex: 1 1 auto; min-height: 24px; background: #2448B8"></span></div>
+<div style="padding: 2px 0 22px"><div style="font-weight: 500">1. Announce change freeze</div><div style="font-size: 13px; color: #5A6572">Passed in 2 min</div></div>
+</li>
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; border-radius: 50%; background: #2448B8; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="width: 4px; flex: 1 1 auto; min-height: 24px; background: #2448B8"></span></div>
+<div style="padding: 2px 0 22px"><div style="font-weight: 500">2. Take full backup of source database</div><div style="font-size: 13px; color: #5A6572">Passed on attempt 2, 19 min. Attempt 1 failed: disk full.</div></div>
+</li>
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center"><span style="width: 19px; height: 19px; background: #2448B8; transform: rotate(45deg); border-radius: 3px"></span></span><span style="width: 4px; flex: 1 1 auto; min-height: 24px; background: #2448B8"></span></div>
+<div style="padding: 2px 0 22px"><div style="font-weight: 500">3. GO / NO-GO for migration</div><div style="font-size: 13px; color: #5A6572">Go, decided by approver c3fc1e04</div></div>
+</li>
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px; background: #F7F9F7; border-radius: 12px; margin: 0 -10px; padding: 10px 10px 0">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; border-radius: 50%; border: 4px solid #C2410C; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><span style="width: 8px; height: 8px; border-radius: 50%; background: #C2410C"></span></span><span style="width: 0; flex: 1 1 auto; min-height: 24px; border-left: 4px dotted #8E99A3"></span></div>
+<div style="padding: 2px 0 22px"><div style="font-weight: 600">4. Apply schema migration</div><div style="font-size: 13px; color: #A3360A; font-weight: 500">Running for 4 min</div></div>
+</li>
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; border-radius: 50%; border: 3px solid #8E99A3; box-sizing: border-box"></span><span style="width: 0; flex: 1 1 auto; min-height: 24px; border-left: 4px dotted #8E99A3"></span></div>
+<div style="padding: 2px 0 22px"><div style="font-weight: 500">5. Verify row counts match</div><div style="font-size: 13px; color: #5A6572">Waiting on step 4</div></div>
+</li>
+
+<li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center"><span style="width: 28px; height: 28px; border-radius: 50%; border: 3px solid #8E99A3; box-sizing: border-box"></span></div>
+<div style="padding: 2px 0 8px"><div style="font-weight: 500">6. Lift change freeze</div><div style="font-size: 13px; color: #5A6572">Waiting on step 5</div></div>
+</li>
+</ol>
+</section>
+
+<main style="flex: 999 1 560px; min-width: 0; background: #F7F9F7; border-radius: 20px; padding: 36px 40px 40px; box-sizing: border-box">
+<p style="margin: 0 0 6px; font-size: 14px; color: #5A6572">Step 4 of 6, SQL, high risk, exclusive</p>
+<h1 style="margin: 0; font-size: 44px; line-height: 1.08; font-weight: 600; letter-spacing: -0.025em; max-width: 18ch">Apply schema migration</h1>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 20px 0 0">
+<span style="background: #C2410C; color: #FFFFFF; font-weight: 600; font-size: 14px; padding: 5px 12px; border-radius: 999px">Running</span>
+<span style="font-size: 14px; color: #3D4752">Started 14:36 by you on attempt 1. No other device can start it while it runs.</span>
+</div>
+
+<div style="margin: 28px 0 0; padding: 16px 18px; border-radius: 12px; background: #FBEFE7; color: #5C2208; font-size: 14px; max-width: 68ch">
+If this app closes while the step runs, its outcome stays unknown. nerorun will never mark it passed on its own: check the database, then record what happened.
+</div>
+
+<h2 style="margin: 32px 0 10px; font-size: 15px; font-weight: 600">Command</h2>
+<div style="display: flex; align-items: flex-start; gap: 16px; background: #18202B; color: #E9EDEA; border-radius: 12px; padding: 18px 20px">
+<code style="flex: 1 1 auto; min-width: 0; font-family: 'Martian Mono', ui-monospace, monospace; font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word">ALTER TABLE demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;</code>
+<button type="button" style="flex: 0 0 auto; background: transparent; color: #E9EDEA; border: 1px solid #5A6572; border-radius: 8px; padding: 8px 14px; min-height: 44px; font-size: 14px">Copy</button>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; margin: 28px 0 0">
+<div>
+<h2 style="margin: 0 0 6px; font-size: 15px; font-weight: 600">Expected result</h2>
+<p style="margin: 0; color: #3D4752">Command completes without error.</p>
+</div>
+<div>
+<h2 style="margin: 0 0 6px; font-size: 15px; font-weight: 600">If it goes wrong</h2>
+<code style="font-family: 'Martian Mono', ui-monospace, monospace; font-size: 13px; color: #3D4752; word-break: break-word">ALTER TABLE demo_orders DROP COLUMN archived;</code>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 12px; margin: 36px 0 0">
+<button type="button" style="background: #2448B8; color: #FFFFFF; border: 0; border-radius: 10px; padding: 12px 22px; min-height: 48px; font-size: 15px; font-weight: 600">Mark passed</button>
+<button type="button" style="background: transparent; color: #18202B; border: 2px solid #18202B; border-radius: 10px; padding: 10px 20px; min-height: 48px; font-size: 15px; font-weight: 600">Mark failed</button>
+<button type="button" style="background: transparent; color: #2448B8; border: 0; padding: 10px 12px; min-height: 48px; font-size: 15px; font-weight: 500">Add note</button>
+</div>
+<p style="margin: 12px 0 0; font-size: 13px; color: #5A6572; max-width: 64ch">Your choice is signed with this device's key and added to the history. It can't be edited later; a mistake is corrected with a new entry.</p>
+
+<div style="margin: 40px 0 0; padding: 24px 0 0; border-top: 1px solid #C9D1CC; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px">
+<div>
+<h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Why this step could start</h2>
+<p style="margin: 0; font-size: 14px; color: #3D4752">Gate 3 was decided Go at 14:34 by c3fc1e04: “Backup verified, window still open.” That device ran neither the freeze nor the backup, as the runbook requires.</p>
+</div>
+<div>
+<h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Notes on this step</h2>
+<p style="margin: 0; font-size: 14px; color: #3D4752">None yet. Write down what you see while it runs; notes become part of the evidence.</p>
+</div>
+</div>
+</main>
+
+<aside aria-labelledby="history-h" style="flex: 1 1 300px; max-width: 380px; min-width: 260px">
+<h2 id="history-h" style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Signed history</h2>
+<p style="margin: 0 0 18px; font-size: 14px; color: #5A6572">10 entries from 2 devices. Each one names the entry before it, so none can be removed or changed unnoticed.</p>
+
+<div style="display: flex; gap: 18px; margin: 0 0 20px; font-size: 13px; color: #3D4752">
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 50%; background: #18202B"></span>You, f8b503c8</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; background: #2448B8"></span>Approver, c3fc1e04</span>
+</div>
+
+<ol reversed="" style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{ events }}" as="e" hint-placeholder-count="10">
+<li style="display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px">
+<div style="display: flex; flex-direction: column; align-items: center">
+<sc-if value="{{ e.you }}" hint-placeholder-val="{{ true }}"><span style="width: 12px; height: 12px; border-radius: 50%; background: #18202B; flex: 0 0 auto"></span></sc-if><sc-if value="{{ e.approver }}" hint-placeholder-val="{{ false }}"><span style="width: 12px; height: 12px; background: #2448B8; flex: 0 0 auto"></span></sc-if>
+<span style="width: 2px; flex: 1 1 auto; min-height: 14px; background: #AEB8B2"></span>
+</div>
+<div style="padding: 0 0 14px; margin-top: -5px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-weight: 500; font-size: 14px">{{ e.text }}</span><span style="font-size: 13px; color: #5A6572; font-variant-numeric: tabular-nums">{{ e.time }}</span></div>
+<div style="font-family: 'Martian Mono', ui-monospace, monospace; font-size: 11.5px; color: #5A6572">#{{ e.seq }} {{ e.hash }}</div>
+</div>
+</li>
+</sc-for>
+</ol>
+
+<button type="button" style="margin: 8px 0 0; width: 100%; background: #18202B; color: #FFFFFF; border: 0; border-radius: 10px; padding: 12px 18px; min-height: 48px; font-size: 15px; font-weight: 600">Export evidence pack</button>
+<p style="margin: 10px 0 0; font-size: 13px; color: #5A6572">A single file an auditor can re-check without nerorun.</p>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const you = true, approver = false;
+    const rows = [
+      [10, 'Started step 4', '14:36', 'e81f03ab', you],
+      [9, 'Gate 3 decided: Go', '14:34', '5c92d7e0', approver],
+      [8, 'Passed step 2', '14:31', '0b47aa19', you],
+      [7, 'Started step 2, attempt 2', '14:12', 'd3e6c501', you],
+      [6, 'Opened attempt 2 of step 2', '14:11', '77a0f2c8', you],
+      [5, 'Failed step 2: disk full', '14:09', '29cd8e64', you],
+      [4, 'Started step 2', '14:06', 'f0158b3d', you],
+      [3, 'Passed step 1: notice sent', '14:05', 'a6e4190c', you],
+      [2, 'Started step 1', '14:03', '3b8d62f7', you],
+      [1, 'Run created from revision 1', '14:02', '900f0ac8', you]
+    ];
+    return {
+      events: rows.map(([seq, text, time, hash, mark]) => ({ seq, text, time, hash, you: mark, approver: !mark }))
+    };
+  }
+}
+</script>
+</body>
+</html>

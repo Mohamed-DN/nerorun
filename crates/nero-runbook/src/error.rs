@@ -12,7 +12,7 @@ pub enum RunError {
     RunbookHashMismatch,
     #[error("step `{0}` does not exist in this runbook")]
     UnknownStep(StepId),
-    #[error("step `{step}` is a {kind:?} step; use the matching command")]
+    #[error("{}", wrong_kind(step, *kind))]
     WrongKind { step: StepId, kind: StepKind },
     #[error("step `{step}` is waiting on: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]
     DependenciesNotMet {
@@ -38,4 +38,16 @@ pub enum RunError {
     OnlyCreatorInvites,
     #[error("AI agents may not {action}")]
     AgentNotAllowed { action: String },
+}
+
+fn wrong_kind(step: &StepId, kind: StepKind) -> String {
+    match kind {
+        StepKind::Group => format!(
+            "`{step}` is a group of sub-steps: it is never run itself and passes when all of its sub-steps pass"
+        ),
+        StepKind::Gate => {
+            format!("step `{step}` is a go / no-go gate; decide it with `gate go` or `gate nogo`")
+        }
+        other => format!("step `{step}` is a {other:?} step; use the matching command"),
+    }
 }

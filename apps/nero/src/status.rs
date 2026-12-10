@@ -10,7 +10,8 @@ pub fn render(s: &RunState) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "CANCELLED: {reason}");
     }
-    for step in &s.steps {
+    for entry in s.outline() {
+        let step = entry.step;
         let attempt = step.attempts.last();
         let duration = attempt
             .and_then(|a| a.duration_seconds())
@@ -33,10 +34,12 @@ pub fn render(s: &RunState) -> String {
         }
         let _ = writeln!(
             out,
-            "  {:<10} {:<14} {:>8}  {}{}",
+            "  {:<10} {:<8} {:<14} {:>8}  {}{}{}",
             step.state.to_string(),
+            entry.label,
             step.def.id.as_str(),
             duration,
+            "  ".repeat(entry.depth),
             step.def.title,
             if flags.is_empty() {
                 String::new()

@@ -1,0 +1,245 @@
+/* A tiny stand-in for the Tauri backend, used only when the page is opened in a plain browser
+   (no window.__TAURI__). It holds the synthetic demo run and returns the same shape as the
+   Rust `CockpitView`, so the design can be reviewed without building the app.
+   Open index.html?demo=gate to see the approver's side of the go / no-go gate. */
+(function () {
+  'use strict';
+  if (window.__TAURI__) return;
+
+  const RUN_ID = '0193a5f0-7a2e-7000-8000-00000000d3a1';
+  const MIN = 60;
+  const asApprover = new URLSearchParams(location.search).get('demo') === 'gate';
+  const OPERATOR = 'f8b503c8' + '0'.repeat(56);
+  const APPROVER = 'c3fc1e04' + '1'.repeat(56);
+  const me = asApprover ? APPROVER : OPERATOR;
+  const now0 = Math.floor(Date.now() / 1000);
+
+  const defs = [
+    { id: 'freeze', title: 'Announce change freeze', kind: 'manual', risk: 'low', needs: [], expected: 'Freeze notice acknowledged by the team' },
+    { id: 'backup', title: 'Take full backup of source database', kind: 'shell', risk: 'medium', needs: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', expected: 'backup.dump exists and its checksum is recorded', rollback: 'Nothing to roll back' },
+    { id: 'go-migrate', title: 'GO / NO-GO for migration', kind: 'gate', risk: 'high', needs: ['backup'], expected: 'Backup verified, window still open' },
+    { id: 'migrate', title: 'Apply schema migration', kind: 'sql', risk: 'high', exclusive: true, needs: ['go-migrate'], command: 'ALTER TABLE demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;', expected: 'Command completes without error', rollback: 'ALTER TABLE demo_orders DROP COLUMN archived;' },
+    { id: 'check', title: 'Check the migrated data', kind: 'group', risk: 'medium', needs: ['migrate'] },
+    { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM demo_orders;', expected: 'Count equals pre-migration count' },
+    { id: 'spot', parent: 'check', title: 'Spot-check ten archived orders', kind: 'manual', risk: 'low', needs: ['verify'], expected: 'Each order opens and shows archived = false' },
+    { id: 'unfreeze', title: 'Lift change freeze', kind: 'manual', risk: 'low', needs: ['check'], expected: '' },
+  ];
+  const isGroup = (s) => s.def.kind === 'group';
+
+  const iso = (s) => new Date(s * 1000).toISOString();
+  const hash = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+  const T0 = now0 - 40 * MIN;
+
+  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null }));
+  const byId = (id) => steps.find((s) => s.def.id === id);
+  const history = [];
+  const participants = [
+    { device: OPERATOR, role: 'operator', creator: true },
+    { device: APPROVER, role: 'operator', creator: false },
+  ];
+  let cancelled = null;
+
+  function log(text, detail, who, at) {
+    const dev = who || me;
+    history.push({
+      seq: history.length + 1, text, detail: detail || null, at: iso(at || Math.floor(Date.now() / 1000)),
+      at_unix: at || Math.floor(Date.now() / 1000), device: dev, hash: hash(),
+    });
+  }
+  // Same rules as the engine: sub-steps inherit their group's dependencies; a group is never run,
+  // its state follows its sub-steps.
+  const childrenOf = (id) => steps.filter((s) => s.def.parent === id);
+  const needsOf = (s) => s.def.needs.concat(s.def.parent ? needsOf(byId(s.def.parent)) : []);
+  function outline(parent, prefix, depth, out) {
+    childrenOf(parent).forEach((s, i) => {
+      const label = prefix + (i + 1);
+      out.push({ s, label, depth });
+      if (isGroup(s)) outline(s.def.id, label + '.', depth + 1, out);
+    });
+    return out;
+  }
+  const num = (id) => (outline(undefined, '', 0, []).find((e) => e.s.def.id === id) || { label: id }).label;
+  function groupState(g) {
+    const st = childrenOf(g.def.id).map((c) => c.state);
+    const any = (x) => st.includes(x);
+    if (st.every((x) => x === 'passed')) return 'passed';
+    if (cancelled) return 'cancelled';
+    if (any('failed')) return 'failed';
+    if (any('running')) return 'running';
+    if (any('skipped') || any('blocked')) return 'blocked';
+    if (any('passed')) return 'running';
+    if (any('ready')) return 'ready';
+    return 'pending';
+  }
+  function promote() {
+    for (let round = 0; round < steps.length; round++) {
+      steps.slice().reverse().forEach((s) => { if (isGroup(s)) s.state = groupState(s); });
+      steps.forEach((s) => {
+        if (!isGroup(s) && s.state === 'pending' && needsOf(s).every((d) => byId(d).state === 'passed')) s.state = 'ready';
+      });
+    }
+  }
+
+  // Seed history the way the design shows it.
+  log('Run created from revision 1', null, OPERATOR, T0);
+  const first = steps[0]; first.state = 'passed';
+  first.attempts = [{ number: 1, started_at: T0 + 60, ended_at: T0 + 180, outcome: 'passed', note: 'notice sent' }];
+  log('Started step 1', null, OPERATOR, T0 + 60); log('Passed step 1', 'notice sent', OPERATOR, T0 + 180);
+  const backup = byId('backup');
+  if (!asApprover) {
+    backup.attempts = [
+      { number: 1, started_at: T0 + 240, ended_at: T0 + 420, outcome: 'failed', note: 'disk full' },
+      { number: 2, started_at: T0 + 600, ended_at: T0 + 600 + 19 * MIN, outcome: 'passed' },
+    ];
+    backup.state = 'passed';
+    log('Started step 2', null, OPERATOR, T0 + 240); log('Failed step 2', 'disk full', OPERATOR, T0 + 420);
+    log('Opened attempt 2 of step 2', null, OPERATOR, T0 + 540); log('Started step 2, attempt 2', null, OPERATOR, T0 + 600);
+    log('Passed step 2', null, OPERATOR, T0 + 600 + 19 * MIN);
+    const gate = byId('go-migrate');
+    gate.state = 'passed';
+    gate.gate = { decision: 'go', rationale: 'Backup verified, window still open', by: APPROVER, at: iso(now0 - 8 * MIN) };
+    gate.attempts = [{ number: 1, started_at: now0 - 8 * MIN, ended_at: now0 - 8 * MIN, outcome: 'passed', note: gate.gate.rationale }];
+    log('Gate 3 decided: Go', 'Backup verified, window still open', APPROVER, now0 - 8 * MIN);
+    const mig = byId('migrate');
+    mig.state = 'running';
+    mig.attempts = [{ number: 1, started_at: now0 - 4 * MIN }];
+    log('Started step 4', null, OPERATOR, now0 - 4 * MIN);
+  } else {
+    backup.attempts = [{ number: 1, started_at: T0 + 240, ended_at: T0 + 240 + 6 * MIN, outcome: 'passed' }];
+    backup.state = 'passed';
+    log('Started step 2', null, OPERATOR, T0 + 240); log('Passed step 2', null, OPERATOR, T0 + 240 + 6 * MIN);
+  }
+  promote();
+
+  const short = (d) => d.slice(0, 8);
+  const roleOf = (d) => (participants.find((p) => p.device === d) || {}).role || 'operator';
+  const whoText = (d) => (d === me ? 'you' : roleOf(d) + ' ' + short(d));
+  const dur = (s) => (s < 60 ? Math.max(0, s) + ' sec' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.round((s % 3600) / 60) + ' min');
+  const joinAnd = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+
+  function actionsFor(s) {
+    if (cancelled) return [];
+    if (isGroup(s)) return ['note'];
+    const a = [];
+    const gate = s.def.kind === 'gate';
+    if (s.state === 'ready' && !gate) a.push('start');
+    if (s.state === 'running') a.push('pass', 'fail');
+    if (s.state === 'failed') a.push('retry');
+    if (s.state === 'pending' || s.state === 'ready') a.push('skip');
+    if (gate && s.state === 'ready') {
+      const executedByMe = s.def.needs.concat(['freeze']).some((id) => byId(id).attempts.some((t) => t.by === me)) || (!asApprover);
+      if (!executedByMe) a.push('gate_go', 'gate_nogo');
+    }
+    a.push('note');
+    return a;
+  }
+
+  function sentence(s) {
+    const last = s.attempts[s.attempts.length - 1];
+    const failedBefore = s.attempts.filter((t) => t.outcome === 'failed' && t !== last)
+      .map((t) => 'Attempt ' + t.number + ' failed' + (t.note ? ': ' + t.note : '') + '.').join(' ');
+    if (isGroup(s) && s.state !== 'pending') {
+      const c = childrenOf(s.def.id);
+      return c.filter((x) => x.state === 'passed').length + ' of ' + c.length + ' sub-steps passed';
+    }
+    switch (s.state) {
+      case 'pending': { const w = needsOf(s).filter((d) => byId(d).state !== 'passed').map(num); return w.length === 1 ? 'Waiting on step ' + w[0] : 'Waiting on steps ' + joinAnd(w); }
+      case 'ready': return s.def.kind === 'gate' ? 'Waiting for a go or no-go decision' : 'Ready to start';
+      case 'running': return 'Running for ' + dur(Math.floor(Date.now() / 1000) - last.started_at);
+      case 'passed':
+        if (s.gate) return (s.gate.decision === 'go' ? 'Go' : 'No-go') + ', decided by ' + (s.gate.by === me ? 'you' : 'approver ' + short(s.gate.by));
+        if (s.attempts.length > 1) return 'Passed on attempt ' + last.number + ', ' + dur(last.ended_at - last.started_at) + '. ' + failedBefore;
+        return 'Passed in ' + dur(last.ended_at - last.started_at);
+      case 'failed':
+        if (s.gate) return 'No-go, decided by ' + (s.gate.by === me ? 'you' : 'approver ' + short(s.gate.by));
+        return 'Failed on attempt ' + last.number + (last.note ? ': ' + last.note : '');
+      case 'skipped': return 'Skipped: ' + s.skip_reason;
+      default: return 'Cancelled with the run';
+    }
+  }
+
+  const LABEL = { pending: 'Waiting', ready: 'Ready', running: 'Running', blocked: 'Blocked', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
+  const KIND = { manual: 'manual', shell: 'shell command', sql: 'SQL', gate: 'go or no-go decision', group: 'group of steps' };
+
+  function view() {
+    const rows = outline(undefined, '', 0, []).map(({ s, label, depth }, i) => {
+      const gateDep = s.def.needs.map((d) => byId(d)).find((d) => d.gate);
+      return {
+        id: s.def.id, number: i + 1, outline: label, depth, parent: s.def.parent || null, children: childrenOf(s.def.id).length, title: s.def.title, kind: s.def.kind, kind_label: KIND[s.def.kind], risk: s.def.risk,
+        exclusive: !!s.def.exclusive, agent: !!s.def.agent, state: s.state, state_label: LABEL[s.state], sentence: sentence(s),
+        needs_verification: false,
+        attempts: s.attempts.map((t) => ({ number: t.number, outcome: t.outcome || null, started_at: t.started_at ? iso(t.started_at) : null, ended_at: t.ended_at ? iso(t.ended_at) : null, minutes: t.ended_at ? Math.round((t.ended_at - t.started_at) / 60) : null, note: t.note || null })),
+        notes: s.notes, gate: s.gate && { decision: s.gate.decision, rationale: s.gate.rationale, by: short(s.gate.by), you: s.gate.by === me, at: s.gate.at },
+        skip_reason: s.skip_reason, command: s.def.command || null, expected: s.def.expected || null, rollback: s.def.rollback || null,
+        why_started: needsOf(s).length && s.state !== 'pending' && !isGroup(s)
+          ? (gateDep ? 'Gate ' + num(gateDep.def.id) + ' was decided ' + (gateDep.gate.decision === 'go' ? 'Go' : 'No-go') + ' by ' + short(gateDep.gate.by) + ': \u201c' + gateDep.gate.rationale + '\u201d. That device ran neither the freeze nor the backup, as the runbook requires.'
+            : 'Step ' + needsOf(s).map(num).join(', ') + ' passed.')
+          : null,
+        actions: actionsFor(s),
+      };
+    });
+    const leaves = rows.filter((r) => r.kind !== 'group');
+    const passed = leaves.filter((r) => r.state === 'passed').length;
+    const find = (st) => rows.findIndex((r) => r.state === st);
+    const focus = [find('running'), find('failed'), find('ready')].find((i) => i >= 0) ?? 0;
+    const authors = new Set(history.map((h) => h.device));
+    return {
+      run_id: RUN_ID, title: 'Synthetic database migration (demo)', revision: 1, verified: true,
+      created_at: iso(T0), created_at_unix: T0, passed, total: leaves.length, counts: passed + ' of ' + leaves.length + ' passed',
+      cancelled, focus, steps: rows,
+      participants: participants.map((p) => ({ device: p.device, short: short(p.device), role: p.role, you: p.device === me, creator: p.creator })),
+      me, me_short: short(me), can_invite: me === OPERATOR && !cancelled, can_cancel: !cancelled,
+      history_summary: history.length + ' entries from ' + authors.size + ' ' + (authors.size === 1 ? 'device' : 'devices') + '.',
+      history: history.slice().reverse().map((h) => ({ seq: h.seq, text: h.text, detail: h.detail, at: h.at, at_unix: h.at_unix, author: short(h.device), role: roleOf(h.device), you: h.device === me, hash: h.hash })),
+    };
+  }
+
+  function refuse(msg) { throw new Error(msg); }
+
+  function act(a) {
+    if (cancelled && a.action !== 'note') refuse('This run was cancelled. Nothing more can be recorded.');
+    if (a.action === 'cancel') { cancelled = a.note || a.rationale; log('Run cancelled', cancelled); steps.forEach((s) => { if (['pending', 'ready', 'running', 'blocked'].includes(s.state)) s.state = 'cancelled'; }); promote(); return view(); }
+    const s = a.step ? byId(a.step) : null;
+    if (a.action === 'note') { if (s) s.notes.push({ at: iso(Math.floor(Date.now() / 1000)), author: 'you', you: true, text: a.note }); log(s ? 'Note on step ' + num(a.step) : 'Note on the run', a.note); return view(); }
+    if (!s || !actionsFor(s).includes(a.action)) refuse('Step "' + (a.step || '?') + '" cannot be changed that way right now. Someone may have changed it; the view has been refreshed.');
+    const t = Math.floor(Date.now() / 1000);
+    const cur = s.attempts[s.attempts.length - 1];
+    if (a.action === 'start') { s.state = 'running'; cur.started_at = t; log('Started step ' + num(s.def.id) + (cur.number > 1 ? ', attempt ' + cur.number : '')); }
+    else if (a.action === 'pass' || a.action === 'fail') {
+      s.state = a.action === 'pass' ? 'passed' : 'failed'; cur.ended_at = t; cur.outcome = s.state; cur.note = a.note || null; cur.by = me;
+      log((a.action === 'pass' ? 'Passed step ' : 'Failed step ') + num(s.def.id), a.note);
+    } else if (a.action === 'retry') { s.state = 'ready'; s.attempts.push({ number: cur.number + 1 }); log('Opened attempt ' + (cur.number + 1) + ' of step ' + num(s.def.id)); }
+    else if (a.action === 'skip') { s.state = 'skipped'; s.skip_reason = a.note || a.rationale; log('Skipped step ' + num(s.def.id), s.skip_reason); }
+    else if (a.action === 'gate_go' || a.action === 'gate_nogo') {
+      const go = a.action === 'gate_go';
+      s.state = go ? 'passed' : 'failed'; s.gate = { decision: go ? 'go' : 'no_go', rationale: a.rationale || a.note, by: me, at: iso(t) };
+      cur.started_at = t; cur.ended_at = t; cur.outcome = s.state; cur.note = s.gate.rationale; cur.by = me;
+      log('Gate ' + num(s.def.id) + ' decided: ' + (go ? 'Go' : 'No-go'), s.gate.rationale);
+    }
+    promote();
+    return view();
+  }
+
+  const commands = {
+    open_workspace: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
+    whoami: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
+    list_runs: () => { const v = view(); return [{ run_id: v.run_id, title: v.title, revision: v.revision, counts: v.counts, created_at: v.created_at, cancelled: !!v.cancelled, problem: null }]; },
+    cockpit: () => view(),
+    start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
+    act: (a) => act(a),
+    invite: (a) => {
+      if (!/^[0-9a-f]{64}$/i.test((a.device || '').trim())) refuse('A device id is 64 characters, made of 0-9 and a-f. Copy it from the other device.');
+      participants.push({ device: a.device.trim().toLowerCase(), role: a.agent ? 'agent' : 'operator', creator: false });
+      log('Added device ' + a.device.trim().slice(0, 8) + ' as ' + (a.agent ? 'an AI agent' : 'an operator'));
+      return view();
+    },
+    export_pack: () => 'demo only, nothing written: evidence-' + RUN_ID + '.json',
+  };
+
+  window.NeroMock = {
+    invoke(cmd, args) {
+      try { return Promise.resolve(commands[cmd](args || {})); } catch (e) { return Promise.reject(e.message); }
+    },
+    demo: true,
+  };
+})();

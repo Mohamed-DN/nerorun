@@ -18,6 +18,8 @@ pub enum StepKind {
     Sql,
     /// A GO / NO-GO decision by an approver.
     Gate,
+    /// A container of sub-steps. Never executed: its state is derived from its children.
+    Group,
 }
 
 #[derive(
@@ -30,6 +32,9 @@ pub enum Risk {
     Medium,
     High,
 }
+
+/// How deep sub-steps may nest. Keeps every walk of the tree short, whatever a stored runbook says.
+pub const MAX_DEPTH: usize = 16;
 
 fn default_true() -> bool {
     true
@@ -61,6 +66,13 @@ pub struct StepDef {
     pub expected: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<String>,
+    /// Sub-steps, as written in the file (only for `kind: group`). Emptied when the runbook is
+    /// loaded: children become top-level entries that name their `parent`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepDef>,
+    /// The group this step belongs to. Set when nested steps are flattened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<StepId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,13 +96,26 @@ pub enum DefinitionError {
     UnknownDependency { step: StepId, missing: StepId },
     #[error("dependency cycle between steps: {}", .0.iter().map(StepId::as_str).collect::<Vec<_>>().join(" → "))]
     Cycle(Vec<StepId>),
+    #[error("group `{0}` has no steps")]
+    EmptyGroup(StepId),
+    #[error("step `{step}` is nested more than {max} levels deep")]
+    TooDeep { step: StepId, max: usize },
+    #[error("step `{0}` has sub-steps but is not a group (use `kind: group`)")]
+    ChildrenOutsideGroup(StepId),
+    #[error("step `{step}` names `{parent}` as its group, but `{parent}` is not a group")]
+    ParentNotAGroup { step: StepId, parent: StepId },
 }
 
 impl Runbook {
     /// Parse and validate a runbook. Invalid runbooks never leave this function.
+    ///
+    /// Nested `steps:` of groups are flattened: every step becomes a top-level entry, children
+    /// right after their group and naming it as `parent`. The flat form is what runs record.
     pub fn from_yaml(src: &str) -> Result<Self, DefinitionError> {
-        let rb: Runbook =
+        let mut rb: Runbook =
             serde_norway::from_str(src).map_err(|e| DefinitionError::Parse(e.to_string()))?;
+        let authored = std::mem::take(&mut rb.steps);
+        flatten(authored, None, &mut rb.steps)?;
         rb.validate()?;
         Ok(rb)
     }
@@ -104,6 +129,9 @@ impl Runbook {
             if !seen.insert(&step.id) {
                 return Err(DefinitionError::DuplicateStep(step.id.clone()));
             }
+            if !step.steps.is_empty() {
+                return Err(DefinitionError::ChildrenOutsideGroup(step.id.clone()));
+            }
         }
         for step in &self.steps {
             if let Some(missing) = step.depends_on.iter().find(|d| !seen.contains(d)) {
@@ -111,6 +139,40 @@ impl Runbook {
                     step: step.id.clone(),
                     missing: missing.clone(),
                 });
+            }
+            if let Some(parent) = &step.parent {
+                match self.step(parent) {
+                    Some(p) if p.kind == StepKind::Group => {}
+                    _ => {
+                        return Err(DefinitionError::ParentNotAGroup {
+                            step: step.id.clone(),
+                            parent: parent.clone(),
+                        });
+                    }
+                }
+            }
+            if step.kind == StepKind::Group && self.children(&step.id).is_empty() {
+                return Err(DefinitionError::EmptyGroup(step.id.clone()));
+            }
+        }
+        // A stored runbook names parents directly; a loop there would make every walk up or down
+        // the tree endless, so it is refused before anything walks it.
+        for step in &self.steps {
+            let mut chain = vec![step.id.clone()];
+            let mut parent = step.parent.clone();
+            while let Some(p) = parent {
+                if chain.contains(&p) {
+                    chain.push(p);
+                    return Err(DefinitionError::Cycle(chain));
+                }
+                if chain.len() > MAX_DEPTH {
+                    return Err(DefinitionError::TooDeep {
+                        step: step.id.clone(),
+                        max: MAX_DEPTH,
+                    });
+                }
+                parent = self.step(&p).and_then(|s| s.parent.clone());
+                chain.push(p);
             }
         }
         if let Some(cycle) = self.find_cycle() {
@@ -123,15 +185,58 @@ impl Runbook {
         self.steps.iter().find(|s| &s.id == id)
     }
 
-    /// Steps in an order where every step comes after all of its dependencies.
-    /// Ties keep the order of the file. Requires a validated (acyclic) runbook.
+    /// The direct sub-steps of `group`, in file order.
+    pub fn children(&self, group: &StepId) -> Vec<&StepDef> {
+        self.steps
+            .iter()
+            .filter(|s| s.parent.as_ref() == Some(group))
+            .collect()
+    }
+
+    /// All sub-steps of `group`, at any depth.
+    pub fn descendants(&self, group: &StepId) -> Vec<StepId> {
+        let mut out: Vec<StepId> = Vec::new();
+        let mut stack = vec![group.clone()];
+        while let Some(id) = stack.pop() {
+            for child in self.children(&id) {
+                // Guard against a looped hierarchy even before validation has run.
+                if &child.id != group && !out.contains(&child.id) {
+                    out.push(child.id.clone());
+                    stack.push(child.id.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// What must come before each step: its dependencies; for a dependency that is a group, also
+    /// everything inside it; and its own group, which opens before its children.
+    fn prerequisites(&self) -> BTreeMap<&StepId, Vec<StepId>> {
+        self.steps
+            .iter()
+            .map(|s| {
+                let mut pre: Vec<StepId> = Vec::new();
+                for dep in &s.depends_on {
+                    pre.push(dep.clone());
+                    pre.extend(self.descendants(dep));
+                }
+                pre.extend(s.parent.iter().cloned());
+                (&s.id, pre)
+            })
+            .collect()
+    }
+
+    /// Steps in an order where every step comes after all of its prerequisites (dependencies,
+    /// everything inside a group it depends on, and its own group). Ties keep the order of the
+    /// file, so children follow their group. Requires a validated (acyclic) runbook.
     pub fn topological_order(&self) -> Vec<&StepDef> {
+        let pre = self.prerequisites();
         let mut done: BTreeSet<&StepId> = BTreeSet::new();
         let mut out = Vec::with_capacity(self.steps.len());
         while out.len() < self.steps.len() {
             let before = out.len();
             for step in &self.steps {
-                if !done.contains(&step.id) && step.depends_on.iter().all(|d| done.contains(d)) {
+                if !done.contains(&step.id) && pre[&step.id].iter().all(|d| done.contains(d)) {
                     done.insert(&step.id);
                     out.push(step);
                 }
@@ -143,8 +248,6 @@ impl Runbook {
         out
     }
 
-    /// BLAKE3 over the canonical JSON encoding. Two runbooks with the same content have the same
-    /// hash on every platform; runs record it to prove which revision they executed.
     pub fn content_hash(&self) -> blake3::Hash {
         let json = serde_json::to_vec(self).expect("runbook serializes");
         blake3::hash(&json)
@@ -158,8 +261,7 @@ impl Runbook {
             Grey,
             Black,
         }
-        let deps: BTreeMap<&StepId, &Vec<StepId>> =
-            self.steps.iter().map(|s| (&s.id, &s.depends_on)).collect();
+        let deps = self.prerequisites();
         let mut colour: BTreeMap<&StepId, Colour> =
             self.steps.iter().map(|s| (&s.id, Colour::White)).collect();
 
@@ -172,7 +274,7 @@ impl Runbook {
             let mut path: Vec<&StepId> = vec![&root.id];
             colour.insert(&root.id, Colour::Grey);
             while let Some(&(node, next)) = stack.last() {
-                let node_deps = deps[node];
+                let node_deps = &deps[node];
                 if next < node_deps.len() {
                     let dep = &node_deps[next];
                     if let Some(top) = stack.last_mut() {
@@ -199,4 +301,25 @@ impl Runbook {
         }
         None
     }
+}
+
+/// Moves nested steps to the top level, each right after its group and naming it as parent.
+fn flatten(
+    steps: Vec<StepDef>,
+    parent: Option<&StepId>,
+    out: &mut Vec<StepDef>,
+) -> Result<(), DefinitionError> {
+    for mut step in steps {
+        let children = std::mem::take(&mut step.steps);
+        if !children.is_empty() && step.kind != StepKind::Group {
+            return Err(DefinitionError::ChildrenOutsideGroup(step.id));
+        }
+        if parent.is_some() {
+            step.parent = parent.cloned();
+        }
+        let id = step.id.clone();
+        out.push(step);
+        flatten(children, Some(&id), out)?;
+    }
+    Ok(())
 }

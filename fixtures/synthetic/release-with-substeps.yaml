@@ -1,0 +1,47 @@
+# Synthetic runbook showing sub-steps: a step of kind `group` holds `steps:` of its own.
+# Groups are never executed; they pass when all of their sub-steps pass. Sub-steps inherit the
+# group's dependencies, and whatever depends on a group waits for everything inside it.
+id: 0193a5f0-7a2e-7000-8000-0000000000e2
+title: Synthetic service release (demo)
+revision: 1
+steps:
+  - id: freeze
+    title: Announce change freeze
+    kind: manual
+  - id: prepare
+    title: Prepare the release
+    kind: group
+    depends_on: [freeze]
+    steps:
+      - id: build
+        title: Build the release artifact
+        kind: shell
+        command: make release VERSION=demo-1.4.0
+        expected: dist/demo-1.4.0.tar.gz exists and its checksum is recorded
+      - id: checks
+        title: Pre-flight checks
+        kind: group
+        steps:
+          - id: disk
+            title: Check free disk space on the demo hosts
+            kind: shell
+            agent: true
+            command: df -h /srv/demo
+            expected: At least 5 GB free on every host
+          - id: replicas
+            title: Confirm replicas are in sync
+            kind: sql
+            depends_on: [disk]
+            command: SELECT max(lag_seconds) FROM demo_replica_status;
+            expected: Lag below 5 seconds
+  - id: go-release
+    title: GO / NO-GO for release
+    kind: gate
+    depends_on: [prepare]
+  - id: deploy
+    title: Deploy to the demo hosts
+    kind: shell
+    risk: high
+    depends_on: [go-release]
+    command: ./deploy.sh demo-1.4.0
+    rollback: ./deploy.sh demo-1.3.2

@@ -10,6 +10,7 @@ Each answer becomes an ADR in `docs/adr/`.
 - **Sync model and VM:** local-first, always-on node as roles, Mode A (node) / Mode B (mailbox),
   hybrid encryption → ADR 0004.
 - **Networking:** built-in mesh + own domain / VPN / LAN on-ramps → ADR 0005.
+- **AI agents:** participants with their own key and a narrow role, reached through MCP → ADR 0006.
 - **License:** Apache-2.0 (masterplan proposal), public repository.
 
 ## Still open

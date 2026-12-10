@@ -1,0 +1,568 @@
+//! What the Tauri commands do, with no Tauri in sight so it can be tested.
+//!
+//! A [`Session`] is one workspace folder plus this device's identity. Every call opens the
+//! workspace fresh, so what another device or the MCP agent wrote a moment ago is always seen.
+
+use std::path::{Path, PathBuf};
+
+use nero_core::{DeviceId, RunId, StepId};
+use nero_runbook::{Command, Decision, Role, Run, RunError, report};
+use nero_workspace::{Error, Workspace, identity, read_runbook};
+use serde::Serialize;
+
+use crate::view::{CockpitView, cockpit_view};
+
+/// Who this device is and where it works.
+#[derive(Clone, Debug, Serialize)]
+pub struct Identity {
+    pub device: String,
+    pub short: String,
+    pub workspace: String,
+    pub home: String,
+}
+
+/// One line of the run picker.
+#[derive(Clone, Debug, Serialize)]
+pub struct RunSummary {
+    pub run_id: String,
+    pub title: String,
+    pub revision: u32,
+    pub counts: String,
+    pub created_at: String,
+    pub cancelled: bool,
+    /// Set when the run could not be opened (for example its history does not verify).
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Session {
+    root: PathBuf,
+    home: PathBuf,
+    me: DeviceId,
+}
+
+impl Session {
+    /// Opens `root` as a workspace (creating `.nero/` if it is missing) and makes sure this
+    /// device has a key in `home`.
+    pub async fn open(root: &Path, home: &Path) -> Result<Self, String> {
+        let key = identity::load_or_create(home).map_err(|e| explain(&e))?;
+        Workspace::init(root, home).await.map_err(|e| explain(&e))?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            home: home.to_path_buf(),
+            me: key.device_id(),
+        })
+    }
+
+    pub fn whoami(&self) -> Identity {
+        Identity {
+            device: self.me.to_hex(),
+            short: self.me.short(),
+            workspace: self.root.display().to_string(),
+            home: self.home.display().to_string(),
+        }
+    }
+
+    async fn workspace(&self) -> Result<Workspace, String> {
+        Workspace::open(&self.root, &self.home)
+            .await
+            .map_err(|e| explain(&e))
+    }
+
+    async fn load(&self, ws: &Workspace, run: &str) -> Result<Run, String> {
+        let id = parse_run(run)?;
+        ws.load_run(id).await.map_err(|e| explain(&e))
+    }
+
+    /// Newest first.
+    pub async fn list_runs(&self) -> Result<Vec<RunSummary>, String> {
+        let ws = self.workspace().await?;
+        let mut ids = ws.run_ids().await.map_err(|e| explain(&e))?;
+        ids.reverse();
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(match ws.load_run(id).await {
+                Ok(run) => {
+                    let v = cockpit_view(&run, self.me);
+                    RunSummary {
+                        run_id: v.run_id,
+                        title: v.title,
+                        revision: v.revision,
+                        counts: v.counts,
+                        created_at: v.created_at,
+                        cancelled: v.cancelled.is_some(),
+                        problem: None,
+                    }
+                }
+                Err(e) => RunSummary {
+                    run_id: id.to_string(),
+                    title: format!("Run {}", &id.to_string()[..8]),
+                    revision: 0,
+                    counts: String::new(),
+                    created_at: String::new(),
+                    cancelled: false,
+                    problem: Some(explain(&e)),
+                },
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn cockpit(&self, run: &str) -> Result<CockpitView, String> {
+        let ws = self.workspace().await?;
+        Ok(cockpit_view(&self.load(&ws, run).await?, self.me))
+    }
+
+    /// Starts a run of the runbook file at `path` (relative paths are relative to the workspace).
+    pub async fn start_run(&self, path: &str) -> Result<CockpitView, String> {
+        let trimmed = path.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            return Err(
+                "Enter the path of a runbook file, for example runbooks/cutover.yaml.".into(),
+            );
+        }
+        let file = PathBuf::from(trimmed);
+        let file = if file.is_absolute() {
+            file
+        } else {
+            self.root.join(file)
+        };
+        let runbook = read_runbook(&file).map_err(|e| explain(&e))?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let run = ws.start_run(&key, runbook).await.map_err(|e| explain(&e))?;
+        Ok(cockpit_view(&run, self.me))
+    }
+
+    pub async fn act(
+        &self,
+        run: &str,
+        action: &str,
+        step: Option<&str>,
+        note: Option<&str>,
+        rationale: Option<&str>,
+    ) -> Result<CockpitView, String> {
+        let command = command_for(action, step, note, rationale)?;
+        self.record(run, command).await
+    }
+
+    pub async fn invite(
+        &self,
+        run: &str,
+        device: &str,
+        agent: bool,
+    ) -> Result<CockpitView, String> {
+        let device = DeviceId::from_hex(&device.trim().to_ascii_lowercase()).ok_or_else(|| {
+            "A device id is 64 characters, made of 0-9 and a-f. Copy it from the other device."
+                .to_owned()
+        })?;
+        let role = if agent { Role::Agent } else { Role::Operator };
+        self.record(run, Command::AddParticipant { device, role })
+            .await
+    }
+
+    async fn record(&self, run: &str, command: Command) -> Result<CockpitView, String> {
+        let id = parse_run(run)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let run = ws
+            .record(&key, id, command)
+            .await
+            .map_err(|e| explain(&e))?;
+        Ok(cockpit_view(&run, self.me))
+    }
+
+    /// Writes `evidence-<run>.json` into the workspace folder and returns its path.
+    pub async fn export_pack(&self, run: &str) -> Result<String, String> {
+        let ws = self.workspace().await?;
+        let run = self.load(&ws, run).await?;
+        let pack = report::evidence_pack(&run);
+        let text = serde_json::to_string_pretty(&pack)
+            .map_err(|e| format!("The evidence pack could not be written: {e}"))?;
+        let path = self.root.join(format!("evidence-{}.json", run.id()));
+        std::fs::write(&path, text)
+            .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        Ok(path.display().to_string())
+    }
+}
+
+fn parse_run(run: &str) -> Result<RunId, String> {
+    run.trim()
+        .parse()
+        .map_err(|_| "That run id is not valid. Pick a run from the list.".to_owned())
+}
+
+fn present(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
+/// Turns what the interface sent into an engine command, checking the fields each one needs.
+pub fn command_for(
+    action: &str,
+    step: Option<&str>,
+    note: Option<&str>,
+    rationale: Option<&str>,
+) -> Result<Command, String> {
+    let step_id = || {
+        present(step)
+            .map(StepId::from)
+            .ok_or_else(|| "Pick a step first.".to_owned())
+    };
+    let note = present(note);
+    let rationale = present(rationale);
+    Ok(match action {
+        "start" => Command::Start { step: step_id()? },
+        "pass" => Command::Pass {
+            step: step_id()?,
+            note,
+        },
+        "fail" => Command::Fail {
+            step: step_id()?,
+            note,
+        },
+        "retry" => Command::Retry { step: step_id()? },
+        "skip" => Command::Skip {
+            step: step_id()?,
+            reason: note
+                .or(rationale)
+                .ok_or("Say why this step is skipped. The reason is kept in the history.")?,
+        },
+        "note" => Command::Note {
+            step: present(step).map(StepId::from),
+            text: note.ok_or("Write the note first.")?,
+        },
+        "gate_go" | "gate_nogo" => Command::Gate {
+            step: step_id()?,
+            decision: if action == "gate_go" {
+                Decision::Go
+            } else {
+                Decision::NoGo
+            },
+            rationale: rationale
+                .or(note)
+                .ok_or("Give a reason for the decision. It is kept in the signed history.")?,
+        },
+        "cancel" => Command::Cancel {
+            reason: note
+                .or(rationale)
+                .ok_or("Say why the run is cancelled. The reason is kept in the history.")?,
+        },
+        other => return Err(format!("Unknown action \"{other}\".")),
+    })
+}
+
+/// The error and what caused it, in words an operator can act on.
+pub fn explain(error: &Error) -> String {
+    match error {
+        Error::Rejected(e) => explain_refusal(e),
+        other => {
+            let mut text = other.to_string();
+            let mut source = std::error::Error::source(other);
+            while let Some(cause) = source {
+                text.push_str(": ");
+                text.push_str(&cause.to_string());
+                source = cause.source();
+            }
+            text
+        }
+    }
+}
+
+fn explain_refusal(e: &RunError) -> String {
+    match e {
+        RunError::DependenciesNotMet { step, waiting_on } => {
+            let list: Vec<&str> = waiting_on.iter().map(StepId::as_str).collect();
+            format!(
+                "Step \"{step}\" cannot start yet. Finish \"{}\" first.",
+                list.join("\", \"")
+            )
+        }
+        RunError::InvalidTransition { step, source } => {
+            let now = source.from.to_string().to_lowercase();
+            format!(
+                "Step \"{step}\" is {now}, so it cannot be {} now. Someone may have changed it; the view has been refreshed.",
+                match format!("{:?}", source.transition).as_str() {
+                    "Start" => "started",
+                    "Pass" => "marked passed",
+                    "Fail" => "marked failed",
+                    "Skip" => "skipped",
+                    "Retry" => "retried",
+                    _ => "changed that way",
+                }
+            )
+        }
+        RunError::ApproverIsExecutor { step } => format!(
+            "You ran a step this gate (\"{step}\") guards, so someone else must decide it. Ask another operator to approve."
+        ),
+        RunError::RunClosed => "This run was cancelled. Nothing more can be recorded.".to_owned(),
+        RunError::NotAParticipant(device) => format!(
+            "This device ({}) is not part of the run. Ask the device that started it to add this one.",
+            device.short()
+        ),
+        RunError::OnlyCreatorInvites => {
+            "Only the device that started the run can add others to it.".to_owned()
+        }
+        RunError::AgentNotAllowed { action } => {
+            format!("AI agents may not {action}. A person has to do this.")
+        }
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nero_log::DeviceKey;
+
+    const DEMO: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/synthetic/db-migration.yaml"
+    );
+
+    struct Env {
+        _root: tempfile::TempDir,
+        _home: tempfile::TempDir,
+        session: Session,
+    }
+
+    async fn env() -> Env {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = tempfile::tempdir().expect("tempdir");
+        let session = Session::open(root.path(), home.path())
+            .await
+            .expect("opens");
+        Env {
+            _root: root,
+            _home: home,
+            session,
+        }
+    }
+
+    #[test]
+    fn actions_map_to_commands() {
+        assert_eq!(
+            command_for("start", Some("a"), None, None),
+            Ok(Command::Start { step: "a".into() })
+        );
+        assert_eq!(
+            command_for("pass", Some("a"), Some("  ok "), None),
+            Ok(Command::Pass {
+                step: "a".into(),
+                note: Some("ok".into())
+            })
+        );
+        assert_eq!(
+            command_for("fail", Some("a"), Some(" "), None),
+            Ok(Command::Fail {
+                step: "a".into(),
+                note: None
+            })
+        );
+        assert_eq!(
+            command_for("note", None, Some("hi"), None),
+            Ok(Command::Note {
+                step: None,
+                text: "hi".into()
+            })
+        );
+        assert!(matches!(
+            command_for("gate_nogo", Some("g"), None, Some("window closed")),
+            Ok(Command::Gate {
+                decision: Decision::NoGo,
+                ..
+            })
+        ));
+        assert!(matches!(
+            command_for("cancel", None, Some("stop"), None),
+            Ok(Command::Cancel { .. })
+        ));
+    }
+
+    #[test]
+    fn missing_fields_are_explained() {
+        assert!(
+            command_for("skip", Some("a"), None, None)
+                .unwrap_err()
+                .contains("why")
+        );
+        assert!(
+            command_for("gate_go", Some("g"), None, Some("  "))
+                .unwrap_err()
+                .contains("reason")
+        );
+        assert!(
+            command_for("note", None, Some(""), None)
+                .unwrap_err()
+                .contains("note")
+        );
+        assert!(
+            command_for("start", None, None, None)
+                .unwrap_err()
+                .contains("step")
+        );
+        assert!(
+            command_for("dance", Some("a"), None, None)
+                .unwrap_err()
+                .contains("Unknown")
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_workspace_has_no_runs() {
+        let e = env().await;
+        assert!(e.session.list_runs().await.expect("lists").is_empty());
+        let who = e.session.whoami();
+        assert_eq!(who.device.len(), 64);
+        assert_eq!(who.short, &who.device[..8]);
+    }
+
+    #[tokio::test]
+    async fn run_through_the_first_steps() {
+        let e = env().await;
+        let s = &e.session;
+        let v = s.start_run(DEMO).await.expect("starts");
+        assert_eq!(v.counts, "0 of 6 passed");
+        let run = v.run_id.clone();
+
+        let runs = s.list_runs().await.expect("lists");
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].run_id, run);
+        assert!(runs[0].problem.is_none());
+
+        let v = s
+            .act(&run, "start", Some("freeze"), None, None)
+            .await
+            .expect("start");
+        assert_eq!(v.steps[0].state, "running");
+        let v = s
+            .act(&run, "pass", Some("freeze"), Some("notice sent"), None)
+            .await
+            .expect("pass");
+        assert_eq!(v.counts, "1 of 6 passed");
+        assert_eq!(
+            s.cockpit(&run).await.expect("cockpit").counts,
+            "1 of 6 passed"
+        );
+        let v = s
+            .act(&run, "note", None, Some("run-level note"), None)
+            .await
+            .expect("note");
+        assert_eq!(v.history[0].text, "Note on the run");
+    }
+
+    #[tokio::test]
+    async fn refusals_are_readable() {
+        let e = env().await;
+        let s = &e.session;
+        let run = s.start_run(DEMO).await.expect("starts").run_id;
+        let err = s
+            .act(&run, "start", Some("backup"), None, None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("cannot start yet") && err.contains("freeze"),
+            "{err}"
+        );
+        let err = s
+            .act(&run, "pass", Some("freeze"), None, None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("ready") && err.contains("marked passed"),
+            "{err}"
+        );
+        let err = s
+            .act(&run, "start", Some("nope"), None, None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("nope"), "{err}");
+        let err = s.cockpit("not-a-run").await.unwrap_err();
+        assert!(err.contains("not valid"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn gate_needs_someone_else() {
+        let e = env().await;
+        let s = &e.session;
+        let run = s.start_run(DEMO).await.expect("starts").run_id;
+        for (a, st) in [
+            ("start", "freeze"),
+            ("pass", "freeze"),
+            ("start", "backup"),
+            ("pass", "backup"),
+        ] {
+            s.act(&run, a, Some(st), None, None).await.expect("step");
+        }
+        let err = s
+            .act(
+                &run,
+                "gate_go",
+                Some("go-migrate"),
+                None,
+                Some("looks fine"),
+            )
+            .await
+            .unwrap_err();
+        assert!(err.contains("someone else must decide"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn invite_validates_the_device() {
+        let e = env().await;
+        let s = &e.session;
+        let run = s.start_run(DEMO).await.expect("starts").run_id;
+        let err = s.invite(&run, "xyz", false).await.unwrap_err();
+        assert!(err.contains("64 characters"), "{err}");
+        let other = DeviceKey::generate().device_id().to_hex().to_uppercase();
+        let v = s
+            .invite(&run, &format!(" {other} "), true)
+            .await
+            .expect("invites");
+        assert_eq!(v.participants.len(), 2);
+        assert_eq!(v.participants[1].role, "agent");
+    }
+
+    #[tokio::test]
+    async fn start_run_explains_bad_paths() {
+        let e = env().await;
+        let s = &e.session;
+        assert!(s.start_run("  ").await.unwrap_err().contains("path"));
+        let err = s.start_run("nothing-here.yaml").await.unwrap_err();
+        assert!(err.contains("nothing-here.yaml"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn exported_pack_verifies_offline() {
+        let e = env().await;
+        let s = &e.session;
+        let run = s.start_run(DEMO).await.expect("starts").run_id;
+        s.act(&run, "start", Some("freeze"), None, None)
+            .await
+            .expect("start");
+        let path = s.export_pack(&run).await.expect("exports");
+        assert!(path.ends_with(&format!("evidence-{run}.json")), "{path}");
+        let pack: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("file")).expect("json");
+        let reopened = report::verify_pack(&pack).expect("pack verifies");
+        assert_eq!(reopened.id().to_string(), run);
+    }
+
+    #[tokio::test]
+    async fn damaged_history_shows_in_the_list() {
+        let e = env().await;
+        let s = &e.session;
+        let run = s.start_run(DEMO).await.expect("starts").run_id;
+        // Forget the head this device saw, then remember a different, later one by forging the
+        // saved head file: the device sees the history as "truncated".
+        let heads = s.home.join("heads").join(format!("{run}.json"));
+        let text = std::fs::read_to_string(&heads).expect("head");
+        let forged = text.replacen("\"seq\":1", "\"seq\":9", 1);
+        assert_ne!(text, forged, "head file has an expected shape: {text}");
+        std::fs::write(&heads, forged).expect("write");
+        let runs = s.list_runs().await.expect("lists");
+        assert!(runs[0].problem.is_some());
+        assert!(s.cockpit(&run).await.is_err());
+    }
+}
