@@ -10,6 +10,6 @@ pub mod runbook;
 pub mod state;
 
 pub use ids::{DeviceId, RunId, RunbookId, StepId};
-pub use markdown::{MarkdownError, RunbookDoc};
+pub use markdown::{EditDoc, EditStep, MarkdownError, RunbookDoc};
 pub use runbook::{DefinitionError, FieldDef, FieldKind, Risk, Runbook, StepDef, StepKind};
 pub use state::{InvalidTransition, StepState, Transition};

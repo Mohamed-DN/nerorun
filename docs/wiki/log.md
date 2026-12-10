@@ -124,3 +124,12 @@ system editor. tauri-plugin-dialog used from Rust only; the capability grants th
 fs permission. Old "type a path" start panel removed. Browser demo (mock.js) has the library too.
 Lesson: the preview launcher used a stale serve config on port 8765 serving another folder; serve
 from an absolute root when checking UI changes.
+
+## [2026-12-10] ingest | Phase 7d2, part 1: block editing of Markdown runbooks
+RunbookDoc::to_edit / apply_edit with EditDoc {id, title, revision, agent_max_risk, intro,
+steps: [EditStep {depth, def, command_lang, notes}]}. Parser now keeps each step's notes (all
+but heading, first ```nero block, first other block). apply_edit reuses the exact bytes of the
+front matter, the intro and every step equal to an original one; changed steps are rendered
+canonically, in the file's own line endings. Structure errors (sub-step outside a group) come back
+from parse with the step named. All fixtures: unchanged edit = same bytes; canonical rewrite =
+same runbook.

@@ -116,6 +116,10 @@ struct StepSection {
     line: usize,
     def: StepDef,
     raw: String,
+    /// Everything in the section but its heading, fields block and command block.
+    notes: String,
+    /// The info string of the command block (`sh`, `sql`...).
+    command_lang: String,
 }
 
 #[derive(Clone, Debug)]
@@ -169,6 +173,17 @@ struct Block {
     line: usize,
 }
 
+/// A step section being read.
+struct Pending {
+    level: usize,
+    line: usize,
+    title: String,
+    id: String,
+    raw: String,
+    blocks: Vec<Block>,
+    notes: String,
+}
+
 impl RunbookDoc {
     /// Reads a Markdown runbook. Structure errors are reported here; rule errors (an unknown
     /// dependency, a cycle) by [`RunbookDoc::runbook`].
@@ -189,31 +204,37 @@ impl RunbookDoc {
 
         let mut sections = Vec::new();
         let mut text_raw = String::new();
-        let mut step: Option<(usize, usize, String, String, String, Vec<Block>)> = None;
-        let mut open: Option<(char, usize, String, String, usize)> = None;
+        let mut step: Option<Pending> = None;
+        // An open code block: marker, length, info, body, first line, its raw lines.
+        let mut open: Option<(char, usize, String, String, usize, String)> = None;
 
-        let finish = |step: Option<(usize, usize, String, String, String, Vec<Block>)>,
-                      sections: &mut Vec<Section>|
-         -> Result<(), MarkdownError> {
-            if let Some((level, line, title, id, raw, blocks)) = step {
-                sections.push(Section::Step(Box::new(step_section(
-                    level, line, title, id, raw, blocks,
-                )?)));
-            }
-            Ok(())
-        };
+        let finish =
+            |step: Option<Pending>, sections: &mut Vec<Section>| -> Result<(), MarkdownError> {
+                if let Some(p) = step {
+                    sections.push(Section::Step(Box::new(step_section(p)?)));
+                }
+                Ok(())
+            };
 
         for (i, line) in lines.iter().enumerate().skip(close + 1) {
             let number = i + 1;
             match &mut step {
-                Some((.., raw, _)) => raw.push_str(line),
+                Some(p) => p.raw.push_str(line),
                 None => text_raw.push_str(line),
             }
-            if let Some((marker, len, info, body, start)) = &mut open {
+            if let Some((marker, len, info, body, start, fence_raw)) = &mut open {
+                fence_raw.push_str(line);
                 match fence(line) {
                     Some((m, l, rest)) if m == *marker && l >= *len && rest.is_empty() => {
-                        if let Some((.., blocks)) = &mut step {
-                            blocks.push(Block {
+                        if let Some(p) = &mut step {
+                            // The first ```nero block and the first other block are the step's
+                            // fields and command; any further block is part of its notes.
+                            let is_fields = info == "nero";
+                            let taken = p.blocks.iter().any(|b| (b.info == "nero") == is_fields);
+                            if taken {
+                                p.notes.push_str(fence_raw);
+                            }
+                            p.blocks.push(Block {
                                 info: std::mem::take(info),
                                 body: std::mem::take(body),
                                 line: *start,
@@ -226,27 +247,42 @@ impl RunbookDoc {
                 continue;
             }
             if let Some((marker, len, info)) = fence(line) {
-                open = Some((marker, len, info.to_owned(), String::new(), number));
+                open = Some((
+                    marker,
+                    len,
+                    info.to_owned(),
+                    String::new(),
+                    number,
+                    (*line).to_owned(),
+                ));
                 continue;
             }
             if let Some((level, title, id)) = step_heading(line) {
                 // The heading line belongs to the new section, not the one before.
                 match &mut step {
-                    Some((.., raw, _)) => {
-                        raw.truncate(raw.len() - line.len());
-                    }
-                    None => {
-                        text_raw.truncate(text_raw.len() - line.len());
-                    }
+                    Some(p) => p.raw.truncate(p.raw.len() - line.len()),
+                    None => text_raw.truncate(text_raw.len() - line.len()),
                 }
                 if !text_raw.is_empty() {
                     sections.push(Section::Text(std::mem::take(&mut text_raw)));
                 }
                 finish(step.take(), &mut sections)?;
-                step = Some((level, number, title, id, (*line).to_owned(), Vec::new()));
+                step = Some(Pending {
+                    level,
+                    line: number,
+                    title,
+                    id,
+                    raw: (*line).to_owned(),
+                    blocks: Vec::new(),
+                    notes: String::new(),
+                });
+                continue;
+            }
+            if let Some(p) = &mut step {
+                p.notes.push_str(line);
             }
         }
-        if let Some((.., start)) = open {
+        if let Some((.., start, _)) = open {
             return Err(MarkdownError::Unclosed(start));
         }
         if !text_raw.is_empty() {
@@ -389,14 +425,16 @@ impl RunbookDoc {
     }
 }
 
-fn step_section(
-    level: usize,
-    line: usize,
-    title: String,
-    id: String,
-    raw: String,
-    blocks: Vec<Block>,
-) -> Result<StepSection, MarkdownError> {
+fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
+    let Pending {
+        level,
+        line,
+        title,
+        id,
+        raw,
+        blocks,
+        notes,
+    } = p;
     let fields = match blocks.iter().find(|b| b.info == "nero") {
         Some(block) => serde_norway::from_str::<Option<Fields>>(&block.body)
             .map_err(|e| MarkdownError::Fields {
@@ -427,10 +465,203 @@ fn step_section(
         steps: Vec::new(),
         parent: None,
     };
+    let command_lang = blocks
+        .iter()
+        .find(|b| b.info != "nero")
+        .map(|b| b.info.clone())
+        .unwrap_or_default();
     Ok(StepSection {
         level,
         line,
         def,
         raw,
+        notes: tidy(&notes),
+        command_lang,
     })
+}
+
+/// Notes as the editor shows them: no blank lines around, `\n` line ends.
+fn tidy(notes: &str) -> String {
+    let notes = notes.replace("\r\n", "\n");
+    notes.trim_matches('\n').trim_end().to_owned()
+}
+
+/// A runbook document as the cockpit's editor works on it: the runbook's own fields, the
+/// introduction (Markdown before the first step) and the steps in order. See
+/// [`RunbookDoc::to_edit`] and [`RunbookDoc::apply_edit`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditDoc {
+    pub id: RunbookId,
+    pub title: String,
+    pub revision: u32,
+    #[serde(default)]
+    pub agent_max_risk: Option<Risk>,
+    /// Markdown before the first step, exactly as written.
+    pub intro: String,
+    pub steps: Vec<EditStep>,
+}
+
+/// One step in the editor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditStep {
+    /// 0 for a top-level step, 1 for a sub-step of the group above, and so on.
+    pub depth: usize,
+    /// The step's definition; `steps` and `parent` are ignored (nesting comes from `depth`).
+    pub def: StepDef,
+    /// The language of the command block (`sh`, `sql`, `text`...).
+    #[serde(default)]
+    pub command_lang: String,
+    /// Markdown shown with the step: explanations, tables, images, links.
+    #[serde(default)]
+    pub notes: String,
+}
+
+impl StepSection {
+    fn to_edit(&self) -> EditStep {
+        EditStep {
+            depth: self.level - 2,
+            def: self.def.clone(),
+            command_lang: self.command_lang.clone(),
+            notes: self.notes.clone(),
+        }
+    }
+}
+
+/// The canonical text of one step section.
+fn render_step(step: &EditStep) -> String {
+    let def = &step.def;
+    let fields = Fields {
+        kind: def.kind,
+        risk: def.risk,
+        depends_on: def.depends_on.clone(),
+        exclusive: def.exclusive,
+        distinct_approver: def.distinct_approver,
+        agent: def.agent,
+        agent_override: def.agent_override.clone(),
+        expected: def.expected.clone(),
+        rollback: def.rollback.clone(),
+        fields: def.fields.clone(),
+    };
+    let yaml = serde_norway::to_string(&fields).expect("fields serialize");
+    let yaml = if yaml.trim() == "{}" {
+        String::new()
+    } else {
+        yaml
+    };
+    let title = def.title.replace(['\n', '\r'], " ");
+    let mut text = format!(
+        "{} {} {{#{}}}\n\n```nero\n{yaml}```\n",
+        "#".repeat(2 + step.depth),
+        title.trim(),
+        def.id
+    );
+    if let Some(command) = &def.command {
+        let lang = match step.command_lang.trim() {
+            "" => match def.kind {
+                StepKind::Sql => "sql",
+                StepKind::Shell => "sh",
+                _ => "text",
+            },
+            lang => lang,
+        };
+        let fence = if command.contains("```") {
+            "~~~~"
+        } else {
+            "```"
+        };
+        let _ = write!(
+            text,
+            "\n{fence}{lang}\n{}\n{fence}\n",
+            command.trim_end_matches('\n')
+        );
+    }
+    let notes = tidy(&step.notes);
+    if !notes.is_empty() {
+        let _ = write!(text, "\n{notes}\n");
+    }
+    text.push('\n');
+    text
+}
+
+impl RunbookDoc {
+    /// The document as the editor shows it.
+    pub fn to_edit(&self) -> EditDoc {
+        let intro = match self.sections.first() {
+            Some(Section::Text(raw)) => raw.clone(),
+            _ => String::new(),
+        };
+        EditDoc {
+            id: self.front.id,
+            title: self.front.title.clone(),
+            revision: self.front.revision,
+            agent_max_risk: self.front.agent_max_risk,
+            intro,
+            steps: self.steps().map(StepSection::to_edit).collect(),
+        }
+    }
+
+    /// The document after the editor's changes. What did not change keeps its exact bytes: the
+    /// front matter, the introduction, and every step equal to one of this document's steps.
+    /// Changed or new steps are written in the canonical layout. Fails on a structure the
+    /// Markdown form cannot hold (for example a sub-step under a step that is not a group).
+    pub fn apply_edit(&self, edit: &EditDoc) -> Result<RunbookDoc, MarkdownError> {
+        let front = Front {
+            id: edit.id,
+            title: edit.title.clone(),
+            revision: edit.revision,
+            agent_max_risk: edit.agent_max_risk,
+        };
+        // Rewritten parts follow the line endings the file already uses.
+        let crlf = self.front_raw.contains("\r\n");
+        let eol = |s: String| {
+            if crlf {
+                s.replace("\r\n", "\n").replace('\n', "\r\n")
+            } else {
+                s
+            }
+        };
+        let unchanged_front = self.front.id == front.id
+            && self.front.title == front.title
+            && self.front.revision == front.revision
+            && self.front.agent_max_risk == front.agent_max_risk;
+        let mut text = if unchanged_front {
+            self.front_raw.clone()
+        } else {
+            let yaml = serde_norway::to_string(&front).expect("front matter serializes");
+            eol(format!("---\n{yaml}---\n"))
+        };
+        text.push_str(&edit.intro);
+        if !edit.intro.is_empty() && !edit.intro.ends_with('\n') {
+            text.push('\n');
+        }
+        let originals: Vec<&StepSection> = self.steps().collect();
+        let last = edit.steps.len().saturating_sub(1);
+        for (i, step) in edit.steps.iter().enumerate() {
+            let mut clean = step.clone();
+            clean.def.steps.clear();
+            clean.def.parent = None;
+            let same = originals
+                .iter()
+                .find(|o| o.def.id == clean.def.id && o.to_edit() == clean);
+            match same {
+                Some(original) => text.push_str(&original.raw),
+                None => {
+                    let rendered = eol(render_step(&clean));
+                    // The last step of a file ends without a trailing blank line.
+                    text.push_str(if i == last {
+                        rendered
+                            .strip_suffix(if crlf { "\r\n" } else { "\n" })
+                            .unwrap_or(&rendered)
+                    } else {
+                        &rendered
+                    });
+                }
+            }
+            // A section that did not end with a line break would glue the next heading on.
+            if i != last && !text.ends_with('\n') {
+                text.push('\n');
+            }
+        }
+        Self::parse(&text)
+    }
 }
