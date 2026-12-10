@@ -4,6 +4,17 @@
   "description": "A NERORUN runbook: a titled, versioned tree of steps.",
   "type": "object",
   "properties": {
+    "agent_max_risk": {
+      "description": "The highest risk at which an AI agent may execute a step marked `agent: true` (default\n`medium`). A step above it needs `agent_override` with a reason.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Risk"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "id": {
       "description": "UUID that identifies this runbook across all its revisions. Keep it when you edit the file.",
       "$ref": "#/$defs/RunbookId"
@@ -55,6 +66,13 @@
         "agent": {
           "description": "An AI agent participant may execute this step (start, pass, fail, retry). Agents can never\ndecide gates, skip, cancel or invite, whatever this flag says.",
           "type": "boolean"
+        },
+        "agent_override": {
+          "description": "Allows `agent: true` on this step above the runbook's `agent_max_risk`. Write why: it is\nshown to the operator and kept in every run of this revision.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "command": {
           "description": "The command or statement shown to the operator. NERORUN never executes it.",

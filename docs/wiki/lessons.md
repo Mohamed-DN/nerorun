@@ -21,3 +21,6 @@ Each lesson names the check that now catches it, when there is one.
   sync test must make every device go through the case (see the interrupted-sync test).
 - **"Already in the mailbox" must count only intact copies.** Otherwise a forged copy with the same
   hash makes a device drop its genuine event.
+- **New rules on the runbook must not break stored runs.** Replay re-validates `RunCreated`, so an
+  authoring rule goes in `from_yaml` (`check_agent_risk`), not in `validate`. New optional fields
+  use `skip_serializing_if` so runbook hashes and golden fixtures do not change.

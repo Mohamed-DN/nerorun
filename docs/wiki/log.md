@@ -40,3 +40,7 @@ WASM verifier, iroh, canvas that tidies drawings).
 `RevokeParticipant` / `ParticipantRevoked`, creator only, never itself, reason required, no
 re-invite; refused live, on replay and through sync; `nero run revoke <run> <short id>`; cockpit,
 timeline and glossary. 159 tests. The train runs from docs/plan/phases.md.
+
+## [2026-12-10] ingest | Phase 2: risk ceiling for agents
+`agent_max_risk` (default medium) and `agent_override: <why>`; checked when a runbook is loaded,
+not on stored runs, so old histories stay valid. Schema regenerated. 162 tests.

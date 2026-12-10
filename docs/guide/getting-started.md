@@ -190,6 +190,23 @@ An AI agent gets its own identity and the **agent** role. It may execute only th
 marks `agent: true` (in the demo: `verify`, a read-only row count) and add notes. Gates, skips,
 cancellations and invitations stay with people; the engine refuses them, live and on replay.
 
+Agents are also capped by risk. By default a step marked `agent: true` may be at most `medium`
+risk; the runbook can change the ceiling (`agent_max_risk: low` or `high`), and a single step above
+it can be allowed only with a written reason, kept in every run:
+
+```yaml
+agent_max_risk: medium
+steps:
+  - id: rotate-logs
+    title: Rotate the demo logs
+    kind: shell
+    risk: high
+    agent: true
+    agent_override: rehearsed weekly on the drill host
+```
+
+The rule applies when a runbook is loaded; runs recorded before it existed still open.
+
 ```sh
 cargo build --release -p nero-mcp
 AGENT=$(nero-mcp --home ./agent-home --whoami)     # creates the agent's key

@@ -80,6 +80,10 @@ pub struct StepDef {
     /// decide gates, skip, cancel or invite, whatever this flag says.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
+    /// Allows `agent: true` on this step above the runbook's `agent_max_risk`. Write why: it is
+    /// shown to the operator and kept in every run of this revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_override: Option<String>,
     /// The command or statement shown to the operator. NERORUN never executes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
@@ -111,6 +115,10 @@ pub struct Runbook {
     pub title: String,
     /// Revision number; raise it when you change the steps so older runs stay tied to what they ran.
     pub revision: u32,
+    /// The highest risk at which an AI agent may execute a step marked `agent: true` (default
+    /// `medium`). A step above it needs `agent_override` with a reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_max_risk: Option<Risk>,
     /// The steps, in the order they are shown.
     pub steps: Vec<StepDef>,
 }
@@ -135,6 +143,10 @@ pub enum DefinitionError {
     ChildrenOutsideGroup(StepId),
     #[error("step `{step}` names `{parent}` as its group, but `{parent}` is not a group")]
     ParentNotAGroup { step: StepId, parent: StepId },
+    #[error(
+        "step `{step}` is `{risk:?}` risk and marked `agent: true`, above `agent_max_risk: {max:?}`; lower the risk, remove `agent`, or add `agent_override: <why>`"
+    )]
+    AgentAboveRisk { step: StepId, risk: Risk, max: Risk },
 }
 
 impl Runbook {
@@ -157,6 +169,7 @@ impl Runbook {
         let authored = std::mem::take(&mut rb.steps);
         flatten(authored, None, &mut rb.steps)?;
         rb.validate()?;
+        rb.check_agent_risk()?;
         Ok(rb)
     }
 
@@ -217,6 +230,31 @@ impl Runbook {
         }
         if let Some(cycle) = self.find_cycle() {
             return Err(DefinitionError::Cycle(cycle));
+        }
+        Ok(())
+    }
+
+    /// The ceiling for agent steps: `agent_max_risk`, or `medium` when the runbook does not say.
+    pub fn agent_max_risk(&self) -> Risk {
+        self.agent_max_risk.unwrap_or(Risk::Medium)
+    }
+
+    /// Authoring rule, checked when a runbook is loaded from a file, not on stored runs: an agent
+    /// step above the ceiling needs a written override.
+    pub fn check_agent_risk(&self) -> Result<(), DefinitionError> {
+        let max = self.agent_max_risk();
+        for s in &self.steps {
+            let overridden = s
+                .agent_override
+                .as_deref()
+                .is_some_and(|w| !w.trim().is_empty());
+            if s.agent && s.risk > max && !overridden {
+                return Err(DefinitionError::AgentAboveRisk {
+                    step: s.id.clone(),
+                    risk: s.risk,
+                    max,
+                });
+            }
         }
         Ok(())
     }
