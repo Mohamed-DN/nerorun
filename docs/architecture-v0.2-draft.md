@@ -1,4 +1,7 @@
-# NERORUN — Architecture v0.2 (DRAFT, under discussion)
+# NERORUN — Architecture v0.2 (DRAFT, historical)
+
+> The code as it exists today is described in [architecture.md](architecture.md). This draft keeps
+> the original proposal and the parts not built yet (documents, search, CRDT sync, plugins).
 
 Date: 2026-12-09. Nothing here is decided until it becomes an ADR in `docs/adr/`.
 Every library named below is a **candidate** pending license and threat review.

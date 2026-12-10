@@ -126,6 +126,14 @@ impl<P: Serialize> EventLog<P> {
     }
 
     pub fn append(&mut self, key: &DeviceKey, payload: P, at: Timestamp) -> &SignedEvent<P> {
+        let event = self.seal(key, payload, at);
+        self.events.push(event);
+        self.events.last().expect("just pushed")
+    }
+
+    /// Signs `payload` as the next event of this log without adding it, so a caller can check it
+    /// (for example apply it to derived state) before committing it with [`EventLog::push`].
+    pub fn seal(&self, key: &DeviceKey, payload: P, at: Timestamp) -> SignedEvent<P> {
         let mut event = SignedEvent {
             seq: self.events.len() as u64 + 1,
             prev: self.events.last().map(|e| e.hash.clone()),
@@ -137,8 +145,23 @@ impl<P: Serialize> EventLog<P> {
         };
         event.hash = event.compute_hash();
         event.signature = key.sign_hex(&event.hash);
+        event
+    }
+
+    /// Adds an event sealed for this position. Refuses one that does not continue the log.
+    pub fn push(&mut self, event: SignedEvent<P>) -> Result<&SignedEvent<P>, ChainError> {
+        let expected = self.events.len() as u64 + 1;
+        if event.seq != expected {
+            return Err(ChainError::Gap {
+                expected,
+                found: event.seq,
+            });
+        }
+        if event.prev.as_deref() != self.events.last().map(|e| e.hash.as_str()) {
+            return Err(ChainError::BrokenLink { seq: event.seq });
+        }
         self.events.push(event);
-        self.events.last().expect("just pushed")
+        Ok(self.events.last().expect("just pushed"))
     }
 
     pub fn events(&self) -> &[SignedEvent<P>] {

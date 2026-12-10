@@ -1,61 +1,122 @@
 # NERORUN
 
-> Provisional name. Status: **M1 — provable runbook core** (CLI, MCP server for AI agents, desktop
-> cockpit; no sync yet).
+Run critical procedures so that what happened can be **proven**, by people and by AI agents.
 
-A local-first workspace to **write, code, organize knowledge and execute controlled procedures**
-(runbooks), built in Rust.
+NERORUN is a local-first workspace, written in Rust, for executing runbooks: database
+migrations, releases, cutovers, incident playbooks. Every action is an event signed by the
+device that recorded it and chained to the one before. Months later, anyone can check who did
+what, in which order, under which rules, from one file, without trusting a server.
 
-- Your files belong to you: plain Markdown/YAML on disk is the source of truth.
-- Every runbook action is a signed, hash-chained event: what happened can be **proven**.
-- AI is an authorized collaborator, bound to approved procedures — not the owner of your memory.
-- Works fully offline; multi-device sync is optional, real-time, and needs no mandatory server.
+> Provisional name. Status: **milestone M1 done** — engine, CLI, MCP server for AI agents and a
+> desktop cockpit, all working offline on one machine. Multi-device sync (M2) is next.
+
+## What it does today
+
+- **Provable runs.** Every start, pass, failure, retry, skip, gate decision and note is an
+  ed25519-signed, BLAKE3 hash-chained event. Opening a run replays it and re-checks every rule,
+  so a history edited behind the engine's back does not open, even with valid signatures.
+- **Gates with a real second pair of eyes.** A go / no-go decision must come from someone who
+  ran none of the steps before it. The engine enforces it; the UI cannot get around it.
+- **Steps and sub-steps.** Runbooks are trees: a group holds sub-steps to any depth, passes when
+  all of them pass, and shares its dependencies with everything inside it.
+- **AI agents as constrained participants.** An agent gets its own key and may only run the
+  steps a runbook marks `agent: true`, plus add notes. Gates, skips and cancellations stay human.
+  Agents connect through an MCP server.
+- **Honest about the unknown.** A step that was running when the app closed is shown as "outcome
+  unknown" until a person checks; nothing is ever marked passed on its own.
+- **Evidence pack.** One JSON file per run that an auditor re-verifies with `nero pack verify`.
+- **Desktop cockpit.** Step tree, the current step with its command and actions, and the signed
+  history side by side. Light, dark and high-contrast themes, with custom colours that are
+  contrast-checked.
+- **Your files stay yours.** Runbooks are plain YAML in your folder; the database is a log.
 
 ## Try it
 
+Requires Rust 1.100 (pinned in `rust-toolchain.toml`).
+
 ```sh
 cargo build --release -p nero
-nero init
-nero run start fixtures/synthetic/db-migration.yaml
+nero init                                                  # this folder becomes a workspace
+nero run start fixtures/synthetic/db-migration.yaml        # prints the run id
+nero step start <run> freeze && nero step pass <run> freeze
+nero run status <run>                                      # tree with outline numbers
+nero run export <run> -o evidence.json && nero pack verify evidence.json
+```
+
+Open the same workspace in the cockpit:
+
+```sh
+cargo run --release -p nero-desktop -- .
+```
+
+Let an AI agent help, through MCP (details in the guide):
+
+```sh
+cargo run --release -p nero-mcp -- --workspace . --home ../agent-home --whoami   # its device id, to invite it
 ```
 
 Full walkthrough: [docs/guide/getting-started.md](docs/guide/getting-started.md).
 
-## Workspace
+## How it is built
+
+```
+ nero (CLI)      nero-desktop (Tauri 2)      nero-mcp (AI agents)
+      └──────────────────┼──────────────────────────┘
+                   nero-workspace          folder, device identity, head checks
+          ┌──────────────┼──────────────┐
+     nero-runbook     nero-log      nero-store       engine · signed log · Turso
+          └──────┬───────┘
+             nero-core                    ids, runbook tree + DAG, step states
+```
+
+The apps hold no rules: they ask the engine what is allowed and show the answer, so every rule
+applies equally to the CLI, the cockpit, AI agents and replay. Details in
+[docs/architecture.md](docs/architecture.md).
 
 | Crate | Role |
 |---|---|
-| `crates/nero-core` | Identifiers, runbook definitions (validated DAG), step state machine |
-| `crates/nero-log` | Signed (ed25519), hash-chained (BLAKE3), append-only event log |
-| `crates/nero-runbook` | Engine: commands → events → state by replay; gates, retries, evidence pack |
-| `crates/nero-store` | Append-only persistence behind a `Store` trait: Turso Database + in-memory |
+| `crates/nero-core` | Identifiers, runbook definitions (validated tree and DAG), step state machine |
+| `crates/nero-log` | Signed (ed25519), hash-chained (BLAKE3), append-only event log; truncation and fork detection |
+| `crates/nero-runbook` | Engine: commands → events → state by replay; gates, groups, agents, evidence pack |
+| `crates/nero-store` | Append-only persistence behind a `Store` trait: Turso Database and in-memory |
 | `crates/nero-workspace` | A workspace folder: `.nero/` store, device identity, run loading with head checks |
 | `apps/nero` | Command line |
-| `apps/nero-mcp` | MCP server: lets an AI agent act on runs as a constrained, signed participant |
-| `apps/nero-desktop` | Desktop run cockpit (Tauri 2): step tree, current step, signed history, colour themes |
+| `apps/nero-mcp` | MCP server: an AI agent acts on runs as a constrained, signed participant |
+| `apps/nero-desktop` | Desktop run cockpit (Tauri 2, static HTML/JS, strict CSP) |
+
+## Roadmap
+
+| Milestone | Scope | State |
+|---|---|---|
+| M1 | Provable runbook core: engine, signed log, gates, evidence pack, CLI; agents via MCP; sub-steps; desktop cockpit | Done |
+| M2 | Multi-device sync of run histories: missing events exchanged peer to peer, conflicting facts shown to a person, always-on node or zero-cost mailbox | Next |
+| M3 | Documents and knowledge: Markdown notes, search, links, CRDT editing | Planned |
+| Later | Ideas with a first assessment, not scheduled | [docs/ideas.md](docs/ideas.md) |
 
 ## Documents
 
 | Document | What it is |
 |---|---|
-| [docs/adr/](docs/adr/) | Architecture decisions (0001–0007) |
+| [docs/guide/getting-started.md](docs/guide/getting-started.md) | Build, run a procedure, write runbooks, connect an AI agent |
+| [docs/architecture.md](docs/architecture.md) | The architecture as built: crates, engine loop, data model, rules, trust boundaries |
+| [docs/adr/](docs/adr/) | Architecture decisions (0001–0008) |
 | [docs/design/ui-direction.md](docs/design/ui-direction.md) | Visual direction, tokens, themes and the anti-slop rules the UI follows |
-| [docs/superpowers/plans/](docs/superpowers/plans/) | Implementation plans |
-| [docs/architecture-v0.2-draft.md](docs/architecture-v0.2-draft.md) | Rust-first architecture |
-| [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design |
-| [docs/deployment-modes-draft.md](docs/deployment-modes-draft.md) | With an always-on node, or zero-cost mailbox on storage you already have |
-| [docs/networking-draft.md](docs/networking-draft.md) | Built-in mesh + own domain / VPN / LAN on-ramps |
-| [docs/research/unmet-problems.md](docs/research/unmet-problems.md) | Real problems no app solves today |
-| [docs/research/reliability-and-sync.md](docs/research/reliability-and-sync.md) | Production sync systems, security, reliability stack |
-| [docs/masterplan-v0.1.md](docs/masterplan-v0.1.md) | Original masterplan (Italian) |
+| [docs/ideas.md](docs/ideas.md) | Ideas to improve later, with a first assessment |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open |
-| [docs/ideas.md](docs/ideas.md) | Ideas to improve later (not planned yet) |
+| [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design (M2) |
+| [docs/deployment-modes-draft.md](docs/deployment-modes-draft.md) | With an always-on node, or a zero-cost mailbox on storage you already have |
+| [docs/networking-draft.md](docs/networking-draft.md) | Built-in mesh plus own domain / VPN / LAN on-ramps |
+| [docs/architecture-v0.2-draft.md](docs/architecture-v0.2-draft.md) | The original Rust-first proposal, including parts not built yet |
+| [docs/research/](docs/research/) | Research on unmet problems, sync systems, security and reliability |
+| [docs/superpowers/plans/](docs/superpowers/plans/) | Implementation plans |
+| [docs/masterplan-v0.1.md](docs/masterplan-v0.1.md) | Original masterplan (Italian) |
 
 ## Rules for this repository
 
 - No real company data, ever. Fixtures are synthetic.
 - No dependency is "approved" before a license and threat review (`cargo deny` in CI).
 - No performance claim without a published, reproducible benchmark.
+- CI must pass on Linux, Windows and macOS: format, clippy with warnings as errors, all tests.
 
 ## License
 

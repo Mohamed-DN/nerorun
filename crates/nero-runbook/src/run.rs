@@ -73,13 +73,14 @@ impl Run {
         at: Timestamp,
     ) -> Result<&SignedEvent<RunEvent>, RunError> {
         let payload = self.state.decide(key.device_id(), command)?;
-        // Apply to copies first so that the log and the state can never disagree.
-        let mut log = self.log.clone();
+        // Sign the event, apply it to a copy of the state, and only then commit both, so that the
+        // log and the state can never disagree. The log itself is never copied.
+        let event = self.log.seal(key, payload, at);
         let mut state = self.state.clone();
-        state.apply(log.append(key, payload, at))?;
-        self.log = log;
+        state.apply(&event)?;
+        let event = self.log.push(event)?;
         self.state = state;
-        Ok(self.log.events().last().expect("just appended"))
+        Ok(event)
     }
 
     pub fn state(&self) -> &RunState {

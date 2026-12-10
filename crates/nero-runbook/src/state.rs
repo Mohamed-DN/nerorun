@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use jiff::Timestamp;
 use nero_core::{DeviceId, RunId, Runbook, StepDef, StepId, StepKind, StepState, Transition};
 use nero_log::SignedEvent;
@@ -105,6 +107,12 @@ pub struct RunState {
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
+    /// Position of each step in `steps`, and the positions of each group's direct sub-steps.
+    /// Built once from the runbook; `steps` never changes order.
+    #[serde(skip)]
+    index: HashMap<StepId, usize>,
+    #[serde(skip)]
+    children: HashMap<StepId, Vec<usize>>,
 }
 
 impl RunState {
@@ -167,11 +175,24 @@ impl RunState {
             agents: Vec::new(),
             steps,
             cancelled: None,
+            index: HashMap::new(),
+            children: HashMap::new(),
         }
+        .indexed()
+    }
+
+    fn indexed(mut self) -> Self {
+        for (i, s) in self.steps.iter().enumerate() {
+            self.index.insert(s.def.id.clone(), i);
+            if let Some(p) = &s.def.parent {
+                self.children.entry(p.clone()).or_default().push(i);
+            }
+        }
+        self
     }
 
     pub fn step(&self, id: &StepId) -> Option<&StepView> {
-        self.steps.iter().find(|s| &s.def.id == id)
+        self.index.get(id).map(|&i| &self.steps[i])
     }
 
     /// Steps as a tree, in reading order: every group followed by its sub-steps, each with an
@@ -229,10 +250,10 @@ impl RunState {
     }
 
     fn step_mut(&mut self, id: &StepId) -> Result<&mut StepView, RunError> {
-        self.steps
-            .iter_mut()
-            .find(|s| &s.def.id == id)
-            .ok_or_else(|| RunError::UnknownStep(id.clone()))
+        match self.index.get(id) {
+            Some(&i) => Ok(&mut self.steps[i]),
+            None => Err(RunError::UnknownStep(id.clone())),
+        }
     }
 
     /// Dependencies of `step` that have not passed. Skipped does not count as passed.
@@ -258,9 +279,11 @@ impl RunState {
     }
 
     fn children_of(&self, group: &StepId) -> impl Iterator<Item = &StepView> {
-        self.steps
-            .iter()
-            .filter(move |s| s.def.parent.as_ref() == Some(group))
+        self.children
+            .get(group)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.steps[i])
     }
 
     /// The state of a group, derived from its direct sub-steps (which are derived first).

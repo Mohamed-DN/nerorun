@@ -117,6 +117,27 @@ reopening never marks a running step as passed. Every rule is re-checked when a 
 history written around the engine does not open either, and each device notices if the newest
 events of a run it has seen were deleted.
 
+## Open the cockpit (desktop)
+
+```sh
+cargo run --release -p nero-desktop -- path/to/workspace   # or no argument: the current folder
+```
+
+The window shows the steps as a tree on the left (sub-steps indented, numbered `5.1`, `5.2`), the
+current step in the middle with its command, expected result, rollback and the actions this device
+may take now, and the signed history on the right. Every button asks the engine first, so the
+cockpit offers exactly what the CLI would accept. "Export evidence pack" writes the same file as
+`nero run export`.
+
+**Colours** (top right) switches between Film (light), Night (dark), High contrast or the system
+setting, and lets you pick the proof colour (passed, verified) and the attention colour (running,
+failed). The panel checks contrast and says when a colour would be hard to read. Choices stay on
+this device.
+
+To look at the interface without building the app, serve `apps/nero-desktop/ui/` with any static
+file server and open it in a browser: a built-in demo run stands in for the backend
+(`?demo=gate` shows the approver's side).
+
 ## Let an AI agent help (MCP)
 
 An AI agent gets its own identity and the **agent** role. It may execute only the steps a runbook

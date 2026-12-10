@@ -180,3 +180,28 @@ fn uppercase_signatures_and_authors_are_refused() {
     upper["author"] = value["author"].as_str().unwrap().to_uppercase().into();
     assert!(serde_json::from_value::<nero_log::SignedEvent<String>>(upper).is_err());
 }
+
+#[test]
+fn a_sealed_event_is_added_only_at_its_own_position() {
+    let key = DeviceKey::generate();
+    let mut log: EventLog<String> = EventLog::new();
+    let first = log.seal(&key, "a".into(), at(1));
+    let stale = log.seal(&key, "stale".into(), at(1));
+    log.push(first).unwrap();
+    // Sealed for position 1, which is now taken.
+    assert!(matches!(
+        log.push(stale),
+        Err(ChainError::Gap {
+            expected: 2,
+            found: 1
+        })
+    ));
+    let mut forged = log.seal(&key, "b".into(), at(2));
+    forged.prev = Some("0".repeat(64));
+    assert!(matches!(
+        log.push(forged),
+        Err(ChainError::BrokenLink { seq: 2 })
+    ));
+    log.push(log.seal(&key, "b".into(), at(2))).unwrap();
+    assert!(verify(log.events()).is_ok());
+}
