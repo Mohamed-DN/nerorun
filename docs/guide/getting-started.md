@@ -202,6 +202,8 @@ file server and open it in a browser: a built-in demo run stands in for the back
 
 Using VS Code? See [the VS Code guide](vscode.md) (schema validation, MCP setup, tasks).
 
+Prefer Markdown to YAML? See [runbooks in Markdown](markdown-runbooks.md).
+
 An AI agent gets its own identity and the **agent** role. It may execute only the steps a runbook
 marks `agent: true` (in the demo: `verify`, a read-only row count) and add notes. Gates, skips,
 cancellations and invitations stay with people; the engine refuses them, live and on replay.

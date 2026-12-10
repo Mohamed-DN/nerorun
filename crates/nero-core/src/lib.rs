@@ -5,9 +5,11 @@
 //! code can run unchanged inside deterministic simulations.
 
 pub mod ids;
+pub mod markdown;
 pub mod runbook;
 pub mod state;
 
 pub use ids::{DeviceId, RunId, RunbookId, StepId};
+pub use markdown::{MarkdownError, RunbookDoc};
 pub use runbook::{DefinitionError, Risk, Runbook, StepDef, StepKind};
 pub use state::{InvalidTransition, StepState, Transition};

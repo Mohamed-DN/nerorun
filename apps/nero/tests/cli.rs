@@ -343,3 +343,32 @@ fn sync_warns_when_a_participant_has_no_mailbox_key() {
     let sent = laptop.ok(&["sync", mailbox.to_str().unwrap()]);
     assert!(sent.contains("NOT ENCRYPTED"), "{sent}");
 }
+
+#[test]
+fn markdown_runbooks_validate_start_and_convert_both_ways() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("migration.md"),
+        include_str!("../../../fixtures/synthetic/db-migration.md"),
+    )
+    .unwrap();
+    env.ok(&["validate", "migration.md"]);
+    let run = env.ok(&["run", "start", "migration.md", "--quiet"]);
+    let status = env.ok(&["run", "status", run.trim()]);
+    assert!(status.contains("Take full backup"), "{status}");
+
+    env.ok(&["convert", "migration.yaml", "-o", "converted.md"]);
+    env.ok(&["validate", "converted.md"]);
+    env.ok(&["convert", "converted.md", "-o", "back.yaml"]);
+    env.ok(&["validate", "back.yaml"]);
+
+    std::fs::write(env.path().join("broken.md"), "## no front matter {#a}\n").unwrap();
+    let err = env
+        .nero(&["validate", "broken.md"])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8(err.stderr).unwrap();
+    assert!(stderr.contains("front matter"), "{stderr}");
+}

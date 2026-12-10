@@ -111,6 +111,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 |---|---|
 | [docs/guide/getting-started.md](docs/guide/getting-started.md) | Build, run a procedure, write runbooks, connect an AI agent |
 | [docs/guide/vscode.md](docs/guide/vscode.md) | Runbook schema (validation, autocomplete), AI agent through VS Code MCP, tasks |
+| [docs/guide/markdown-runbooks.md](docs/guide/markdown-runbooks.md) | Writing runbooks in Markdown: layout, round trip, `nero convert` |
 | [docs/architecture.md](docs/architecture.md) | The architecture as built: crates, engine loop, data model, rules, trust boundaries |
 | [docs/roadmap.md](docs/roadmap.md) | What comes next, M2 to M5: device revocation, encrypted post-quantum mailbox, evidence for SOC 2 and DORA, live sync, a canvas that tidies hand-drawn architectures |
 | [docs/evaluation/2026-12-universal-workspace.md](docs/evaluation/2026-12-universal-workspace.md) | Which ideas of the "universal workspace" proposal are accepted, changed, deferred or rejected, and why |

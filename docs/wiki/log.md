@@ -94,3 +94,10 @@ encrypted mailbox passed.
 `Proof::{AgentDeclared, Declared, Confirmed}` from `RunState::proof`; timeline ends with "What this
 record proves"; `nero run status` marks confirmed and agent-declared outcomes. Golden timelines
 are a view: `NERO_WRITE_TIMELINES=1` rewrites them from unchanged events.
+
+## [2026-12-10] ingest | Phase 7b: Markdown runbooks with round-trip
+nero_core::RunbookDoc: front matter + `## Title {#id}` steps + ```nero field block + first other
+code block as command; line-based parser (no dependency), aware of code fences. `render()` gives
+the exact bytes back (CRLF too); `from_runbook` writes the canonical layout; all YAML fixtures
+survive YAML -> Markdown -> model. `Runbook::from_authored` is the one checking path for every
+format; `to_authored_yaml` nests sub-steps again. CLI: `.md` runbooks everywhere, `nero convert`.

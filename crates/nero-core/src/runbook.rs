@@ -164,8 +164,32 @@ impl Runbook {
     /// Nested `steps:` of groups are flattened: every step becomes a top-level entry, children
     /// right after their group and naming it as `parent`. The flat form is what runs record.
     pub fn from_yaml(src: &str) -> Result<Self, DefinitionError> {
-        let mut rb: Runbook =
+        let rb: Runbook =
             serde_norway::from_str(src).map_err(|e| DefinitionError::Parse(e.to_string()))?;
+        Self::from_authored(rb)
+    }
+
+    /// The runbook as an author writes it in YAML: sub-steps nested under their group again.
+    pub fn to_authored_yaml(&self) -> String {
+        fn children(all: &[StepDef], parent: Option<&StepId>) -> Vec<StepDef> {
+            all.iter()
+                .filter(|s| s.parent.as_ref() == parent)
+                .map(|s| {
+                    let mut s = s.clone();
+                    s.parent = None;
+                    s.steps = children(all, Some(&s.id));
+                    s
+                })
+                .collect()
+        }
+        let mut authored = self.clone();
+        authored.steps = children(&self.steps, None);
+        serde_norway::to_string(&authored).expect("a runbook serializes")
+    }
+
+    /// Checks a runbook as an author wrote it (sub-steps nested under their group) and flattens
+    /// it. The one path every file format goes through.
+    pub fn from_authored(mut rb: Runbook) -> Result<Self, DefinitionError> {
         let authored = std::mem::take(&mut rb.steps);
         flatten(authored, None, &mut rb.steps)?;
         rb.validate()?;

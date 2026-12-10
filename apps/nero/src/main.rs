@@ -49,6 +49,12 @@ enum Cmd {
     Validate { file: PathBuf },
     /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
     Schema,
+    /// Write a runbook in the other format: YAML to Markdown, Markdown to YAML.
+    Convert {
+        file: PathBuf,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Runs: start, list, status, verify, export, report.
     #[command(subcommand)]
     Run(RunCmd),
@@ -246,6 +252,21 @@ async fn main() -> Result<()> {
             );
         }
         Cmd::Schema => print!("{}", nero_core::Runbook::authoring_schema()),
+        Cmd::Convert { file, output } => {
+            let runbook = nero_workspace::read_runbook(&file)?;
+            let text = if nero_workspace::is_markdown(&file) {
+                runbook.to_authored_yaml()
+            } else {
+                nero_core::RunbookDoc::from_runbook(&runbook).render()
+            };
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, text).into_diagnostic()?;
+                    println!("written to {}", path.display());
+                }
+                None => print!("{text}"),
+            }
+        }
         Cmd::Validate { file } => {
             let rb = read_runbook(&file)?;
             println!(

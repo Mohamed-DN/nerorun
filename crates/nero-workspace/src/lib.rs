@@ -68,6 +68,13 @@ pub enum Error {
         #[source]
         source: DefinitionError,
     },
+    #[error("{} is not a valid Markdown runbook", .path.display())]
+    #[diagnostic(help("see docs/guide/markdown-runbooks.md for the layout"))]
+    Markdown {
+        path: PathBuf,
+        #[source]
+        source: nero_core::MarkdownError,
+    },
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error("{what} is {size} bytes, more than the {max} allowed")]
@@ -120,10 +127,28 @@ pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
         path: path.to_path_buf(),
         source,
     })?;
+    if is_markdown(path) {
+        return nero_core::RunbookDoc::parse(&src)
+            .map_err(|source| Error::Markdown {
+                path: path.to_path_buf(),
+                source,
+            })?
+            .runbook()
+            .map_err(|source| Error::Runbook {
+                path: path.to_path_buf(),
+                source,
+            });
+    }
     Runbook::from_yaml(&src).map_err(|source| Error::Runbook {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Whether a runbook file is Markdown (`.md`, `.markdown`) rather than YAML.
+pub fn is_markdown(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("md") || x.eq_ignore_ascii_case("markdown"))
 }
 
 #[derive(Debug)]
