@@ -562,8 +562,8 @@ body.resizing { cursor: col-resize; user-select: none; }
   .side-stack > .rail-col, .side-stack > .hist-col { flex: 1 1 0; min-height: 80px; max-width: none; min-width: 0; overflow-y: auto;
     overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 10px 16px; }
   .hsplitter { display: block; flex: 0 0 14px; cursor: row-resize; position: relative; touch-action: none; outline: none; }
-  .hsplitter::after { content: ""; position: absolute; left: 10px; right: 10px; top: 6px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0.12; transition: opacity 120ms; }
-  .hsplitter:hover::after, .hsplitter.dragging::after { opacity: 0.3; }
+  .hsplitter::after { content: ""; position: absolute; left: 10px; right: 10px; top: 6px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0.2; transition: opacity 120ms; }
+  .hsplitter:hover::after, .hsplitter.dragging::after { opacity: 0.45; }
   .hsplitter:focus-visible::after { opacity: 0.6; }
   .pane-bar { display: flex; flex-direction: row; gap: 8px; align-self: stretch; justify-content: flex-start; margin: 8px 0 24px; padding: 8px 10px; }
 }
@@ -706,3 +706,26 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 @media (max-width: 700px) { .step-nav-text { display: none; } }
 /* A quiet button that starts a row lines its text up with the text above it. */
 .actions .btn-row > .btn-quiet:first-child { margin-left: -12px; }
+
+/* Passed steps crossed out (Layout > Cross out passed steps): a thin line in the proof colour, at
+   half strength so the title stays readable; it draws itself across when the step has just passed. */
+.strike-passed .rail-item.s-passed .rail-title-text {
+  background-image: linear-gradient(color-mix(in oklch, var(--accent) 70%, transparent), color-mix(in oklch, var(--accent) 70%, transparent));
+  background-repeat: no-repeat; background-position: 0 58%; background-size: 100% 1.5px;
+  color: color-mix(in oklch, var(--text), var(--muted) 45%);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.strike-passed .rail-item.s-passed .rail-title-text.just-passed { animation: strike-draw .45s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes strike-draw { from { background-size: 0 1.5px; } to { background-size: 100% 1.5px; } }
+@media (prefers-reduced-motion: reduce) { .strike-passed .rail-item.s-passed .rail-title-text.just-passed { animation: none; } }
+
+/* Come back here: a personal marker */
+.rail-flag { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--signal-text); }
+.flag-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13.5px; color: var(--muted); margin-left: auto; }
+.flag-toggle.on { color: var(--signal-text); }
+.flag-toggle:hover, .flag-toggle:focus-visible { color: var(--signal-text); }
+.flagged { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; }
+.flagged-label { display: inline-flex; align-items: center; gap: 4px; color: var(--signal-text); font-weight: 500; }
+.flagged-step { font: inherit; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--signal-text); background: transparent; color: var(--signal-text); }
+.flagged-step:hover, .flagged-step:focus-visible { background: var(--signal-tint); }

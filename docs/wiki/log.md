@@ -265,3 +265,15 @@ behind HTML buttons: the buttons are tabbable and their labels say what each ste
 Choosing a group opens its level, and a path at the top goes back up. Lesson: `h()` flattens one
 level only, so map-of-pairs children need `.flat()`. With (3) variables, (6) planned days, (8)
 open points and (9) the flow map, phase 7f is complete.
+
+## 2026-12-10 Cockpit: previous/next, crossed-out steps, come back here, divider bug
+
+When the steps column is hidden, a quiet line above the step shows previous and next, the
+position, and "Go to step N now"; Alt+Up/Down moves between steps at any time. Passed steps get a
+thin strike in the proof colour, drawn with a short animation when they have just passed. It can
+be turned off (Layout menu), because full strikethrough hurts readability, as users of other
+checklist tools report. "Come back here" is a personal flag, in localStorage `nerorun.flags`
+keyed by run, deliberately not signed: a bookmark is not evidence. Bug: the 3-second refresh
+re-rendered the page during a divider drag, which replaced the divider under the pointer and ended
+the drag (most visible in the stacked layout). `S.dragging` now holds the refresh and the render,
+and the held render is drawn on pointer up.

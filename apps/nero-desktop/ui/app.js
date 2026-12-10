@@ -111,6 +111,8 @@
     } catch (e) {
       S.banner = { kind: 'load', text: 'Could not read the workspace: ' + e.message };
     }
+    // Redrawing during a drag would replace the divider under the pointer and end the drag.
+    if (S.dragging) { S.renderHeld = true; return; }
     render();
   }
 
@@ -276,6 +278,39 @@
     for (const id of ids) S.treeOpen[treeKey(view, id)] = open;
   }
 
+  // "Come back here": a personal marker on a step, kept on this device only. It is not signed and
+  // nobody else sees it; it is for finding your way back (a check to redo, a value to look up).
+  const FLAGS_KEY = 'nerorun.flags';
+  function loadFlags() { try { return JSON.parse(localStorage.getItem(FLAGS_KEY) || '{}') || {}; } catch (_) { return {}; } }
+  let flags = loadFlags();
+  const flagsOf = (view) => flags[view.run_id] || {};
+  const isFlagged = (view, id) => !!flagsOf(view)[id];
+  function toggleFlag(view, id, fk) {
+    const mine = Object.assign({}, flagsOf(view));
+    if (mine[id]) delete mine[id]; else mine[id] = { at: Date.now() };
+    flags = Object.assign({}, flags, { [view.run_id]: mine });
+    if (!Object.keys(mine).length) delete flags[view.run_id];
+    try { localStorage.setItem(FLAGS_KEY, JSON.stringify(flags)); } catch (_) { /* keep it for this session */ }
+    render({ keepFocus: fk });
+  }
+  const flagIcon = (filled) => svg('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+    svg('path', { d: 'M5 21V4' }), svg('path', { d: 'M5 4h12l-2.5 4.5L17 13H5', fill: filled ? 'currentColor' : 'none' }));
+  function flagButton(view, step) {
+    const on = isFlagged(view, step.id);
+    return h('button', { type: 'button', class: 'btn btn-quiet flag-toggle' + (on ? ' on' : ''), 'data-fk': 'flag:' + step.id, 'aria-pressed': String(on),
+      title: on ? 'Remove the marker (only on this device)' : 'Mark this step to come back to it later. Only you see the marker, on this device.',
+      onclick: () => toggleFlag(view, step.id, 'flag:' + step.id) },
+      flagIcon(on), h('span', { text: on ? 'Marked to come back' : 'Come back here' }));
+  }
+  function renderFlagged(view) {
+    const marked = view.steps.filter((s) => isFlagged(view, s.id));
+    if (!marked.length) return null;
+    return h('div', { class: 'flagged', role: 'group', 'aria-label': 'Steps marked to come back to' },
+      h('span', { class: 'flagged-label' }, flagIcon(true), ' Come back to'),
+      marked.map((s) => h('button', { type: 'button', class: 'flagged-step', 'data-fk': 'flagged:' + s.id, title: s.title,
+        onclick: () => { S.picked = s.id; S.mapOpen = false; render({ keepFocus: 'step-title' }); } }, s.outline || String(s.number))));
+  }
+
   function renderRail(view, sel, animate) {
     const openOf = new Map(view.steps.filter((s) => s.kind === 'group').map((g) => [g.id, groupOpen(view, sel, g)]));
     const shown = view.steps.filter((s) => ancestors(view, s).every((a) => openOf.get(a)));
@@ -302,7 +337,9 @@
       },
       h('span', { class: 'mark' }, nodeFor(step, animate === step.id), last ? null : h('span', { class: 'line' + (step.state === 'passed' ? ' proven' : '') })),
       h('span', { class: 'rail-text' },
-        h('span', { class: 'rail-title' }, h('span', { class: 'rail-num', text: label }), ' ' + step.title,
+        h('span', { class: 'rail-title' }, h('span', { class: 'rail-num', text: label }), ' ',
+          h('span', { class: 'rail-title-text' + (step.state === 'passed' && animate === step.id ? ' just-passed' : ''), text: step.title }),
+          isFlagged(view, step.id) ? h('span', { class: 'rail-flag', title: 'Marked to come back (only on this device)' }, flagIcon(true), h('span', { class: 'sr-only', text: ', marked to come back' })) : null,
           group && step.planned ? h('span', { class: 'rail-date' + (dayWords(step.planned) === 'today' ? ' is-today' : ''), title: 'Planned for ' + step.planned_label + ', ' + dayWords(step.planned), text: shortDay(step) }) : null), h('br'),
         h('span', { class: 'rail-sentence', text: step.sentence })));
       const twisty = group
@@ -316,7 +353,7 @@
     const tools = groups.length ? h('div', { class: 'rail-tools' },
       h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': 'rail:open-all', text: 'Open all', onclick: () => { setTree(view, groups, true); render({ keepFocus: 'rail:open-all' }); } }),
       h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': 'rail:close-all', text: 'Close all', onclick: () => { setTree(view, groups, false); render({ keepFocus: 'rail:close-all' }); } })) : null;
-    return h('div', {}, tools, h('ol', { class: 'rail', 'aria-label': 'Steps' }, items));
+    return h('div', { class: panes.strike !== false ? 'strike-passed' : null }, renderFlagged(view), tools, h('ol', { class: 'rail', 'aria-label': 'Steps' }, items));
   }
 
   function renderPeople(view) {
@@ -708,7 +745,8 @@
       h('h1', { class: 'step-title', id: 'step-h', tabindex: '-1', 'data-fk': 'step-title', text: step.title }));
     main.append(h('div', { class: 'status-row' },
       h('span', { class: 'pill pill-' + step.state, text: step.state_label }),
-      h('span', { class: 'status-text', text: step.sentence })));
+      h('span', { class: 'status-text', text: step.sentence }),
+      flagButton(view, step)));
     if (group) {
       const kids = view.steps.filter((s) => s.parent === step.id);
       main.append(h('h2', { class: 'sec', text: 'Sub-steps' }),
@@ -1593,7 +1631,7 @@
   // ---- side columns: widths, sides, stacking and hiding, kept on this device ----------------
   const PANES_KEY = 'nerorun.panes';
   const PANE = { rail: { min: 200, max: 560, def: 300, name: 'steps' }, hist: { min: 220, max: 620, def: 320, name: 'signed history' } };
-  const PANES_DEFAULT = { rail: PANE.rail.def, hist: PANE.hist.def, railHidden: false, histHidden: false, swapped: false, stacked: false, share: 0.55 };
+  const PANES_DEFAULT = { rail: PANE.rail.def, hist: PANE.hist.def, railHidden: false, histHidden: false, swapped: false, stacked: false, share: 0.55, strike: true };
   let panes = (() => {
     try { return Object.assign({}, PANES_DEFAULT, JSON.parse(localStorage.getItem(PANES_KEY) || '{}')); }
     catch (_) { return Object.assign({}, PANES_DEFAULT); }
@@ -1650,7 +1688,13 @@
       el.classList.add('dragging');
       document.body.classList.add(el.classList.contains('hsplitter') ? 'resizing-rows' : 'resizing');
       const onMove = (ev) => move.to(start, ev.clientX - x0, ev.clientY - y0);
-      const up = () => { el.removeEventListener('pointermove', onMove); el.classList.remove('dragging'); document.body.classList.remove('resizing', 'resizing-rows'); savePanes(); };
+      S.dragging = true;
+      const up = () => {
+        el.removeEventListener('pointermove', onMove); el.classList.remove('dragging'); document.body.classList.remove('resizing', 'resizing-rows'); savePanes();
+        S.dragging = false;
+        // A refresh that arrived during the drag was held back: draw it now.
+        if (S.renderHeld) { S.renderHeld = false; render({ keepFocus: el.dataset.fk }); }
+      };
       el.addEventListener('pointermove', onMove);
       el.addEventListener('pointerup', up, { once: true });
       el.addEventListener('pointercancel', up, { once: true });
@@ -1769,7 +1813,10 @@
       LAYOUTS.map((l) => item(l.label, !focusOnly && currentLayout() === l.id, () => choose(Object.assign({ railHidden: false, histHidden: false }, l.set)), 'layout:' + l.id)),
       h('hr'),
       item('Only the current step', focusOnly, () => choose(focusOnly ? { railHidden: false, histHidden: false } : { railHidden: true, histHidden: true }), 'layout:focus'),
-      item('Reset widths', null, () => choose({ rail: PANES_DEFAULT.rail, hist: PANES_DEFAULT.hist, share: PANES_DEFAULT.share }), 'layout:reset'));
+      item('Reset widths', null, () => choose({ rail: PANES_DEFAULT.rail, hist: PANES_DEFAULT.hist, share: PANES_DEFAULT.share }), 'layout:reset'),
+      h('hr'),
+      h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(panes.strike !== false), class: 'layout-item' + (panes.strike !== false ? ' on' : ''),
+        'data-fk': 'layout:strike', text: 'Cross out passed steps', onclick: () => choose({ strike: panes.strike === false }) }));
     menu.addEventListener('keydown', (e) => {
       const items = [...menu.querySelectorAll('.layout-item')];
       const at = items.indexOf(document.activeElement);
@@ -1886,7 +1933,7 @@
     $('library-toggle').addEventListener('click', () => { if (S.screen === 'editor') closeEditor(); else showScreen(onLibrary() ? 'runs' : 'library'); });
     document.addEventListener('keydown', editorKeys);
     // Another device or the MCP agent may write to the same workspace.
-    setInterval(() => { if (!document.hidden && !S.busy && !isEditing() && S.screen !== 'editor') refresh(); }, 3000);
+    setInterval(() => { if (!document.hidden && !S.busy && !S.dragging && !isEditing() && S.screen !== 'editor') refresh(); }, 3000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen !== 'editor') refresh(); });
   }
 

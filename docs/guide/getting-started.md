@@ -208,7 +208,10 @@ to make one wider (or focus it and use the arrow keys; double-click puts it back
 top of a side column hides it behind a slim strip, and Ctrl+[ and Ctrl+] hide or show the steps and
 the history. F6 moves between the columns. While the steps are hidden, a quiet line above the step
 goes to the previous or next step and back to the step the run is at; Alt+Up and Alt+Down do the
-same at any time. **Layout** (top right) puts the history on the left and the steps on
+same at any time. Passed steps are crossed out with a thin line in the steps column (turn it off in
+**Layout**). **Come back here**, next to the state of a step, puts a small flag on it in the steps
+column and a "Come back to" shortcut above the steps; the flag is only on this device and is not
+part of the signed history. **Layout** (top right) puts the history on the left and the steps on
 the right, or stacks the steps over the history in one column on either side (drag the line between
 them to share the height), or shows only the current step. Widths, sides and hidden columns stay on
 this device.
