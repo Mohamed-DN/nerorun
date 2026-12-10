@@ -159,7 +159,9 @@ CI on Linux, Windows and macOS: `cargo fmt --check`, `clippy -D warnings`, all t
 `cargo deny` (licenses, advisories, bans, sources). Toolchain pinned to Rust 1.100 (edition 2024).
 Every crate is `publish = false` until a release is planned.
 
-Golden fixtures (`fixtures/golden/`): a signed run, its evidence pack and its timeline, made with
+Golden fixtures (`fixtures/golden/`): a signed run, its evidence pack and its timeline in every event
+format (v1: ed25519 only; v2: format in the signed hash, optional cosignatures by other algorithms,
+ADR 0010), made with
 fixed public test keys. CI checks on every OS that they still open, verify and serialize byte for
 byte (`nero-runbook/tests/golden.rs`); a format change must come with a version and a migration.
 

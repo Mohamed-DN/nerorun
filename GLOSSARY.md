@@ -46,6 +46,12 @@ _Avoid_: entry, record, action
 A **Device** the run's creator admitted, as an operator (a person) or an **Agent**.
 _Avoid_: member, user, collaborator
 
+**Event format**:
+The version of a signed **Event**: 1 (ed25519 only, every history before December 2026) or 2
+(format inside the signed hash, optional cosignatures by other algorithms). One **History** never
+mixes formats.
+_Avoid_: schema version, protocol version
+
 **Revocation**:
 The creator withdrawing a **Participant**'s right to record, from that point of the **History** on,
 with a reason. What the device recorded before stays valid; it cannot be invited again.

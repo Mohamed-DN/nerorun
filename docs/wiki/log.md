@@ -49,3 +49,8 @@ not on stored runs, so old histories stay valid. Schema regenerated. 162 tests.
 Write budget per agent and run (from the signed history, survives restarts), input checks before
 recording, others' text inside `untrusted` with a notice. Test lesson: a test must release the
 Turso store before the server process opens it (file lock on Windows).
+
+## [2026-12-10] ingest | Phase 4: event format v2
+`SignedEvent.format` (left out of JSON when 1, so old bytes are unchanged), cosignatures with
+algorithm and key bound into the hash, `Cosigner` trait, mixed formats refused in verify, push and
+replay. New runs are format 2; golden fixtures for v1 and v2. 169 tests. Next: keys in the OS store.

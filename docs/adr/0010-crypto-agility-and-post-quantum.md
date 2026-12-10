@@ -1,6 +1,6 @@
 # ADR 0010 — Crypto agility first, then hybrid post-quantum (signatures and mailbox)
 
-- Status: proposed (2026-12-10)
+- Status: accepted (2026-12-10); point 1 (event format v2) built
 - Builds on: [ADR 0003](0003-event-sourced-signed-runbooks.md), [ADR 0009](0009-sync-of-runs.md),
   [tech radar](../research/2026-12-tech-radar.md)
 

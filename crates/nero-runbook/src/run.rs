@@ -86,6 +86,8 @@ pub struct Replay {
     state: RunState,
     last_seq: u64,
     last_hash: String,
+    /// Every event of a history has the creation event's format.
+    format: u8,
 }
 
 impl Replay {
@@ -98,6 +100,7 @@ impl Replay {
             state: RunState::from_created(first)?,
             last_seq: 1,
             last_hash: first.hash.clone(),
+            format: first.format,
         })
     }
 
@@ -111,6 +114,12 @@ impl Replay {
         if event.seq != self.last_seq + 1 || event.prev.as_deref() != Some(self.last_hash.as_str())
         {
             return Err(invalid("does not continue the history".into()));
+        }
+        if event.format != self.format {
+            return Err(invalid(format!(
+                "format {} in a history of format {}",
+                event.format, self.format
+            )));
         }
         // The signatures only prove who wrote each event. Re-deciding it from the state before
         // it proves the event also follows the rules: forged approvals, gates passed without

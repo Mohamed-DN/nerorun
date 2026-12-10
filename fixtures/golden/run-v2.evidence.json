@@ -1,0 +1,597 @@
+{
+  "cancelled": null,
+  "created_at": "2025-12-06T05:46:40Z",
+  "created_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "events": [
+    {
+      "at": "2025-12-06T05:46:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "5b025ac8051f3d0f231febf5540da9b45f41d78aa7570ea8d5269adc7238c90f",
+      "payload": {
+        "participants": [
+          "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        ],
+        "run": "01a25efa-5e31-7547-841c-7d0985696767",
+        "runbook": {
+          "id": "0193a5f0-7a2e-7000-8000-0000000000e2",
+          "revision": 1,
+          "steps": [
+            {
+              "depends_on": [],
+              "distinct_approver": true,
+              "exclusive": false,
+              "id": "freeze",
+              "kind": "manual",
+              "risk": "low",
+              "title": "Announce change freeze"
+            },
+            {
+              "depends_on": [
+                "freeze"
+              ],
+              "distinct_approver": true,
+              "exclusive": false,
+              "id": "prepare",
+              "kind": "group",
+              "risk": "low",
+              "title": "Prepare the release"
+            },
+            {
+              "command": "make release VERSION=demo-1.4.0",
+              "depends_on": [],
+              "distinct_approver": true,
+              "exclusive": false,
+              "expected": "dist/demo-1.4.0.tar.gz exists and its checksum is recorded",
+              "id": "build",
+              "kind": "shell",
+              "parent": "prepare",
+              "risk": "low",
+              "title": "Build the release artifact"
+            },
+            {
+              "depends_on": [],
+              "distinct_approver": true,
+              "exclusive": false,
+              "id": "checks",
+              "kind": "group",
+              "parent": "prepare",
+              "risk": "low",
+              "title": "Pre-flight checks"
+            },
+            {
+              "agent": true,
+              "command": "df -h /srv/demo",
+              "depends_on": [],
+              "distinct_approver": true,
+              "exclusive": false,
+              "expected": "At least 5 GB free on every host",
+              "id": "disk",
+              "kind": "shell",
+              "parent": "checks",
+              "risk": "low",
+              "title": "Check free disk space on the demo hosts"
+            },
+            {
+              "command": "SELECT max(lag_seconds) FROM demo_replica_status;",
+              "depends_on": [
+                "disk"
+              ],
+              "distinct_approver": true,
+              "exclusive": false,
+              "expected": "Lag below 5 seconds",
+              "id": "replicas",
+              "kind": "sql",
+              "parent": "checks",
+              "risk": "low",
+              "title": "Confirm replicas are in sync"
+            },
+            {
+              "depends_on": [
+                "prepare"
+              ],
+              "distinct_approver": true,
+              "exclusive": false,
+              "id": "go-release",
+              "kind": "gate",
+              "risk": "low",
+              "title": "GO / NO-GO for release"
+            },
+            {
+              "command": "./deploy.sh demo-1.4.0",
+              "depends_on": [
+                "go-release"
+              ],
+              "distinct_approver": true,
+              "exclusive": false,
+              "id": "deploy",
+              "kind": "shell",
+              "risk": "high",
+              "rollback": "./deploy.sh demo-1.3.2",
+              "title": "Deploy to the demo hosts"
+            }
+          ],
+          "title": "Synthetic service release (demo)"
+        },
+        "runbook_hash": "676b3c729d407adabf444623e0211999a5a04cfbccb38cebe47ef593c195fcb0",
+        "type": "run_created"
+      },
+      "prev": null,
+      "seq": 1,
+      "signature": "427cc45a5bfcf0c7e6483215c241c52329a8de1c4aa68d43d93a8d07027c9666623456e3e50821268c3c871c1f3b0720429abe783b1ccae423bd8a263015ad0d"
+    },
+    {
+      "at": "2025-12-06T05:47:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "dbfe686f192f68fd2922916e18ec04adc5653c4eaef4d33873f72f74cc536261",
+      "payload": {
+        "device": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+        "role": "operator",
+        "type": "participant_added"
+      },
+      "prev": "5b025ac8051f3d0f231febf5540da9b45f41d78aa7570ea8d5269adc7238c90f",
+      "seq": 2,
+      "signature": "7524d60c9a8deaeb1c05d2c23fe63ea0c46c5714698446882f8f64b1bc72feef30d8271ae3b1cc9447614ec2b857b08e004fe124ba5eac4d65989ab555bd8403"
+    },
+    {
+      "at": "2025-12-06T05:48:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "b4f483c6d172e4d9d6876abce1f973e909dfee4ea4ecd742b5875cb56329a4c3",
+      "payload": {
+        "device": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+        "role": "agent",
+        "type": "participant_added"
+      },
+      "prev": "dbfe686f192f68fd2922916e18ec04adc5653c4eaef4d33873f72f74cc536261",
+      "seq": 3,
+      "signature": "e69608233c28416103591a84c4f4284f1f76ad8585248321832a1ae07567be7c19ee50b6dea7b4fb224bbed4f657cc14df0b66b8f00bd784ce8911e10b4c550a"
+    },
+    {
+      "at": "2025-12-06T05:49:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "0f4218814689c0d3957c9a0fa48e0f60e4ef95ccbcc6dd8f410932283855a79e",
+      "payload": {
+        "attempt": 1,
+        "step": "freeze",
+        "type": "step_started"
+      },
+      "prev": "b4f483c6d172e4d9d6876abce1f973e909dfee4ea4ecd742b5875cb56329a4c3",
+      "seq": 4,
+      "signature": "f6a7ebd4e20e500cf151422c8b356b1f4b928a8df2743286c3424b8d03cf41ad7d4d89b9203460c1765fb518415a4b46b47b07329a93898d57dfe1cc65b8db05"
+    },
+    {
+      "at": "2025-12-06T05:50:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "7f0264539177c9b6f58e13029982eb1fd936e1585403f5eedcdfcd4a72e99357",
+      "payload": {
+        "attempt": 1,
+        "note": null,
+        "step": "freeze",
+        "type": "step_passed"
+      },
+      "prev": "0f4218814689c0d3957c9a0fa48e0f60e4ef95ccbcc6dd8f410932283855a79e",
+      "seq": 5,
+      "signature": "001d474fffa27d77228cba1f22c3c8cf8b0fefe5b9f4f98261c335dda1bd799ec35d0a0dcefa35fba9bd551f145827df69362dcd7af20cd1816cc34e8a212d09"
+    },
+    {
+      "at": "2025-12-06T05:51:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "abfdd29a8a695f5b02f3b6e21ad725e18c9851041e5b0142c73e15315912bbbf",
+      "payload": {
+        "attempt": 1,
+        "step": "build",
+        "type": "step_started"
+      },
+      "prev": "7f0264539177c9b6f58e13029982eb1fd936e1585403f5eedcdfcd4a72e99357",
+      "seq": 6,
+      "signature": "d5e39eeb6da9bc550df349997147eededd282288f06d3384bb2f261156e5affe3111dc7743393d744ee006ee21595e10b1f55c593b512883e2573488300c3c00"
+    },
+    {
+      "at": "2025-12-06T05:52:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "70f88750ad825171369a3c87a489c05da961c53d6f35d1a7cf6386598e3ecd35",
+      "payload": {
+        "attempt": 1,
+        "note": null,
+        "step": "build",
+        "type": "step_passed"
+      },
+      "prev": "abfdd29a8a695f5b02f3b6e21ad725e18c9851041e5b0142c73e15315912bbbf",
+      "seq": 7,
+      "signature": "37c7525682fa4aa5e8fa19d870de9d9e764bebc3de8985776305ef6a52f48e95be2f794632a252153a44955b09107f8001996607ad0ab590de86971b2fd9710c"
+    },
+    {
+      "at": "2025-12-06T05:53:40Z",
+      "author": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+      "format": 2,
+      "hash": "373b263298cc5c1115a0e53e18398e366ecfc1895aac923a9e02c98b62bbb2e5",
+      "payload": {
+        "attempt": 1,
+        "step": "disk",
+        "type": "step_started"
+      },
+      "prev": "70f88750ad825171369a3c87a489c05da961c53d6f35d1a7cf6386598e3ecd35",
+      "seq": 8,
+      "signature": "6faaeb333253c409b1c13e93edead8742f0475c7766515d6a0002877512f041e562b208cb6f5761165bd32b5365a1a87986c39e215c4c5cb92cf0e6063a2120a"
+    },
+    {
+      "at": "2025-12-06T05:54:40Z",
+      "author": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+      "format": 2,
+      "hash": "2d3de89a79e3231f20b3604429c19b07fc7734324f0ca1ff9ab6d07810a34a7c",
+      "payload": {
+        "attempt": 1,
+        "note": "12 GB free",
+        "step": "disk",
+        "type": "step_passed"
+      },
+      "prev": "373b263298cc5c1115a0e53e18398e366ecfc1895aac923a9e02c98b62bbb2e5",
+      "seq": 9,
+      "signature": "1e5b280c0d7f3920a8288ff7291f6dc63542cabb502eab4b69df491bfe73d11da9c1666d7d07d33e4d04ccadfd8f3bb49df478108f5077b61b822d747c6d3e06"
+    },
+    {
+      "at": "2025-12-06T05:55:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "bc2162cb4ed5339cbfe37d4912cf7e1eb5a1c940f3fa5218d4728e19154367a6",
+      "payload": {
+        "attempt": 1,
+        "step": "replicas",
+        "type": "step_started"
+      },
+      "prev": "2d3de89a79e3231f20b3604429c19b07fc7734324f0ca1ff9ab6d07810a34a7c",
+      "seq": 10,
+      "signature": "c5ad886c2eee199069800631e0b50b8fa0f13824fc18e27bead8ea9be3d9a622f9873d0b0ff8094f35618a598c4354412d4e4cdec51bd8ff823908f6cf333d09"
+    },
+    {
+      "at": "2025-12-06T05:56:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "2b681114c869cb91c74295423c85d8bb4bde77d1bffcd4a5ee5ebb2bfc30ab48",
+      "payload": {
+        "attempt": 1,
+        "note": "lag 40 s",
+        "step": "replicas",
+        "type": "step_failed"
+      },
+      "prev": "bc2162cb4ed5339cbfe37d4912cf7e1eb5a1c940f3fa5218d4728e19154367a6",
+      "seq": 11,
+      "signature": "ac1ad518884a843bf4cd1b5ea8bcba2ddc9f757ed2acb6d1523748efb6a0382f3e76f93cc8175ec60064b79d8a750e004bdb6ed62f3681f4d492355bfcc5c301"
+    },
+    {
+      "at": "2025-12-06T05:57:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "57d26bc336b1feb0a38bc36289153f2daac13ac10dd4210939c8521429f73c18",
+      "payload": {
+        "attempt": 2,
+        "step": "replicas",
+        "type": "step_retried"
+      },
+      "prev": "2b681114c869cb91c74295423c85d8bb4bde77d1bffcd4a5ee5ebb2bfc30ab48",
+      "seq": 12,
+      "signature": "0a7244d4973e1aa91ac16c8ab918802da218b565447db1ceae1d145d8df90514210f883c64ade873ec1d43494d03f2874ca6a88beff066fc1572a2f1cddb9000"
+    },
+    {
+      "at": "2025-12-06T05:58:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "d1fa06f0118d395854f6373d69a1b667f6a86f887576569e5e31d4493edd1be8",
+      "payload": {
+        "attempt": 2,
+        "step": "replicas",
+        "type": "step_started"
+      },
+      "prev": "57d26bc336b1feb0a38bc36289153f2daac13ac10dd4210939c8521429f73c18",
+      "seq": 13,
+      "signature": "83714a1d36bb19234bf7b1901844f01f8c386a10cf15da076fa68a8d53ebe46762f1f5b61fbb43810cc0ee0c8a3b1046ba2f2258fac59d53f37e3af237aedf01"
+    },
+    {
+      "at": "2025-12-06T05:59:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "4b2c43c25c600209de07e8f3acf6499ee6f7046c1755bfaf0d3ea2d445a5ac80",
+      "payload": {
+        "attempt": 2,
+        "note": null,
+        "step": "replicas",
+        "type": "step_passed"
+      },
+      "prev": "d1fa06f0118d395854f6373d69a1b667f6a86f887576569e5e31d4493edd1be8",
+      "seq": 14,
+      "signature": "b5e21f37173822764a2cfd2b61130be5f1e3ba7b9e538a1a5bbe13a76e2bf16c351580b273e952522c111207b301a87077641ff332ba696ea9047bc78226e403"
+    },
+    {
+      "at": "2025-12-06T06:00:40Z",
+      "author": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+      "format": 2,
+      "hash": "8cee6988231abdd79e50474fa1c0e5e37e4bdbbc8095e22b48a0b67c8e597bd6",
+      "payload": {
+        "decision": "go",
+        "rationale": "checks green",
+        "step": "go-release",
+        "type": "gate_decided"
+      },
+      "prev": "4b2c43c25c600209de07e8f3acf6499ee6f7046c1755bfaf0d3ea2d445a5ac80",
+      "seq": 15,
+      "signature": "15e11edf9b01488333e9ee9ec5537a1a014bfce23d720acaf2cb40d9d62d1dd1655c228f6649805cd816f3522671d2cb3eb30e0d284b6dd2d54fd82968ae7904"
+    },
+    {
+      "at": "2025-12-06T06:01:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "94ee75a71ec9a10f77365771a3430639938ac72ffe47c26de84b9c011e26582b",
+      "payload": {
+        "step": "deploy",
+        "text": "window 22:00-23:00",
+        "type": "note_added"
+      },
+      "prev": "8cee6988231abdd79e50474fa1c0e5e37e4bdbbc8095e22b48a0b67c8e597bd6",
+      "seq": 16,
+      "signature": "17629f68178ee1c76316bf8f8585146a9b89f22a6e92dde2232b90d146c5102c64d017a2d351e2c669a0552f24404397e3b914295bcbed6762105951ff8c3204"
+    },
+    {
+      "at": "2025-12-06T06:02:40Z",
+      "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "format": 2,
+      "hash": "020260cd5cbaa32eac722c73aea874f15d9bb5d60193e54e6828ae00bc097fa2",
+      "payload": {
+        "reason": "rehearsal only",
+        "step": "deploy",
+        "type": "step_skipped"
+      },
+      "prev": "94ee75a71ec9a10f77365771a3430639938ac72ffe47c26de84b9c011e26582b",
+      "seq": 17,
+      "signature": "279f910ca878236428154c97681fdaba4961c8952e53ed5ae83a7d2f2c65f9c418509c7162d427740883aa7989810ebf48904f968b882f0b54391575800a9301"
+    }
+  ],
+  "format": "nerorun.evidence/1",
+  "participants": [
+    "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+    "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+  ],
+  "run": "01a25efa-5e31-7547-841c-7d0985696767",
+  "runbook": {
+    "hash": "676b3c729d407adabf444623e0211999a5a04cfbccb38cebe47ef593c195fcb0",
+    "id": "0193a5f0-7a2e-7000-8000-0000000000e2",
+    "revision": 1,
+    "title": "Synthetic service release (demo)"
+  },
+  "steps": [
+    {
+      "attempts": [
+        {
+          "duration_seconds": 60,
+          "ended_at": "2025-12-06T05:50:40Z",
+          "ended_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "gate": null,
+          "note": null,
+          "number": 1,
+          "outcome": "PASSED",
+          "started_at": "2025-12-06T05:49:40Z",
+          "started_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        }
+      ],
+      "gate": null,
+      "id": "freeze",
+      "kind": "manual",
+      "needs_verification": false,
+      "notes": [],
+      "parent": null,
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Announce change freeze"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": null,
+          "ended_at": null,
+          "ended_by": null,
+          "gate": null,
+          "note": null,
+          "number": 1,
+          "outcome": null,
+          "started_at": null,
+          "started_by": null
+        }
+      ],
+      "gate": null,
+      "id": "prepare",
+      "kind": "group",
+      "needs_verification": false,
+      "notes": [],
+      "parent": null,
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Prepare the release"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": 60,
+          "ended_at": "2025-12-06T05:52:40Z",
+          "ended_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "gate": null,
+          "note": null,
+          "number": 1,
+          "outcome": "PASSED",
+          "started_at": "2025-12-06T05:51:40Z",
+          "started_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        }
+      ],
+      "gate": null,
+      "id": "build",
+      "kind": "shell",
+      "needs_verification": false,
+      "notes": [],
+      "parent": "prepare",
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Build the release artifact"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": null,
+          "ended_at": null,
+          "ended_by": null,
+          "gate": null,
+          "note": null,
+          "number": 1,
+          "outcome": null,
+          "started_at": null,
+          "started_by": null
+        }
+      ],
+      "gate": null,
+      "id": "checks",
+      "kind": "group",
+      "needs_verification": false,
+      "notes": [],
+      "parent": "prepare",
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Pre-flight checks"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": 60,
+          "ended_at": "2025-12-06T05:54:40Z",
+          "ended_by": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+          "gate": null,
+          "note": "12 GB free",
+          "number": 1,
+          "outcome": "PASSED",
+          "started_at": "2025-12-06T05:53:40Z",
+          "started_by": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+        }
+      ],
+      "gate": null,
+      "id": "disk",
+      "kind": "shell",
+      "needs_verification": false,
+      "notes": [],
+      "parent": "checks",
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Check free disk space on the demo hosts"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": 60,
+          "ended_at": "2025-12-06T05:56:40Z",
+          "ended_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "gate": null,
+          "note": "lag 40 s",
+          "number": 1,
+          "outcome": "FAILED",
+          "started_at": "2025-12-06T05:55:40Z",
+          "started_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        },
+        {
+          "duration_seconds": 60,
+          "ended_at": "2025-12-06T05:59:40Z",
+          "ended_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "gate": null,
+          "note": null,
+          "number": 2,
+          "outcome": "PASSED",
+          "started_at": "2025-12-06T05:58:40Z",
+          "started_by": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        }
+      ],
+      "gate": null,
+      "id": "replicas",
+      "kind": "sql",
+      "needs_verification": false,
+      "notes": [],
+      "parent": "checks",
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "Confirm replicas are in sync"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": 0,
+          "ended_at": "2025-12-06T06:00:40Z",
+          "ended_by": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+          "gate": {
+            "at": "2025-12-06T06:00:40Z",
+            "by": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+            "decision": "go",
+            "rationale": "checks green"
+          },
+          "note": "checks green",
+          "number": 1,
+          "outcome": "PASSED",
+          "started_at": "2025-12-06T06:00:40Z",
+          "started_by": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+        }
+      ],
+      "gate": {
+        "at": "2025-12-06T06:00:40Z",
+        "by": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+        "decision": "go",
+        "rationale": "checks green"
+      },
+      "id": "go-release",
+      "kind": "gate",
+      "needs_verification": false,
+      "notes": [],
+      "parent": null,
+      "risk": "low",
+      "skip_reason": null,
+      "state": "PASSED",
+      "title": "GO / NO-GO for release"
+    },
+    {
+      "attempts": [
+        {
+          "duration_seconds": null,
+          "ended_at": null,
+          "ended_by": null,
+          "gate": null,
+          "note": null,
+          "number": 1,
+          "outcome": null,
+          "started_at": null,
+          "started_by": null
+        }
+      ],
+      "gate": null,
+      "id": "deploy",
+      "kind": "shell",
+      "needs_verification": false,
+      "notes": [
+        {
+          "at": "2025-12-06T06:01:40Z",
+          "author": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+          "text": "window 22:00-23:00"
+        }
+      ],
+      "parent": null,
+      "risk": "high",
+      "skip_reason": "rehearsal only",
+      "state": "SKIPPED",
+      "title": "Deploy to the demo hosts"
+    }
+  ],
+  "verified": true
+}

@@ -109,62 +109,81 @@ fn pretty<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string_pretty(value).unwrap() + "\n"
 }
 
+/// Every committed event format. Older ones are never regenerated: they prove old histories still
+/// open with today's code.
+const VERSIONS: [u8; 2] = [1, 2];
+
 #[test]
 fn write_golden_files_on_request() {
     if std::env::var_os("NERO_WRITE_GOLDEN").is_none() {
         return;
     }
     let run = build();
+    let v = nero_log::CURRENT_FORMAT;
     std::fs::create_dir_all(DIR).unwrap();
-    std::fs::write(format!("{DIR}/run-v1.events.json"), pretty(&run.events())).unwrap();
+    std::fs::write(format!("{DIR}/run-v{v}.events.json"), pretty(&run.events())).unwrap();
     std::fs::write(
-        format!("{DIR}/run-v1.evidence.json"),
+        format!("{DIR}/run-v{v}.evidence.json"),
         pretty(&report::evidence_pack(&run)),
     )
     .unwrap();
-    std::fs::write(format!("{DIR}/run-v1.timeline.md"), report::timeline(&run)).unwrap();
-}
-
-#[test]
-fn the_committed_history_still_opens_and_serializes_byte_for_byte() {
-    let text = read("run-v1.events.json");
-    let events: Vec<SignedEvent<RunEvent>> = serde_json::from_str(&text).unwrap();
-    assert_eq!(pretty(&events), text, "the event format changed");
-    let run = Run::open(events).expect("the committed history must open with today's rules");
-    assert_eq!(run.events().len(), 17);
-    let state = run.state();
-    assert_eq!(state.title, "Synthetic service release (demo)");
-    assert_eq!(
-        format!("{:?}", state.step(&"prepare".into()).unwrap().state),
-        "Passed"
-    );
-    assert_eq!(
-        format!("{:?}", state.step(&"deploy".into()).unwrap().state),
-        "Skipped"
-    );
-    assert_eq!(state.step(&"replicas".into()).unwrap().attempts.len(), 2);
-}
-
-#[test]
-fn the_committed_evidence_pack_still_verifies_and_is_rebuilt_identically() {
-    let text = read("run-v1.evidence.json");
-    let pack: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let run = report::verify_pack(&pack).expect("the committed pack must verify");
-    assert_eq!(
-        pretty(&report::evidence_pack(&run)),
-        text,
-        "the evidence pack format changed"
-    );
-}
-
-#[test]
-fn the_committed_timeline_is_what_the_report_writes_today() {
-    let events: Vec<SignedEvent<RunEvent>> =
-        serde_json::from_str(&read("run-v1.events.json")).unwrap();
-    let run = Run::open(events).unwrap();
-    assert_eq!(
+    std::fs::write(
+        format!("{DIR}/run-v{v}.timeline.md"),
         report::timeline(&run),
-        read("run-v1.timeline.md"),
-        "the timeline changed"
-    );
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_committed_histories_still_open_and_serialize_byte_for_byte() {
+    for v in VERSIONS {
+        let text = read(&format!("run-v{v}.events.json"));
+        let events: Vec<SignedEvent<RunEvent>> = serde_json::from_str(&text).unwrap();
+        assert!(
+            events.iter().all(|e| e.format == v),
+            "v{v} file holds format {v}"
+        );
+        assert_eq!(pretty(&events), text, "the event format v{v} changed");
+        let run = Run::open(events).expect("the committed history must open with today's rules");
+        assert_eq!(run.events().len(), 17);
+        let state = run.state();
+        assert_eq!(state.title, "Synthetic service release (demo)");
+        assert_eq!(
+            format!("{:?}", state.step(&"prepare".into()).unwrap().state),
+            "Passed"
+        );
+        assert_eq!(
+            format!("{:?}", state.step(&"deploy".into()).unwrap().state),
+            "Skipped"
+        );
+        assert_eq!(state.step(&"replicas".into()).unwrap().attempts.len(), 2);
+    }
+}
+
+#[test]
+fn the_committed_evidence_packs_still_verify_and_are_rebuilt_identically() {
+    for v in VERSIONS {
+        let text = read(&format!("run-v{v}.evidence.json"));
+        let pack: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let run = report::verify_pack(&pack).expect("the committed pack must verify");
+        assert_eq!(
+            pretty(&report::evidence_pack(&run)),
+            text,
+            "the evidence pack of format v{v} changed"
+        );
+    }
+}
+
+#[test]
+fn the_committed_timelines_are_what_the_report_writes_today() {
+    for v in VERSIONS {
+        let events: Vec<SignedEvent<RunEvent>> =
+            serde_json::from_str(&read(&format!("run-v{v}.events.json"))).unwrap();
+        let run = Run::open(events).unwrap();
+        assert_eq!(
+            report::timeline(&run),
+            read(&format!("run-v{v}.timeline.md")),
+            "the timeline of format v{v} changed"
+        );
+    }
 }

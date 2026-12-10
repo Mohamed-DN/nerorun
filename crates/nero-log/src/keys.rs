@@ -33,7 +33,8 @@ impl DeviceKey {
         DeviceId(self.0.verifying_key().to_bytes())
     }
 
-    pub(crate) fn sign_hex(&self, message: &str) -> String {
+    /// Signs `message` (a hex hash) and returns the signature in hex.
+    pub fn sign_hex(&self, message: &str) -> String {
         hex::encode(self.0.sign(message.as_bytes()).to_bytes())
     }
 }
