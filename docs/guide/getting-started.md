@@ -189,6 +189,11 @@ may take now, and the signed history on the right. Every button asks the engine 
 cockpit offers exactly what the CLI would accept. "Export evidence pack" writes the same file as
 `nero run export`.
 
+Groups open and close like a tree: the arrow beside a group, or Right and Left on the keyboard (Up
+and Down move between the steps shown). Until you choose, a group is open when it holds the step on
+screen or a running step, so a long runbook starts short and follows the work. **Open all** and
+**Close all** sit above the steps.
+
 **Colours** (top right) switches between Film (light), Night (dark), High contrast or the system
 setting, and lets you pick the proof colour (passed, verified) and the attention colour (running,
 failed). The panel checks contrast and says when a colour would be hard to read. Choices stay on

@@ -31,6 +31,7 @@
     library: [],
     libraryOpen: {}, // per runbook: 'retire' while its retire form is open
     editor: null, // the open runbook editor, see openEditor
+    treeOpen: {}, // '<run>:<group>' -> true or false once the operator opened or closed a group
   };
 
   // ---- small DOM helpers (all text goes through textContent) ------------------------------
@@ -59,6 +60,10 @@
   }
   const $ = (id) => document.getElementById(id);
 
+  function focusKey(key) {
+    const el = document.querySelector('[data-fk="' + CSS.escape(key) + '"]');
+    if (el) el.focus();
+  }
   function icon(paths, size, stroke, width) {
     return svg('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke, 'stroke-width': width || 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       ...paths.map((d) => svg('path', { d })));
@@ -242,23 +247,64 @@
     return h('span', { class: 'node n-' + step.state + (animate ? ' pop' : ''), 'aria-hidden': 'true' }, shape);
   }
 
+  // Groups open and close like a tree. Until the operator chooses, a group is open when it holds
+  // the step on screen or a running step, so the rail starts short and follows the work.
+  function treeKey(view, id) { return view.run_id + ':' + id; }
+  function ancestors(view, step) {
+    const byId = new Map(view.steps.map((s) => [s.id, s]));
+    const out = [];
+    for (let p = step.parent && byId.get(step.parent); p; p = p.parent && byId.get(p.parent)) out.push(p.id);
+    return out;
+  }
+  function groupOpen(view, sel, group) {
+    const chosen = S.treeOpen[treeKey(view, group.id)];
+    if (chosen !== undefined) return chosen;
+    return view.steps.some((s) => (s === sel || s.state === 'running') && ancestors(view, s).includes(group.id));
+  }
+  function setTree(view, ids, open) {
+    for (const id of ids) S.treeOpen[treeKey(view, id)] = open;
+  }
+
   function renderRail(view, sel, animate) {
-    const items = view.steps.map((step, i) => {
-      const last = i === view.steps.length - 1;
+    const openOf = new Map(view.steps.filter((s) => s.kind === 'group').map((g) => [g.id, groupOpen(view, sel, g)]));
+    const shown = view.steps.filter((s) => ancestors(view, s).every((a) => openOf.get(a)));
+    const items = shown.map((step, i) => {
+      const last = i === shown.length - 1;
+      const group = step.kind === 'group';
+      const open = group && openOf.get(step.id);
+      const toggle = () => { setTree(view, [step.id], !open); render({ keepFocus: 'rail:' + step.id }); };
       const label = step.outline || String(step.number);
       const btn = h('button', {
         type: 'button', class: 'rail-item s-' + step.state + (step.kind === 'group' ? ' is-group' : ''), 'data-fk': 'rail:' + step.id,
         'aria-current': step === sel ? 'step' : null,
         'aria-label': (step.kind === 'group' ? 'Group ' : 'Step ') + label + ', ' + step.title + ', ' + step.state_label.toLowerCase() + '. ' + step.sentence,
+        'aria-expanded': group ? String(open) : null,
         onclick: () => { S.picked = step.id; render({ keepFocus: 'rail:' + step.id }); },
+        onkeydown: (e) => {
+          if (group && ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open))) { e.preventDefault(); toggle(); return; }
+          if (e.key === 'ArrowLeft' && step.parent) { e.preventDefault(); focusKey('rail:' + step.parent); return; }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            const next = shown[i + (e.key === 'ArrowDown' ? 1 : -1)];
+            if (next) { e.preventDefault(); focusKey('rail:' + next.id); }
+          }
+        },
       },
       h('span', { class: 'mark' }, nodeFor(step, animate === step.id), last ? null : h('span', { class: 'line' + (step.state === 'passed' ? ' proven' : '') })),
       h('span', { class: 'rail-text' },
         h('span', { class: 'rail-title' }, h('span', { class: 'rail-num', text: label }), ' ' + step.title), h('br'),
         h('span', { class: 'rail-sentence', text: step.sentence })));
-      return h('li', { class: 'depth-' + Math.min(step.depth || 0, 4) }, btn);
+      const twisty = group
+        ? h('button', { type: 'button', class: 'twisty' + (open ? ' open' : ''), tabindex: '-1', 'data-fk': 'twisty:' + step.id,
+          'aria-label': (open ? 'Close ' : 'Open ') + label + ' ' + step.title, title: open ? 'Close' : 'Open', onclick: toggle },
+          icon(['M9 6l6 6-6 6'], 14, 'currentColor', 2.5))
+        : h('span', { class: 'twisty-space', 'aria-hidden': 'true' });
+      return h('li', { class: 'depth-' + Math.min(step.depth || 0, 4) }, twisty, btn);
     });
-    return h('ol', { class: 'rail', 'aria-label': 'Steps' }, items);
+    const groups = view.steps.filter((s) => s.kind === 'group').map((g) => g.id);
+    const tools = groups.length ? h('div', { class: 'rail-tools' },
+      h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': 'rail:open-all', text: 'Open all', onclick: () => { setTree(view, groups, true); render({ keepFocus: 'rail:open-all' }); } }),
+      h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': 'rail:close-all', text: 'Close all', onclick: () => { setTree(view, groups, false); render({ keepFocus: 'rail:close-all' }); } })) : null;
+    return h('div', {}, tools, h('ol', { class: 'rail', 'aria-label': 'Steps' }, items));
   }
 
   function renderPeople(view) {
