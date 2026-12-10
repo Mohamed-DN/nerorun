@@ -64,6 +64,37 @@ nero run export $RUN -o evidence.json      # evidence pack: state + signed event
 nero pack verify evidence.json              # re-checks it alone, no workspace needed
 ```
 
+## Sync with your other devices
+
+Pick a folder all your devices can see: a folder of your cloud drive (Dropbox, OneDrive, Google
+Drive, iCloud), a network share, or a USB stick. It must be empty the first time. Then, on each
+device, in its workspace:
+
+```sh
+nero sync ~/Dropbox/nerorun       # first time: names the folder, remembered afterwards
+nero sync                         # later: just this
+```
+
+```
+mailbox /home/me/Dropbox/nerorun
+Synthetic database migration (demo) — run 01a25c10-…
+  sent 3, received 2, re-applied 1 of yours
+  CONFLICT: you FAILED `backup` (disk full) offline at 2026-12-10T09:14:02Z; not applied because step `backup`: cannot Fail a step that is PASSED
+            recorded as a note on the step: a person must decide
+```
+
+What happens:
+
+- A device that receives a run for the first time can read it; to record in it, the run's creator
+  must invite it (`nero run invite <run> <device>`, the id from `nero whoami` on that device).
+- Work done apart is merged the same way on every device. Your own actions that lost a fork are
+  applied again on top; if the rules no longer allow one (the step was passed elsewhere while you
+  failed it), it becomes a note on the step and nothing is decided for you.
+- Nothing recorded is ever lost: every original event stays in the folder as evidence.
+- Sync again after acting, on each device, until every device says `up to date`.
+- The folder's files are signed but **not encrypted yet**: use a folder only people you trust can
+  read. Encryption is the next step of M2.
+
 ## Writing a runbook
 
 ```yaml

@@ -13,6 +13,7 @@ nero-core.workspace = true
 nero-log.workspace = true
 nero-runbook.workspace = true
 nero-store.workspace = true
+nero-sync.workspace = true
 directories.workspace = true
 hex.workspace = true
 jiff.workspace = true

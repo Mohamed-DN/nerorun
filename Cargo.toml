@@ -14,6 +14,7 @@ nero-core = { path = "crates/nero-core" }
 nero-log = { path = "crates/nero-log" }
 nero-runbook = { path = "crates/nero-runbook" }
 nero-store = { path = "crates/nero-store" }
+nero-sync = { path = "crates/nero-sync" }
 nero-workspace = { path = "crates/nero-workspace" }
 
 blake3 = "1.8"
@@ -52,3 +53,16 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Signature checks dominate test time; optimize the crypto crates even in debug builds.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

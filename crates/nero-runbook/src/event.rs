@@ -113,7 +113,7 @@ pub enum RunEvent {
 impl RunEvent {
     /// The command that, validated against the state before this event, must produce exactly this
     /// event. Replay uses it to re-check every recorded event against the engine's rules.
-    pub(crate) fn as_command(&self) -> Option<Command> {
+    pub fn as_command(&self) -> Option<Command> {
         Some(match self.clone() {
             RunEvent::RunCreated { .. } => return None,
             RunEvent::StepStarted { step, .. } => Command::Start { step },

@@ -29,14 +29,22 @@ fn schema_has_nested_steps_and_hides_parent() {
 }
 
 #[test]
-fn fixtures_keep_validating_with_a_modeline() {
-    for name in ["db-migration", "release-with-substeps"] {
-        let path = format!(
-            "{}/../../fixtures/synthetic/{name}.yaml",
-            env!("CARGO_MANIFEST_DIR")
+fn every_fixture_validates_and_carries_the_modeline() {
+    let dir = format!("{}/../../fixtures/synthetic", env!("CARGO_MANIFEST_DIR"));
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|x| x != "yaml") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            src.contains("yaml-language-server: $schema=../../schemas/runbook.schema.json"),
+            "{} has no schema modeline",
+            path.display()
         );
-        let src = std::fs::read_to_string(path).unwrap();
-        assert!(src.contains("yaml-language-server: $schema=../../schemas/runbook.schema.json"));
-        Runbook::from_yaml(&src).unwrap();
+        Runbook::from_yaml(&src).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        checked += 1;
     }
+    assert!(checked >= 4, "only {checked} fixtures found");
 }

@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=../../schemas/runbook.schema.json
+# Synthetic maintenance runbook: upgrading the operating system of a server that hosts virtual
+# machines. Works the same for a home lab or a company rack.
+id: 0193a5f0-7a2e-7000-8000-0000000000f2
+title: Synthetic server OS upgrade (demo)
+revision: 1
+steps:
+  - id: window
+    title: Announce the maintenance window
+    kind: manual
+    risk: low
+    expected: Users told the start time and the expected downtime
+  - id: safety
+    title: Make the upgrade reversible
+    kind: group
+    depends_on: [window]
+    steps:
+      - id: backups
+        title: Check last night's backups of every VM
+        kind: shell
+        agent: true
+        command: demo-backup list --since 24h
+        expected: One successful backup per VM, none older than 24 hours
+      - id: snapshot
+        title: Snapshot the host's system disk
+        kind: shell
+        risk: medium
+        command: demo-snapshot create host-system --label pre-upgrade
+        expected: Snapshot pre-upgrade exists
+        rollback: demo-snapshot delete host-system pre-upgrade
+      - id: free-space
+        title: Check free space for the upgrade
+        kind: shell
+        agent: true
+        command: df -h / /var
+        expected: At least 10 GB free on / and /var
+  - id: go-upgrade
+    title: GO / NO-GO for the upgrade
+    kind: gate
+    risk: high
+    depends_on: [safety]
+    expected: Backups and snapshot verified by someone else
+  - id: stop-vms
+    title: Shut down the virtual machines cleanly
+    kind: shell
+    risk: medium
+    depends_on: [go-upgrade]
+    command: demo-vm shutdown --all --timeout 300
+    expected: Every VM reports stopped
+    rollback: demo-vm start --all
+  - id: upgrade
+    title: Upgrade the packages and reboot
+    kind: shell
+    risk: high
+    exclusive: true
+    depends_on: [stop-vms]
+    command: demo-os upgrade --yes && demo-os reboot
+    expected: Host back online with the new version
+    rollback: Boot the pre-upgrade snapshot from the boot menu
+  - id: start-vms
+    title: Start the virtual machines and check each service
+    kind: group
+    depends_on: [upgrade]
+    steps:
+      - id: start
+        title: Start the virtual machines
+        kind: shell
+        command: demo-vm start --all
+        expected: Every VM reports running
+      - id: services
+        title: Check each service answers
+        kind: manual
+        depends_on: [start]
+        expected: Every service on the checklist answers

@@ -7,8 +7,9 @@ migrations, releases, cutovers, incident playbooks. Every action is an event sig
 device that recorded it and chained to the one before. Months later, anyone can check who did
 what, in which order, under which rules, from one file, without trusting a server.
 
-> Provisional name. Status: **milestone M1 done** — engine, CLI, MCP server for AI agents and a
-> desktop cockpit, all working offline on one machine. Multi-device sync (M2) is next.
+> Provisional name. Status: **M1 done** — engine, CLI, MCP server for AI agents, desktop cockpit.
+> **M2 in progress** — runs already sync between devices through a shared folder; encryption and
+> direct device-to-device transport come next.
 
 ## What it does today
 
@@ -28,6 +29,12 @@ what, in which order, under which rules, from one file, without trusting a serve
 - **Desktop cockpit.** Step tree, the current step with its command and actions, and the signed
   history side by side. Light, dark and high-contrast themes, with custom colours that are
   contrast-checked.
+- **Several devices, offline first.** `nero sync <folder>` exchanges runs through any folder your
+  devices share (cloud drive, network share, USB stick). Work done apart is merged the same way on
+  every device; if one device passed a step that another failed, nobody wins silently: the
+  conflict is written on the step for a person to decide. Nothing recorded is ever lost.
+- **Editor support.** A JSON Schema (`nero schema`) gives validation and autocomplete for
+  runbooks in VS Code and other editors; see [docs/guide/vscode.md](docs/guide/vscode.md).
 - **Your files stay yours.** Runbooks are plain YAML in your folder; the database is a log.
 
 ## Try it
@@ -41,6 +48,7 @@ nero run start fixtures/synthetic/db-migration.yaml        # prints the run id
 nero step start <run> freeze && nero step pass <run> freeze
 nero run status <run>                                      # tree with outline numbers
 nero run export <run> -o evidence.json && nero pack verify evidence.json
+nero sync ~/Dropbox/nerorun                                # share runs with your other devices
 ```
 
 Open the same workspace in the cockpit:
@@ -62,7 +70,7 @@ Full walkthrough: [docs/guide/getting-started.md](docs/guide/getting-started.md)
 ```
  nero (CLI)      nero-desktop (Tauri 2)      nero-mcp (AI agents)
       └──────────────────┼──────────────────────────┘
-                   nero-workspace          folder, device identity, head checks
+                   nero-workspace          folder, device identity, head checks, sync
           ┌──────────────┼──────────────┐
      nero-runbook     nero-log      nero-store       engine · signed log · Turso
           └──────┬───────┘
@@ -79,6 +87,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | `crates/nero-log` | Signed (ed25519), hash-chained (BLAKE3), append-only event log; truncation and fork detection |
 | `crates/nero-runbook` | Engine: commands → events → state by replay; gates, groups, agents, evidence pack |
 | `crates/nero-store` | Append-only persistence behind a `Store` trait: Turso Database and in-memory |
+| `crates/nero-sync` | Sync between devices: deterministic merge of forked histories, re-applied offline work, mailbox folder |
 | `crates/nero-workspace` | A workspace folder: `.nero/` store, device identity, run loading with head checks |
 | `apps/nero` | Command line |
 | `apps/nero-mcp` | MCP server: an AI agent acts on runs as a constrained, signed participant |
@@ -89,7 +98,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | Milestone | Scope | State |
 |---|---|---|
 | M1 | Provable runbook core: engine, signed log, gates, evidence pack, CLI; agents via MCP; sub-steps; desktop cockpit | Done |
-| M2 | Multi-device sync of run histories: missing events exchanged peer to peer, conflicting facts shown to a person, always-on node or zero-cost mailbox | Next |
+| M2 | Multi-device sync of run histories. Done: deterministic merge, offline work re-applied, conflicts noted for a person, mailbox folder, seeded simulation. Next: encrypted mailbox, iroh peer-to-peer, S3 mailbox, exclusive-step claims | In progress |
 | M3 | Documents and knowledge: Markdown notes, search, links, CRDT editing | Planned |
 | Later | Ideas with a first assessment, not scheduled | [docs/ideas.md](docs/ideas.md) |
 
@@ -104,6 +113,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | [docs/design/ui-direction.md](docs/design/ui-direction.md) | Visual direction, tokens, themes and the anti-slop rules the UI follows |
 | [docs/ideas.md](docs/ideas.md) | Ideas to improve later, with a first assessment |
 | [docs/open-questions.md](docs/open-questions.md) | Decisions still open |
+| [docs/use-cases.md](docs/use-cases.md) | Real problems it is for: what works today, what is missing |
 | [docs/sync-design-draft.md](docs/sync-design-draft.md) | Multi-device sync design (M2) |
 | [docs/deployment-modes-draft.md](docs/deployment-modes-draft.md) | With an always-on node, or a zero-cost mailbox on storage you already have |
 | [docs/networking-draft.md](docs/networking-draft.md) | Built-in mesh plus own domain / VPN / LAN on-ramps |

@@ -36,30 +36,11 @@ impl Run {
     pub fn open(events: Vec<SignedEvent<RunEvent>>) -> Result<Self, RunError> {
         let log = EventLog::from_events(events)?;
         let (first, rest) = log.events().split_first().ok_or(RunError::NotARun)?;
-        let mut state = RunState::from_created(first)?;
+        let mut replay = Replay::start(first)?;
         for event in rest {
-            // The signatures only prove who wrote each event. Re-deciding it from the state before
-            // it proves the event also follows the rules: forged approvals, gates passed without
-            // a decision, writes after cancellation or by strangers do not open.
-            let invalid = |reason: String| RunError::InvalidHistory {
-                seq: event.seq,
-                reason,
-            };
-            let command = event
-                .payload
-                .as_command()
-                .ok_or_else(|| invalid("the run is created twice".into()))?;
-            let expected = state
-                .decide(event.author, command)
-                .map_err(|e| invalid(e.to_string()))?;
-            if expected != event.payload {
-                return Err(invalid(format!(
-                    "recorded {:?}, the rules give {expected:?}",
-                    event.payload
-                )));
-            }
-            state.apply(event)?;
+            replay.accept(event)?;
         }
+        let mut state = replay.into_state();
         state.mark_unverified_running();
         Ok(Self { log, state })
     }
@@ -93,5 +74,72 @@ impl Run {
 
     pub fn id(&self) -> RunId {
         self.state.run
+    }
+}
+/// Rebuilds a run one event at a time, re-deciding each event from the state before it.
+///
+/// [`Run::open`] uses it for a whole stored history; sync uses it to walk branches of a forked
+/// history and find out how far each one follows the rules. It checks links and rules; the
+/// signatures and hashes are checked by the caller (`nero_log::verify` or `check_event`).
+#[derive(Clone, Debug)]
+pub struct Replay {
+    state: RunState,
+    last_seq: u64,
+    last_hash: String,
+}
+
+impl Replay {
+    /// Starts from the `RunCreated` event.
+    pub fn start(first: &SignedEvent<RunEvent>) -> Result<Self, RunError> {
+        if first.seq != 1 || first.prev.is_some() {
+            return Err(RunError::NotARun);
+        }
+        Ok(Self {
+            state: RunState::from_created(first)?,
+            last_seq: 1,
+            last_hash: first.hash.clone(),
+        })
+    }
+
+    /// Accepts `event` if it continues the history and is exactly what the rules give for its
+    /// author's command at this point.
+    pub fn accept(&mut self, event: &SignedEvent<RunEvent>) -> Result<(), RunError> {
+        let invalid = |reason: String| RunError::InvalidHistory {
+            seq: event.seq,
+            reason,
+        };
+        if event.seq != self.last_seq + 1 || event.prev.as_deref() != Some(self.last_hash.as_str())
+        {
+            return Err(invalid("does not continue the history".into()));
+        }
+        // The signatures only prove who wrote each event. Re-deciding it from the state before
+        // it proves the event also follows the rules: forged approvals, gates passed without
+        // a decision, writes after cancellation or by strangers do not open.
+        let command = event
+            .payload
+            .as_command()
+            .ok_or_else(|| invalid("the run is created twice".into()))?;
+        let expected = self
+            .state
+            .decide(event.author, command)
+            .map_err(|e| invalid(e.to_string()))?;
+        if expected != event.payload {
+            return Err(invalid(format!(
+                "recorded {:?}, the rules give {expected:?}",
+                event.payload
+            )));
+        }
+        self.state.apply(event)?;
+        self.last_seq = event.seq;
+        self.last_hash.clone_from(&event.hash);
+        Ok(())
+    }
+
+    pub fn state(&self) -> &RunState {
+        &self.state
+    }
+
+    pub fn into_state(self) -> RunState {
+        self.state
     }
 }

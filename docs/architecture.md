@@ -1,6 +1,6 @@
 # NERORUN — Architecture (as built)
 
-Status: 2026-12-10, end of milestone M1. This document describes the code that exists. Plans
+Status: 2026-12-10, milestone M1 done, M2 (sync) first slice built. This document describes the code that exists. Plans
 for what does not exist yet are in [architecture-v0.2-draft.md](architecture-v0.2-draft.md) and
 the sync design; decisions are in [adr/](adr/).
 
@@ -19,7 +19,8 @@ the sync design; decisions are in [adr/](adr/).
                                ▼                                           │
                  ┌───────────────────────────┐                             │
                  │ nero-workspace            │  workspace folder, device   │
-                 │ open · load_run · record  │  identity, head witness     │
+                 │ open · load_run · record  │  identity, head witness,    │
+                 │ sync ──► nero-sync        │  mailbox folder             │
                  └─────────────┬─────────────┘                             │
             ┌──────────────────┼──────────────────┐                        │
             ▼                  ▼                  ▼                        │
@@ -48,8 +49,9 @@ to the engine applies to the CLI, the cockpit and AI agents at once, and to repl
 | `nero-log` | core | `SignedEvent<P>`: sequence number, previous hash, timestamp, author, payload, BLAKE3 hash, ed25519 signature. `verify` checks the whole chain; `Head {seq, hash}` detects truncation and forks against a remembered head. |
 | `nero-runbook` | core, log | The engine. `Command` → `decide` → `RunEvent` → `apply` → `RunState`. `Run::open` replays a stored history and re-decides every event. `report` builds and verifies the evidence pack. |
 | `nero-store` | core, log | Append-only persistence behind `Store` (`append`, `load`, `runs`). `TursoStore` (Turso Database 0.8.4, pinned) and `MemoryStore` for tests. |
-| `nero-workspace` | core, log, runbook, store | A workspace folder: `init`/`open`, `start_run`, `record`, `load_run` (verify, run-id check, head check, remember head). Device identity and seen heads in the device home. |
-| `apps/nero` | all | Command line: `init`, `whoami`, `validate`, `run …`, `step …`, `gate go/nogo`, `note`, `pack verify`. |
+| `nero-sync` | core, log, runbook | Sync between devices (ADR 0009): `merge` picks the canonical history of a forked run, `rebase` re-applies this device's own losing actions or notes them as conflicts, `reconcile` does both for one device; `Mailbox` is a create-only shared folder. Pure except the mailbox. |
+| `nero-workspace` | core, log, runbook, store, sync | A workspace folder: `init`/`open`, `start_run`, `record`, `load_run` (verify, run-id check, head check, remember head), `sync` (send first, then adopt the merged history). Device identity, seen heads and re-applied events in the device home. |
+| `apps/nero` | all | Command line: `init`, `whoami`, `validate`, `run …`, `step …`, `gate go/nogo`, `note`, `pack verify`, `sync [folder]`, `schema`. |
 | `apps/nero-mcp` | workspace, runbook | MCP server over stdio for AI agents: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`, `retry_step`, `add_note`. Never runs a step's command. |
 | `apps/nero-desktop` | workspace, runbook | Tauri 2 shell. `view.rs` turns a run into one plain `CockpitView` (pure, unit-tested); `session.rs` holds the open workspace; `ui/` is static HTML/CSS/JS with no framework. |
 
@@ -110,8 +112,11 @@ summary and requires it to match the pack exactly.
 | An AI agent runs only `agent: true` steps and adds notes | `check_agent` | `agents`, `nero-mcp` stdio tests |
 | Groups are never executed | `decide` (`WrongKind`) | `substeps` |
 | Signatures, chain, no unknown fields, lowercase hex | `nero-log` | `chain` tests |
-| Deleted newest events are noticed | `Head::check` against `heads/<run>.json` | `cli` truncation test |
+| Deleted newest events are noticed; sync accepts a replaced head only if it is intact in the mailbox | `Head::check` against `heads/<run>.json`, `Workspace::sync` | `cli` truncation test, workspace `sync` |
 | Every rule above holds on replay | `Run::open` re-decides | `integrity` (forged histories) |
+| Devices converge on one history; no recorded action is lost or applied twice | `nero_sync::merge`, `reconcile`, `Workspace::sync` | `simulation` (seeded, 3 devices), `merge_and_rebase`, workspace `sync` |
+| Conflicting offline facts go to a person, never settled by a rule | `rebase` (note on the step) | `merge_and_rebase` |
+| Forged or stranger events never enter a history | `merge` (check before de-duplicating, re-decide) | `merge_and_rebase` |
 
 ## 6. On disk
 
@@ -123,6 +128,10 @@ summary and requires it to match the pack exactly.
 <device home>/             $NERO_HOME, or the OS data folder (dev.nerorun.nerorun)
   device.key               ed25519 signing key (0600 on unix, written atomically)
   heads/<run>.json         the newest {seq, hash} this device has seen per run
+  synced/<run>.json        this device's own events it already re-applied after a fork
+<mailbox folder>/          shared by your devices (cloud drive, share, USB stick)
+  nerorun-mailbox          marker
+  runs/<run>/<device>/      create-only files of signed events, one writer per folder
 ```
 
 The database is a log, never the only copy of a document: runbook files stay plain text, and a
@@ -138,6 +147,10 @@ run can always be exported as an evidence pack.
   content, no Tauri plugins (no fs, shell, http). The window may call only the app's own eight
   commands (`capabilities/default.json`). Run data is inserted with `textContent`, never as HTML.
 - **Colour choices** stay in the webview's local storage and never enter a run.
+- **Mailbox folder.** Readable today (events are signed, not encrypted): anyone who can read the
+  folder can read the runs, and nobody can forge or alter an event without detection. Encryption
+  is the next slice of M2 (ADR 0009). A device only accepts events that pass signature, chain and
+  rules; events of devices that were never invited are ignored.
 
 ## 8. Quality gates
 
@@ -151,7 +164,6 @@ benchmark with published numbers; any performance claim needs a reproducible ben
 
 ## 9. Next
 
-M2 is multi-device sync of run histories (ADR 0004): exchange missing signed events between
-devices, show concurrent conflicting facts to a person instead of merging them, and add the
-always-on node or the zero-cost mailbox as a peer. Ideas not yet planned are in
-[ideas.md](ideas.md).
+M2 continues (ADR 0009, "Not yet"): encrypted mailbox files with a workspace key shared at pairing,
+sync status in the cockpit, direct device-to-device transport (iroh), S3-compatible storage as a
+mailbox, and exclusive-step claims. Ideas not yet planned are in [ideas.md](ideas.md).

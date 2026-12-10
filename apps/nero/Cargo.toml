@@ -18,6 +18,7 @@ nero-log.workspace = true
 nero-runbook.workspace = true
 nero-store.workspace = true
 nero-workspace.workspace = true
+nero-sync.workspace = true
 clap.workspace = true
 directories.workspace = true
 hex.workspace = true

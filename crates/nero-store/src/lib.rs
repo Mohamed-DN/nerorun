@@ -27,6 +27,26 @@ pub enum StoreError {
     Codec(#[from] serde_json::Error),
 }
 
+/// Checks that `events` start at `from` and are contiguous, and that `from` does not leave a hole.
+fn check_replacement<P>(last: u64, from: u64, events: &[SignedEvent<P>]) -> Result<()> {
+    if from == 0 || from > last + 1 {
+        return Err(StoreError::OutOfSequence {
+            expected: last + 1,
+            found: from,
+        });
+    }
+    for (i, event) in events.iter().enumerate() {
+        let expected = from + i as u64;
+        if event.seq != expected {
+            return Err(StoreError::OutOfSequence {
+                expected,
+                found: event.seq,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 /// Append-only storage of signed events, grouped by run.
@@ -41,6 +61,16 @@ pub trait Store {
         &self,
         run: RunId,
     ) -> impl Future<Output = Result<Vec<SignedEvent<P>>>> + Send;
+
+    /// Replaces the events from position `from` onwards with `events` (which must start at `from`
+    /// and be contiguous), in one transaction. Used only by sync, after every replaced event is
+    /// safely in the mailbox: a run's history may be re-based, never lost.
+    fn replace_from<P: Serialize + Sync>(
+        &self,
+        run: RunId,
+        from: u64,
+        events: &[SignedEvent<P>],
+    ) -> impl Future<Output = Result<()>> + Send;
 
     fn runs(&self) -> impl Future<Output = Result<Vec<RunId>>> + Send;
 }

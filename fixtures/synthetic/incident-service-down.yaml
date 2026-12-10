@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=../../schemas/runbook.schema.json
+# Synthetic incident playbook: a demo web service stops answering. Read-only checks may be done
+# by an AI agent (agent: true); the decision to roll back is a gate for a second person.
+id: 0193a5f0-7a2e-7000-8000-0000000000f1
+title: Synthetic incident - demo service not answering
+revision: 1
+steps:
+  - id: declare
+    title: Declare the incident and name an incident lead
+    kind: manual
+    risk: low
+    expected: Incident channel open, lead named, status page set to "investigating"
+  - id: triage
+    title: Find out what changed
+    kind: group
+    depends_on: [declare]
+    steps:
+      - id: health
+        title: Check the health endpoint from outside
+        kind: shell
+        agent: true
+        command: curl -fsS -m 5 https://demo.example.invalid/healthz
+        expected: Record the status code and the response time
+      - id: recent-deploys
+        title: List deployments of the last 24 hours
+        kind: shell
+        agent: true
+        command: demo-deploy history --since 24h
+        expected: The last release and its time are recorded in a note
+      - id: errors
+        title: Count errors in the last 15 minutes of logs
+        kind: shell
+        agent: true
+        command: demo-logs query 'level=error' --since 15m --count
+        expected: Error count and the most frequent message are noted
+  - id: go-rollback
+    title: GO / NO-GO for rolling back the last release
+    kind: gate
+    risk: high
+    depends_on: [triage]
+    expected: The failure started after the last release, and the rollback is known to be safe
+  - id: rollback
+    title: Roll back to the previous release
+    kind: shell
+    risk: high
+    exclusive: true
+    depends_on: [go-rollback]
+    command: demo-deploy rollback --to previous
+    expected: Previous release running on every instance
+    rollback: demo-deploy rollforward --to latest
+  - id: verify
+    title: Confirm the service answers again
+    kind: shell
+    agent: true
+    depends_on: [rollback]
+    command: curl -fsS -m 5 https://demo.example.invalid/healthz
+    expected: 200 OK for 10 minutes in a row
+  - id: close
+    title: Close the incident and schedule the review
+    kind: manual
+    depends_on: [verify]
+    expected: Status page resolved; review meeting booked; evidence pack exported

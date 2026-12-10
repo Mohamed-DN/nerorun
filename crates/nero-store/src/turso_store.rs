@@ -106,6 +106,56 @@ impl Store for TursoStore {
         Ok(out)
     }
 
+    async fn replace_from<P: Serialize + Sync>(
+        &self,
+        run: RunId,
+        from: u64,
+        events: &[SignedEvent<P>],
+    ) -> Result<()> {
+        crate::check_replacement(self.last_seq(run).await?, from, events)?;
+        let bodies = events
+            .iter()
+            .map(|e| {
+                Ok((
+                    i64::try_from(e.seq).map_err(|x| StoreError::Db(x.to_string()))?,
+                    serde_json::to_string(e)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let first = i64::try_from(from).map_err(|e| StoreError::Db(e.to_string()))?;
+        self.conn.execute("BEGIN IMMEDIATE", ()).await.map_err(db)?;
+        let written = async {
+            self.conn
+                .execute(
+                    "DELETE FROM events WHERE run = ?1 AND seq >= ?2",
+                    (run.to_string(), first),
+                )
+                .await?;
+            for (seq, body) in bodies {
+                self.conn
+                    .execute(
+                        "INSERT INTO events (run, seq, body) VALUES (?1, ?2, ?3)",
+                        (run.to_string(), seq, body),
+                    )
+                    .await?;
+            }
+            Ok::<_, turso::Error>(())
+        }
+        .await;
+        match written {
+            Ok(()) => self
+                .conn
+                .execute("COMMIT", ())
+                .await
+                .map(|_| ())
+                .map_err(db),
+            Err(e) => {
+                let _ = self.conn.execute("ROLLBACK", ()).await;
+                Err(db(e))
+            }
+        }
+    }
+
     async fn runs(&self) -> Result<Vec<RunId>> {
         let mut rows = self
             .conn

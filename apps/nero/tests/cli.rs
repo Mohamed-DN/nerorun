@@ -218,3 +218,45 @@ fn init_never_replaces_a_damaged_key() {
         .stderr(predicate::str::contains("damaged"));
     assert_eq!(std::fs::read_to_string(&key_file).unwrap(), damaged);
 }
+
+#[test]
+fn two_devices_exchange_a_run_through_a_mailbox_folder() {
+    let laptop = Env::new();
+    let desktop = Env::new();
+    let shared = tempfile::tempdir().unwrap();
+    let mailbox = shared.path().join("nerorun-box");
+    let mailbox = mailbox.to_str().unwrap();
+
+    let run = laptop.ok(&["run", "start", "migration.yaml", "--quiet"]);
+    let run = run.trim();
+    let desk_id = desktop.ok(&["whoami"]);
+    laptop.ok(&["run", "invite", run, desk_id.trim()]);
+    laptop.ok(&["step", "start", run, "freeze"]);
+
+    let sent = laptop.ok(&["sync", mailbox]);
+    assert!(sent.contains("sent 3"), "{sent}");
+    let got = desktop.ok(&["sync", mailbox]);
+    assert!(got.contains("received 3"), "{got}");
+
+    // The desktop records in the run; the folder is remembered from now on.
+    desktop.ok(&["step", "pass", run, "freeze", "--note", "freeze announced"]);
+    desktop.ok(&["sync"]);
+    let back = laptop.ok(&["sync"]);
+    assert!(back.contains("received 1"), "{back}");
+    let status = laptop.ok(&["run", "status", run]);
+    assert!(
+        status.contains("PASSED") && status.contains("freeze"),
+        "{status}"
+    );
+    assert!(laptop.ok(&["sync"]).contains("up to date"));
+}
+
+#[test]
+fn sync_without_a_folder_explains_what_to_do() {
+    let env = Env::new();
+    env.nero(&["sync"])
+        .env_remove("NERO_MAILBOX")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no mailbox folder chosen yet"));
+}

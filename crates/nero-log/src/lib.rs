@@ -77,6 +77,18 @@ pub enum ChainError {
     Forked { seq: u64 },
 }
 
+/// Checks one event on its own: its content matches its hash and its author signed that hash.
+/// Used for events that arrive loose from other devices, before their place in a chain is known.
+pub fn check_event<P: Serialize>(event: &SignedEvent<P>) -> Result<(), ChainError> {
+    if event.compute_hash() != event.hash {
+        return Err(ChainError::BadHash { seq: event.seq });
+    }
+    if !keys::verify_signature(&event.author, &event.hash, &event.signature) {
+        return Err(ChainError::BadSignature { seq: event.seq });
+    }
+    Ok(())
+}
+
 /// Checks the whole chain: sequence, links, hashes and signatures.
 pub fn verify<P: Serialize>(events: &[SignedEvent<P>]) -> Result<(), ChainError> {
     let mut prev: Option<&str> = None;
@@ -91,12 +103,7 @@ pub fn verify<P: Serialize>(events: &[SignedEvent<P>]) -> Result<(), ChainError>
         if event.prev.as_deref() != prev {
             return Err(ChainError::BrokenLink { seq: event.seq });
         }
-        if event.compute_hash() != event.hash {
-            return Err(ChainError::BadHash { seq: event.seq });
-        }
-        if !keys::verify_signature(&event.author, &event.hash, &event.signature) {
-            return Err(ChainError::BadSignature { seq: event.seq });
-        }
+        check_event(event)?;
         prev = Some(&event.hash);
     }
     Ok(())

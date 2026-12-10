@@ -43,6 +43,24 @@ impl Store for MemoryStore {
             .collect()
     }
 
+    async fn replace_from<P: Serialize + Sync>(
+        &self,
+        run: RunId,
+        from: u64,
+        events: &[SignedEvent<P>],
+    ) -> Result<()> {
+        let bodies = events
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut runs = self.runs.lock().expect("store lock");
+        let log = runs.entry(run).or_default();
+        crate::check_replacement(log.len() as u64, from, events)?;
+        log.truncate(usize::try_from(from - 1).unwrap_or(usize::MAX));
+        log.extend(bodies);
+        Ok(())
+    }
+
     async fn runs(&self) -> Result<Vec<RunId>> {
         Ok(self
             .runs

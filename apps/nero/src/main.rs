@@ -1,6 +1,7 @@
 //! `nero` — run provable runbooks from the command line.
 
 mod status;
+mod sync;
 
 use std::path::{Path, PathBuf};
 
@@ -51,6 +52,9 @@ enum Cmd {
         #[arg(long)]
         step: Option<String>,
     },
+    /// Exchange runs with your other devices through a shared folder (cloud drive, network
+    /// share, USB stick). Remembers the folder; NERO_MAILBOX also sets it.
+    Sync { mailbox: Option<PathBuf> },
 }
 
 #[derive(Debug, Subcommand)]
@@ -247,6 +251,7 @@ async fn main() -> Result<()> {
             .await?;
             print!("{}", status::render(run.state()));
         }
+        Cmd::Sync { mailbox } => sync::sync(&workspace().await?, mailbox).await?,
         Cmd::Note { run, text, step } => {
             record(
                 run,

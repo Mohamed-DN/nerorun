@@ -63,12 +63,33 @@ async fn unknown_run_is_empty(store: &impl Store) {
     assert!(loaded.is_empty());
 }
 
+async fn replace_tail(store: &impl Store) {
+    let run = RunId::new();
+    let old = events(4);
+    for e in &old {
+        store.append(run, e).await.unwrap();
+    }
+    let new = events(5);
+    // A hole or a mis-numbered replacement is refused and changes nothing.
+    assert!(store.replace_from(run, 6, &new[5..]).await.is_err());
+    assert!(store.replace_from(run, 3, &new[3..]).await.is_err());
+    let loaded: Vec<SignedEvent<String>> = store.load(run).await.unwrap();
+    assert_eq!(loaded, old);
+    store.replace_from(run, 3, &new[2..]).await.unwrap();
+    let loaded: Vec<SignedEvent<String>> = store.load(run).await.unwrap();
+    assert_eq!(&loaded[..2], &old[..2]);
+    assert_eq!(&loaded[2..], &new[2..]);
+    // Appending continues after the replacement.
+    assert!(store.append(run, &old[3]).await.is_err());
+}
+
 #[tokio::test]
 async fn memory_store_contract() {
     let s = MemoryStore::default();
     roundtrip(&s).await;
     append_only(&s).await;
     unknown_run_is_empty(&s).await;
+    replace_tail(&s).await;
 }
 
 #[tokio::test]
@@ -78,6 +99,7 @@ async fn turso_store_contract() {
     roundtrip(&s).await;
     append_only(&s).await;
     unknown_run_is_empty(&s).await;
+    replace_tail(&s).await;
 }
 
 #[tokio::test]

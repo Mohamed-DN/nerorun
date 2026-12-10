@@ -116,3 +116,32 @@ pub fn remember_head(home: &Path, run: RunId, head: &Head) -> Result<(), Error> 
     let text = serde_json::to_vec(head).expect("a head serializes");
     write_private(&head_path(home, run), &text, false)
 }
+
+fn handled_path(home: &Path, run: RunId) -> PathBuf {
+    home.join("synced").join(format!("{run}.json"))
+}
+
+/// Hashes of this device's events of `run` that lost a fork and were already re-applied (or
+/// recorded as conflicts). Kept next to the key, because only this device can re-apply them.
+pub fn handled(home: &Path, run: RunId) -> Result<std::collections::HashSet<String>, Error> {
+    let path = handled_path(home, run);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| Error::Damaged {
+            path,
+            reason: e.to_string(),
+        }),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(io(&path)(e)),
+    }
+}
+
+pub fn remember_handled(
+    home: &Path,
+    run: RunId,
+    hashes: &std::collections::HashSet<String>,
+) -> Result<(), Error> {
+    let mut sorted: Vec<&String> = hashes.iter().collect();
+    sorted.sort();
+    let text = serde_json::to_vec(&sorted).expect("hashes serialize");
+    write_private(&handled_path(home, run), &text, false)
+}

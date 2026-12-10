@@ -13,10 +13,12 @@ use nero_core::{DefinitionError, RunId, Runbook};
 use nero_log::{ChainError, DeviceKey, Head};
 use nero_runbook::{Command, Run, RunError};
 use nero_store::{Store, StoreError, TursoStore};
+use nero_sync::{Mailbox, MailboxError, MergeError, Reconciled, SyncError};
 use thiserror::Error;
 
 pub use nero_log;
 pub use nero_runbook;
+pub use nero_sync;
 
 /// The folder inside a workspace that holds NERORUN's data.
 pub const DIR: &str = ".nero";
@@ -62,7 +64,18 @@ pub enum Error {
         source: RunError,
     },
     #[error("this run's history is not the one this device saw")]
+    #[diagnostic(help(
+        "events seen earlier are missing or replaced; if this device syncs, `nero sync` restores a history it re-based"
+    ))]
     NotWhatWasSeen(#[source] ChainError),
+    #[error(transparent)]
+    Mailbox(#[from] MailboxError),
+    #[error("cannot sync run {run}")]
+    Sync {
+        run: RunId,
+        #[source]
+        source: SyncError,
+    },
     /// The engine refused a command. Nothing was written.
     #[error(transparent)]
     Rejected(RunError),
@@ -171,10 +184,101 @@ impl Workspace {
         Ok(run)
     }
 
+    /// Syncs every run this device or the mailbox knows: sends what the mailbox lacks, adopts the
+    /// merged history, and re-applies this device's own work that lost a fork (see `nero_sync`).
+    /// Everything is sent before the local history changes, so no recorded action is ever lost.
+    pub async fn sync(&self, mailbox: &Mailbox) -> Result<Vec<RunSync>, Error> {
+        let key = self.device_key()?;
+        let mut ids: std::collections::BTreeSet<RunId> =
+            self.run_ids().await?.into_iter().collect();
+        ids.extend(mailbox.runs()?);
+        let mut out = Vec::new();
+        for run in ids {
+            let fetched = mailbox.fetch(run)?;
+            let stored = self.store.load(run).await?;
+            let local = if stored.is_empty() {
+                Vec::new()
+            } else {
+                let opened = Run::open(stored).map_err(|source| Error::Open { run, source })?;
+                if opened.id() != run {
+                    return Err(Error::WrongRun {
+                        requested: run,
+                        found: opened.id(),
+                    });
+                }
+                // The head this device saw last must still be there, unless an earlier sync
+                // re-based the history and stopped before remembering the new head: then the old
+                // head is in the mailbox, intact, and merging brings it back if it still belongs.
+                if let Some(seen) = identity::seen_head(&self.home, run)?
+                    && let Err(e) = seen.check(opened.events())
+                {
+                    let kept = fetched
+                        .events
+                        .iter()
+                        .any(|ev| ev.hash == seen.hash && nero_log::check_event(ev).is_ok());
+                    if !kept {
+                        return Err(Error::NotWhatWasSeen(e));
+                    }
+                }
+                opened.events().to_vec()
+            };
+            let mut handled = identity::handled(&self.home, run)?;
+            let report =
+                match nero_sync::reconcile(run, local.clone(), fetched.events, &key, &handled) {
+                    Ok(report) => report,
+                    // Events of a run whose creation has not reached the mailbox yet: wait for it.
+                    Err(SyncError::Merge(MergeError::NoCreation(_))) if local.is_empty() => {
+                        continue;
+                    }
+                    Err(source) => return Err(Error::Sync { run, source }),
+                };
+            mailbox.publish(run, key.device_id(), &report.publish)?;
+            let kept = report.kept;
+            if kept < local.len() {
+                let from = kept as u64 + 1;
+                self.store
+                    .replace_from(run, from, &report.chain[kept..])
+                    .await?;
+            } else {
+                for event in &report.chain[kept..] {
+                    self.store.append(run, event).await?;
+                }
+            }
+            if let Some(head) = Head::of(&report.chain) {
+                identity::remember_head(&self.home, run, &head)?;
+            }
+            if !report.handled.is_empty() {
+                handled.extend(report.handled.iter().cloned());
+                identity::remember_handled(&self.home, run, &handled)?;
+            }
+            let title = match report.chain.first().map(|e| &e.payload) {
+                Some(nero_runbook::RunEvent::RunCreated { runbook, .. }) => runbook.title.clone(),
+                _ => String::new(),
+            };
+            out.push(RunSync {
+                run,
+                title,
+                report,
+                unreadable: fetched.unreadable,
+            });
+        }
+        Ok(out)
+    }
+
     fn remember(&self, run: &Run) -> Result<(), Error> {
         match Head::of(run.events()) {
             Some(head) => identity::remember_head(&self.home, run.id(), &head),
             None => Ok(()),
         }
     }
+}
+
+/// What syncing one run did on this device.
+#[derive(Debug)]
+pub struct RunSync {
+    pub run: RunId,
+    pub title: String,
+    pub report: Reconciled,
+    /// Mailbox files that could not be read yet (still being copied, or damaged). Skipped.
+    pub unreadable: Vec<PathBuf>,
 }
