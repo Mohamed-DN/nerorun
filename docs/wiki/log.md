@@ -438,3 +438,21 @@ come from `KIND_ICONS`. `dividers` draws a rule above top-level groups. The cove
 owner, team, tags) sits above the variables. Callouts are styled.
 
 `mock.js` takes `?design=side|console|handbook` to show the three gallery designs.
+
+## 2026-12-10 Phase 7d2b (3): the Design panel, gallery and record
+
+The editor has a third view, **Design** (`renderDesign`), next to Blocks and Markdown. It edits
+`doc.design` through `edit()`, so autosave, undo and the base hash apply. It holds:
+
+- a gallery of four designs: Plain, Side by side, Console, Handbook (applying one keeps the
+  current cover);
+- the layout radios;
+- the section list, with show/hide and Up/Down (at least one section stays);
+- the accent and the dividers;
+- an icon and colour table per kind;
+- the cover fields.
+
+`RunState.design` is copied from the runbook. The execution record starts with the cover
+picture, summary, owner/team and tags. The Design view was checked in the browser preview,
+including the gallery and the three designs at 1440x900 (`mock.js ?design=`). It was not
+clicked through in the real Tauri window.

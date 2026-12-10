@@ -445,6 +445,27 @@ pub fn execution_record(run: &Run) -> String {
         s.run,
         &s.runbook_hash[..s.runbook_hash.len().min(16)],
     );
+    // The runbook's cover, as its design gives it.
+    if let Some(c) = s.design.as_ref().and_then(|d| d.cover.as_ref()) {
+        // Relative to the runbook's folder: it shows when the record is kept next to it.
+        if let Some(image) = &c.image {
+            let _ = writeln!(out, "![Cover picture]({image})\n");
+        }
+        if let Some(summary) = &c.summary {
+            let _ = writeln!(out, "{summary}\n");
+        }
+        let who: Vec<&str> = [c.owner.as_deref(), c.team.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if !who.is_empty() {
+            let _ = writeln!(out, "Owner: {}.  ", who.join(", "));
+        }
+        if !c.tags.is_empty() {
+            let _ = writeln!(out, "Tags: {}.", c.tags.join(", "));
+        }
+        out.push('\n');
+    }
     out.push_str(
         "| Step | Title | Started (UTC) | Ended (UTC) | Duration | Result | By | Recorded |\n",
     );

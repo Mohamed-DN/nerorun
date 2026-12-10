@@ -94,3 +94,17 @@ fn the_record_sums_up_the_run() {
     );
     assert!(r.contains("- Not finished: 3 Go, 4 After."), "{r}");
 }
+
+#[test]
+fn the_record_opens_with_the_runbooks_cover() {
+    let rb = nero_core::Runbook::from_yaml(
+        "id: 0193a5f0-0000-7000-8000-0000000000d2\ntitle: t\nrevision: 1\ndesign:\n  cover: {owner: Platform team, team: Databases, tags: [postgres], summary: Moves the schema.}\nsteps:\n  - {id: a, title: A, kind: manual}\n",
+    )
+    .unwrap();
+    let me = nero_log::DeviceKey::generate();
+    let run = nero_runbook::Run::create(&me, rb, common::at(0));
+    let md = nero_runbook::report::execution_record(&run);
+    assert!(md.contains("Moves the schema.\n"), "{md}");
+    assert!(md.contains("Owner: Platform team, Databases."), "{md}");
+    assert!(md.contains("Tags: postgres."), "{md}");
+}

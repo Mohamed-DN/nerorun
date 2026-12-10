@@ -1592,6 +1592,66 @@
       items.length ? h('ul', {}, items) : h('p', { class: 'muted', text: 'The runbook passes every check. Publish it from the library when it is final.' }));
   }
 
+  // ---- the Design panel: how the runbook looks, saved as `design:` in the runbook.
+  const DESIGN_TEMPLATES = [
+    { name: 'Plain', words: 'Command first, every part in one column, the app\'s own colours.', design: null },
+    { name: 'Side by side', words: 'Instructions on the left, the command on the right. A cover with owner and tags.',
+      design: { layout: 'side_by_side', accent: '#2F6F4E', cover: { owner: '', tags: [] }, kinds: [{ kind: 'sql', icon: 'database' }, { kind: 'shell', icon: 'terminal' }, { kind: 'gate', icon: 'flag', colour: '#B45309' }] } },
+    { name: 'Console', words: 'The command first, then what to expect and how to roll back. Instructions last.',
+      design: { layout: 'command_first', sections: ['command', 'expected', 'rollback', 'instructions', 'values'], accent: '#0E7490', kinds: [{ kind: 'shell', icon: 'terminal' }, { kind: 'sql', icon: 'database' }, { kind: 'gate', icon: 'flag' }] } },
+    { name: 'Handbook', words: 'One column to read through, instructions first, a rule between phases.',
+      design: { layout: 'one_column', sections: ['instructions', 'expected', 'command', 'rollback', 'values'], dividers: true, accent: '#9F1239' } },
+  ];
+  const SECTION_WORDS = { instructions: 'Instructions', command: 'Command', expected: 'Expected result', rollback: 'If it goes wrong', values: 'Values recorded' };
+  const ALL_SECTIONS = ['instructions', 'command', 'expected', 'rollback', 'values'];
+  const STEP_KINDS = [['manual', 'Manual'], ['shell', 'Shell'], ['sql', 'SQL'], ['gate', 'Gate'], ['group', 'Group'], ['runbook', 'Linked runbook']];
+
+  function renderDesign(doc, ro) {
+    const d = doc.design || {};
+    const set = (fn, opts) => edit((x) => { x.design = x.design || {}; fn(x.design); }, opts || { rerender: true, renderOpts: { keepFocus: document.activeElement && document.activeElement.dataset.fk } });
+    const order = d.sections && d.sections.length ? d.sections : ALL_SECTIONS;
+    const hidden = ALL_SECTIONS.filter((k) => !order.includes(k));
+    const cover = d.cover || {};
+    const gallery = h('div', { class: 'ds-gallery', role: 'list' }, DESIGN_TEMPLATES.map((t) => h('div', { role: 'listitem' },
+      h('button', { type: 'button', class: 'ds-template', 'data-fk': 'ds:tpl:' + t.name, disabled: ro || null,
+        onclick: () => edit((x) => { x.design = t.design ? JSON.parse(JSON.stringify(t.design)) : null; if (x.design && x.design.cover && doc.design && doc.design.cover) x.design.cover = doc.design.cover; }, { rerender: true, renderOpts: { keepFocus: 'ds:tpl:' + t.name } }) },
+      h('strong', { text: t.name }), h('span', { text: t.words })))));
+    const layout = h('fieldset', { class: 'ds-group' }, h('legend', { text: 'Where things go' }),
+      [['side_by_side', 'Instructions left, command right'], ['command_first', 'Command first'], ['one_column', 'One column']].map(([v, words]) =>
+        h('label', { class: 'ed-check' }, h('input', { type: 'radio', name: 'ds-layout', 'data-fk': 'ds:layout:' + v, checked: (d.layout || 'side_by_side') === v, disabled: ro || null, onchange: () => set((x) => { x.layout = v; }) }), words)));
+    const move = (k, by) => set((x) => { const o = (x.sections && x.sections.length ? x.sections : ALL_SECTIONS).slice(); const i = o.indexOf(k); const j = i + by; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; x.sections = o; }, { rerender: true, renderOpts: { keepFocus: 'ds:sec:' + k + (by < 0 ? ':up' : ':down') } });
+    const sections = h('fieldset', { class: 'ds-group' }, h('legend', { text: 'What shows on each step, in this order' }),
+      h('ol', { class: 'ds-sections' }, order.map((k, i) => h('li', {},
+        check(SECTION_WORDS[k], 'ds:sec:' + k, true, () => set((x) => { const left = order.filter((o) => o !== k); if (left.length) x.sections = left; }), ro),
+        h('button', { type: 'button', class: 'btn btn-quiet btn-small', 'data-fk': 'ds:sec:' + k + ':up', 'aria-label': 'Move ' + SECTION_WORDS[k] + ' up', text: 'Up', disabled: ro || i === 0 || null, onclick: () => move(k, -1) }),
+        h('button', { type: 'button', class: 'btn btn-quiet btn-small', 'data-fk': 'ds:sec:' + k + ':down', 'aria-label': 'Move ' + SECTION_WORDS[k] + ' down', text: 'Down', disabled: ro || i === order.length - 1 || null, onclick: () => move(k, 1) })))),
+      hidden.length ? h('p', { class: 'hint' }, 'Hidden: ', hidden.map((k) => h('button', { type: 'button', class: 'btn btn-quiet btn-small', 'data-fk': 'ds:show:' + k, text: 'Show ' + SECTION_WORDS[k], disabled: ro || null, onclick: () => set((x) => { x.sections = order.concat([k]); }) }))) : null,
+      h('p', { class: 'hint', text: 'Values a step asks for are always shown with its buttons; hiding them here hides only the values already recorded.' }));
+    const look = h('fieldset', { class: 'ds-group' }, h('legend', { text: 'Colours and dividers' }),
+      check('Use an accent colour', 'ds:accent-on', !!d.accent, (on) => set((x) => { x.accent = on ? '#2448B8' : null; }), ro),
+      d.accent ? h('div', { class: 'ed-field' }, h('label', { for: 'ed-ds-accent', text: 'Accent' }), h('input', { id: 'ed-ds-accent', type: 'color', 'data-fk': 'ds:accent', value: d.accent, disabled: ro || null, onchange: (e) => set((x) => { x.accent = e.target.value.toUpperCase(); }) })) : null,
+      check('A rule between top-level groups', 'ds:dividers', !!d.dividers, (on) => set((x) => { x.dividers = on || undefined; }), ro),
+      h('table', { class: 'ds-kinds' }, h('thead', {}, h('tr', {}, h('th', { text: 'Step kind' }), h('th', { text: 'Icon' }), h('th', { text: 'Colour' }))),
+        h('tbody', {}, STEP_KINDS.map(([kind, words]) => {
+          const k = (d.kinds || []).find((x) => x.kind === kind) || {};
+          const upd = (fn) => set((x) => { x.kinds = (x.kinds || []).filter((y) => y.kind !== kind); const n = Object.assign({ kind }, k); fn(n); if (n.icon || n.colour) x.kinds.push(n); });
+          return h('tr', {}, h('th', { scope: 'row', text: words }),
+            h('td', {}, h('select', { 'data-fk': 'ds:icon:' + kind, 'aria-label': 'Icon for ' + words, disabled: ro || null, onchange: (e) => upd((n) => { n.icon = e.target.value || undefined; }) },
+              [['', 'None']].concat(Object.keys(KIND_ICONS).map((i) => [i, i])).map(([v, t]) => h('option', { value: v, text: t, selected: (k.icon || '') === v })))),
+            h('td', {}, check('Colour', 'ds:col-on:' + kind, !!k.colour, (on) => upd((n) => { n.colour = on ? '#5A6572' : undefined; }), ro),
+              k.colour ? h('input', { type: 'color', 'data-fk': 'ds:col:' + kind, 'aria-label': 'Colour for ' + words, value: k.colour, disabled: ro || null, onchange: (e) => upd((n) => { n.colour = e.target.value.toUpperCase(); }) }) : null));
+        }))));
+    const coverBox = h('fieldset', { class: 'ds-group' }, h('legend', { text: 'Cover' }),
+      textField('Summary', cover.summary, (v) => set((x) => { x.cover = Object.assign({}, x.cover, { summary: v || undefined }); }, { typing: true }), { key: 'ds:summary', multiline: true, readonly: ro, wide: true, placeholder: 'What this runbook does, in a sentence or two' }),
+      textField('Owner', cover.owner, (v) => set((x) => { x.cover = Object.assign({}, x.cover, { owner: v || undefined }); }, { typing: true }), { key: 'ds:owner', readonly: ro }),
+      textField('Team', cover.team, (v) => set((x) => { x.cover = Object.assign({}, x.cover, { team: v || undefined }); }, { typing: true }), { key: 'ds:team', readonly: ro }),
+      textField('Tags', (cover.tags || []).join(', '), (v) => set((x) => { x.cover = Object.assign({}, x.cover, { tags: v.split(',').map((t) => t.trim()).filter(Boolean) }); }, { typing: true }), { key: 'ds:tags', readonly: ro, hint: 'Separated by commas.' }),
+      textField('Picture', cover.image, (v) => set((x) => { x.cover = Object.assign({}, x.cover, { image: v.trim() || undefined }); }, { typing: true }), { key: 'ds:image', readonly: ro, code: true, placeholder: 'assets/logo.png', hint: 'A file next to the runbook. The execution record shows it when kept in the same folder.' }));
+    return h('div', { class: 'ds' },
+      h('p', { class: 'hint', text: 'How this runbook looks in a run, on every device and in the printed record. It changes nothing a run records. Callouts go in the instructions: start a quote with [!WARNING], [!TIP], [!NOTE] or [!CHECK].' }),
+      h('h2', { class: 'sec', text: 'Start from a design' }), gallery, layout, sections, look, coverBox);
+  }
+
   function textField(label, value, oninput, opts) {
     const o = opts || {};
     const id = 'ed-' + o.key;
@@ -1811,6 +1871,7 @@
         h('button', { type: 'button', id: 'ed-redo', class: 'btn btn-quiet', text: 'Redo', title: 'Ctrl+Y', disabled: !E.redo.length || ro || null, onclick: () => undoRedo('redo', 'undo') }),
         h('div', { class: 'ed-mode', role: 'group', 'aria-label': 'View' },
           h('button', { type: 'button', class: 'btn ' + (E.mode === 'blocks' && !E.part ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'blocks' && !E.part), disabled: !doc || null, text: 'Blocks', onclick: () => { E.mode = 'blocks'; E.part = null; render(); } }),
+          h('button', { type: 'button', class: 'btn ' + (E.mode === 'design' && !E.part ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'design' && !E.part), disabled: !doc || null, text: 'Design', onclick: () => { E.mode = 'design'; E.part = null; render(); } }),
           h('button', { type: 'button', class: 'btn ' + (E.mode === 'source' && !E.part ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'source' && !E.part), text: v.markdown ? 'Markdown' : 'YAML', onclick: async () => { if (E.status === 'unsaved' && !E.part) await flushSave(); E.mode = 'source'; E.part = null; render(); } }))));
     const notice = ro ? h('p', { class: 'ed-readonly' }, v.item.stage === 'retired' ? 'This runbook is retired and kept as it was.' : 'This revision is in use, so it is not changed in place. ',
       v.item.actions.includes('edit') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Make changes in a new draft', onclick: () => libraryCall('library_act', { runbook: v.item.id, action: 'edit' }, () => reloadEditor()) }) : null) : null;
@@ -1820,6 +1881,9 @@
       const part = v.parts.find((p) => p.path === E.part);
       if (part) return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice, renderPart(E, part, ro));
       E.part = null;
+    }
+    if (E.mode === 'design' && doc) {
+      return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice, renderDesign(doc, ro));
     }
     if (E.mode === 'source' || !doc) {
       return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,

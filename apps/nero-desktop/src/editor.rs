@@ -490,6 +490,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_design_panel_saves_the_design_into_the_runbook() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let view = s.editor_load(&item.id).await.unwrap();
+        let mut doc = view.doc.clone().unwrap();
+        assert!(doc.design.is_none());
+        doc.design = Some(nero_core::design::Design {
+            layout: nero_core::design::Layout::CommandFirst,
+            accent: Some("#0E7490".into()),
+            ..Default::default()
+        });
+        let saved = s.editor_save(&item.id, &doc, &view.base).await.unwrap();
+        assert!(
+            saved.source.contains("layout: command_first"),
+            "{}",
+            saved.source
+        );
+        assert_eq!(saved.doc.unwrap().design, doc.design);
+
+        let mut bad = doc.clone();
+        bad.design.as_mut().unwrap().accent = Some("teal".into());
+        let flagged = s.editor_save(&item.id, &bad, &saved.base).await.unwrap();
+        assert!(
+            flagged.problems.iter().any(|p| p.contains("accent")),
+            "{:?}",
+            flagged.problems
+        );
+    }
+
+    #[tokio::test]
     async fn pictures_are_copied_next_to_the_runbook_and_shown_in_the_preview() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("ws");

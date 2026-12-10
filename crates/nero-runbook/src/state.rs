@@ -195,6 +195,8 @@ pub struct RunState {
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
+    /// How the runbook looks (cover, layout...), for records and views. Changes no rule.
+    pub design: Option<nero_core::design::Design>,
     /// Set once the run was closed after its last step (and its final checks) passed.
     pub closed: Option<Closure>,
     /// The runbook's variables, as declared.
@@ -283,6 +285,7 @@ impl RunState {
             parts: Vec::new(),
             steps,
             cancelled: None,
+            design: runbook.design.clone(),
             closed: None,
             variables: runbook.variables.clone(),
             variable_values: std::collections::BTreeMap::new(),

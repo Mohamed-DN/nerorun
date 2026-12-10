@@ -116,6 +116,47 @@ id`). A point is closed with a sentence on how it was settled (`nero close-point
 23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
 close them. The execution record lists every point with its state.
 
+## How a runbook looks
+
+The **Design** view of the editor decides how a runbook looks, in every run, on every device, and
+in the execution record. Start from a design in the gallery (Plain, Side by side, Console,
+Handbook), then change it:
+
+- **Where things go**: instructions on the left and the command on the right, the command
+  first, or one column.
+- **What shows on each step, in this order**: instructions, command, expected result, what to do
+  if it goes wrong, and the values already recorded. Values a step asks for always show with its
+  buttons.
+- **Colours and dividers**: an accent colour, a rule between top-level groups, and an icon and
+  colour for each step kind.
+- **Cover**: a summary, the owner, the team, tags, and a picture next to the runbook. The cockpit
+  shows the cover above the steps, and the execution record starts with it.
+
+It is saved in the runbook as `design:`, in the front matter of a Markdown file or at the top of
+a YAML file:
+
+```yaml
+design:
+  layout: command_first        # side_by_side (default), command_first, one_column
+  sections: [command, expected, rollback, instructions]
+  accent: '#0E7490'
+  dividers: true
+  cover: {owner: Platform team, team: Databases, tags: [postgres], summary: Moves the schema.}
+  kinds:
+    - {kind: sql, icon: database, colour: '#7A3E9D'}
+```
+
+The icons are terminal, database, hand, flag, layers, link, check, alert, clock and user. A design
+changes how a runbook is shown, never what a run records.
+
+In instructions, a quote that starts with `[!WARNING]`, `[!TIP]`, `[!NOTE]` or `[!CHECK]` is shown
+as a labelled callout:
+
+```markdown
+> [!WARNING]
+> Stop the application before you restore.
+```
+
 ## Done differently, final checks and closing a run
 
 When a step is done in another way than the runbook says, record it as a **deviation**: what
