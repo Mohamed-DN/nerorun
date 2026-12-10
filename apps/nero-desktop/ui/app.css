@@ -691,3 +691,18 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .flow-node.s-running, .flow-node.s-failed { border-left-color: var(--signal); }
 .flow-node.s-ready { border-left-color: var(--text); }
 .flow-node.s-skipped, .flow-node.s-cancelled { opacity: .7; }
+
+/* Previous / next while the steps column is hidden: one quiet line above the step */
+.step-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin: -6px 0 18px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.step-nav .btn-quiet { padding: 4px 6px; display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: var(--muted); font-weight: 500; }
+.step-nav .btn-quiet:hover:not(:disabled), .step-nav .btn-quiet:focus-visible { color: var(--accent-text); }
+.step-nav .btn-quiet:disabled { opacity: .5; cursor: default; }
+.step-nav-prev { justify-self: start; }
+.step-nav-next { justify-self: end; }
+.step-nav-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-nav-pos { color: var(--muted); white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; }
+.step-nav .step-nav-now { color: var(--accent-text); }
+@media (max-width: 700px) { .step-nav-text { display: none; } }
+/* A quiet button that starts a row lines its text up with the text above it. */
+.actions .btn-row > .btn-quiet:first-child { margin-left: -12px; }

@@ -660,6 +660,39 @@
     return label.endsWith(' ' + year) ? label.slice(0, -5) : label;
   }
 
+  // Previous and next step, in the order of the steps column. Shown only while that column is
+  // hidden; Alt+Up and Alt+Down do the same whatever is shown.
+  function goStep(view, id, focusKey) {
+    if (!id) return;
+    S.picked = id;
+    S.mapOpen = false;
+    render({ keepFocus: focusKey || 'step-title' });
+  }
+  function neighbours(view, step) {
+    const i = view.steps.findIndex((s) => s.id === step.id);
+    return { i, prev: view.steps[i - 1] || null, next: view.steps[i + 1] || null };
+  }
+  function stepNav(view, step) {
+    if (!panes.railHidden) return null;
+    const { i, prev, next } = neighbours(view, step);
+    const current = view.steps[view.focus];
+    const link = (s, dir) => h('button', { type: 'button', class: 'btn btn-quiet step-nav-' + dir, 'data-fk': 'nav:' + dir, disabled: !s,
+      title: s ? (dir === 'prev' ? 'Previous' : 'Next') + ' step (Alt+' + (dir === 'prev' ? 'Up' : 'Down') + ')' : null,
+      'aria-label': s ? (dir === 'prev' ? 'Previous step, ' : 'Next step, ') + s.outline + ' ' + s.title : (dir === 'prev' ? 'No previous step' : 'No next step'),
+      onclick: () => goStep(view, s && s.id, 'nav:' + dir) },
+      dir === 'prev' ? chevron('left') : null,
+      h('span', { class: 'step-nav-text', text: s ? s.outline + ' ' + s.title : (dir === 'prev' ? 'First step' : 'Last step') }),
+      dir === 'next' ? chevron('right') : null);
+    return h('nav', { class: 'step-nav', 'aria-label': 'Move between steps' },
+      link(prev, 'prev'),
+      h('span', { class: 'step-nav-pos' }, (i + 1) + ' of ' + view.steps.length,
+        current && current.id !== step.id
+          ? h('button', { type: 'button', class: 'btn btn-quiet step-nav-now', 'data-fk': 'nav:now', text: 'Go to step ' + current.outline + ' now',
+            title: 'The step the run is at', onclick: () => goStep(view, current.id, 'nav:now') })
+          : null),
+      link(next, 'next'));
+  }
+
   function renderStep(view, step) {
     const main = h('main', { class: 'main-col', 'aria-labelledby': 'step-h' });
     const group = step.kind === 'group';
@@ -669,6 +702,8 @@
     if (group && step.planned) facts.push('planned for ' + step.planned_label + ' (' + dayWords(step.planned) + ')');
     if (step.exclusive) facts.push('exclusive');
     if (step.agent) facts.push('an AI agent may run it');
+    const nav = stepNav(view, step);
+    if (nav) main.append(nav);
     main.append(h('p', { class: 'step-meta', text: facts.join(', ') }),
       h('h1', { class: 'step-title', id: 'step-h', tabindex: '-1', 'data-fk': 'step-title', text: step.title }));
     main.append(h('div', { class: 'status-row' },
@@ -857,7 +892,8 @@
       const open = S.fields[key('note-open')] === '1';
       const b = btn('btn-quiet', 'act:note', 'Add note', () => { S.fields[key('note-open')] = open ? '' : '1'; render({ keepFocus: 'act:note', focusField: open ? null : key('note') }); });
       b.setAttribute('aria-expanded', String(open));
-      box.append(h('div', { class: 'btn-row' }, b));
+      // With the other actions when there are some, so it lines up with them.
+      if (row.isConnected || row.parentNode) row.append(b); else box.append(h('div', { class: 'btn-row' }, b));
       if (open) {
         box.append(h('div', { class: 'field' }, h('label', { for: fid(key('note')), text: 'Note on this step' }), textInput(key('note'), 'Note on this step', 'What you see or did', true),
           h('div', { class: 'btn-row' }, btn('btn-outline', 'act:note-save', 'Save note', () => { if (requireText(step.id, 'note', 'Write the note first.')) doAct(step.id, 'note', { note: field(key('note')) }); }))));
@@ -1763,6 +1799,15 @@
       const target = next.querySelector('.rail-item, h1, button') || next;
       if (!target.matches('button, a, input, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
       target.focus();
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && S.view && S.screen !== 'editor' && !S.mapOpen) {
+      const t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'radio'))) return;
+      const step = S.view.steps.find((s) => s.id === S.picked) || S.view.steps[S.view.focus] || S.view.steps[0];
+      const { prev, next } = neighbours(S.view, step);
+      const to = e.key === 'ArrowUp' ? prev : next;
+      if (to) { e.preventDefault(); goStep(S.view, to.id, panes.railHidden ? 'nav:' + (e.key === 'ArrowUp' ? 'prev' : 'next') : 'rail:' + to.id); }
       return;
     }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !S.view || S.screen === 'editor') return;
