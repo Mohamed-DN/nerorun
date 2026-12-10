@@ -189,3 +189,23 @@ fn the_committed_timelines_are_what_the_report_writes_today() {
         );
     }
 }
+
+/// Timelines are a view, not a format: when the report's wording changes on purpose, rewrite the
+/// timelines of every committed version from their unchanged events with
+/// `NERO_WRITE_TIMELINES=1 cargo test -p nero-runbook --test golden`.
+#[test]
+fn rewrite_golden_timelines_on_request() {
+    if std::env::var_os("NERO_WRITE_TIMELINES").is_none() {
+        return;
+    }
+    for v in VERSIONS {
+        let events: Vec<SignedEvent<RunEvent>> =
+            serde_json::from_str(&read(&format!("run-v{v}.events.json"))).unwrap();
+        let run = Run::open(events).unwrap();
+        std::fs::write(
+            format!("{DIR}/run-v{v}.timeline.md"),
+            report::timeline(&run),
+        )
+        .unwrap();
+    }
+}

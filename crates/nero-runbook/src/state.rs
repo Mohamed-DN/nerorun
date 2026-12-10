@@ -90,6 +90,20 @@ impl StepView {
     }
 }
 
+/// What a recorded outcome rests on (ADR 0011). Every level is signed: who recorded it and when is
+/// proven, and that the record was not changed since. None of these proves the work happened in
+/// the real world; attached files and recorded commands will add levels that come closer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Proof {
+    /// Declared only by an AI agent.
+    AgentDeclared,
+    /// Declared by one person.
+    Declared,
+    /// Started by one person and ended by another: two people stand behind it.
+    Confirmed,
+}
+
 /// One line of [`RunState::outline`].
 #[derive(Clone, Debug)]
 pub struct OutlineEntry<'a> {
@@ -561,6 +575,29 @@ impl RunState {
             Ok(have.iter().map(|d| self.recipients[*d].clone()).collect())
         } else {
             Err(missing.into_iter().copied().collect())
+        }
+    }
+
+    /// What the outcome of `step` rests on, or `None` while it has no outcome (pending, ready,
+    /// running, waiting for a check). A skipped step is declared by whoever skipped it.
+    pub fn proof(&self, step: &StepView) -> Option<Proof> {
+        let is_agent = |d: &DeviceId| self.agents.contains(d);
+        match step.state {
+            StepState::Passed | StepState::Failed => {
+                let attempt = step.attempts.last()?;
+                let ended = attempt.ended_by?;
+                if is_agent(&ended) {
+                    return Some(Proof::AgentDeclared);
+                }
+                match attempt.started_by {
+                    Some(started) if started != ended && !is_agent(&started) => {
+                        Some(Proof::Confirmed)
+                    }
+                    _ => Some(Proof::Declared),
+                }
+            }
+            StepState::Skipped => Some(Proof::Declared),
+            _ => None,
         }
     }
 

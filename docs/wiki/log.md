@@ -89,3 +89,8 @@ proptest-state-machine model of four devices (act, sync, revoke) in nero-sync/te
 cargo-mutants on nero-sync and nero-log: 23 survivors, 16 closed by new tests, 7 accepted as
 equivalent (see mutation.md). Weekly workflow `mutants.yml`. Lab re-run on Proxmox with the
 encrypted mailbox passed.
+
+## [2026-12-10] ingest | Phase 7a: proof levels (ADR 0011)
+`Proof::{AgentDeclared, Declared, Confirmed}` from `RunState::proof`; timeline ends with "What this
+record proves"; `nero run status` marks confirmed and agent-declared outcomes. Golden timelines
+are a view: `NERO_WRITE_TIMELINES=1` rewrites them from unchanged events.

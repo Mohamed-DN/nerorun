@@ -252,5 +252,28 @@ pub fn timeline(run: &Run) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
+
+    out.push_str("\n## What this record proves\n\n");
+    out.push_str(
+        "The signatures prove who recorded each line and when, and that nothing was changed, \
+         removed or reordered since. They prove what people declared, not that the work itself \
+         happened.\n\n",
+    );
+    let count = |level: crate::Proof| leaves.iter().filter(|v| s.proof(v) == Some(level)).count();
+    let levels = [
+        (
+            crate::Proof::Confirmed,
+            "confirmed by a second person (started by one, ended by another)",
+        ),
+        (crate::Proof::Declared, "declared by one person"),
+        (crate::Proof::AgentDeclared, "declared only by an AI agent"),
+    ];
+    for (level, words) in levels {
+        let n = count(level);
+        if n > 0 {
+            let _ = writeln!(out, "- {n} {words}.");
+        }
+    }
+    out.push_str("- No outcome is backed by an attached file or a recorded command.\n");
     out
 }

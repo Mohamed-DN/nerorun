@@ -74,6 +74,12 @@ _Avoid_: tip, checkpoint, cursor
 One file holding a **Run**'s state and its whole signed **History**, verifiable on its own.
 _Avoid_: export, report, audit file
 
+**Proof level**:
+What a recorded outcome rests on: declared by an AI agent, declared by one person, or confirmed by
+a second person (later: an attached file, a recorded command). Derived from the signed history,
+never typed in.
+_Avoid_: evidence level, trust score, verified
+
 ## Sync
 
 **Mailbox**:

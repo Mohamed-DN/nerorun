@@ -29,3 +29,11 @@ History verified: yes, 17 events, signed by 3 devices.
 - 1 failed attempt: 2.2.2 `replicas` (lag 40 s).
 - Gate `go-release`: GO by fd172438: checks green.
 - Skipped 4 `deploy`: rehearsal only.
+
+## What this record proves
+
+The signatures prove who recorded each line and when, and that nothing was changed, removed or reordered since. They prove what people declared, not that the work itself happened.
+
+- 5 declared by one person.
+- 1 declared only by an AI agent.
+- No outcome is backed by an attached file or a recorded command.

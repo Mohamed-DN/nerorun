@@ -24,6 +24,15 @@ pub fn render(s: &RunState) -> String {
         if step.needs_verification {
             flags.push("in progress · outcome not recorded yet".to_owned());
         }
+        match s.proof(step) {
+            Some(nero_runbook::Proof::Confirmed) => {
+                flags.push("confirmed by a second person".to_owned())
+            }
+            Some(nero_runbook::Proof::AgentDeclared) => {
+                flags.push("declared by an AI agent".to_owned())
+            }
+            _ => {}
+        }
         if let Some(gate) = &step.gate {
             flags.push(format!(
                 "{:?} by {}: {}",

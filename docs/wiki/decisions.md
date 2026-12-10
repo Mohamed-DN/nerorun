@@ -12,3 +12,4 @@ One line per ADR in [docs/adr](../adr/). Do not re-open one without a new fact.
 - [0008](../adr/0008-tauri-cockpit.md) Tauri 2 cockpit with static HTML/JS and a strict CSP, no framework.
 - [0009](../adr/0009-sync-of-runs.md) Sync: deterministic fork choice, re-apply by the author, conflicts noted for a person, mailbox folder first.
 - **0010** crypto agility then hybrid post-quantum: algorithm id per signature, age ML-KEM+X25519 mailbox, ML-DSA only when audited, SLH-DSA checkpoints. Rules out: single-algorithm lock-in, unaudited PQ code on by default.
+- **0011** proof levels: outcomes are agent-declared, declared or confirmed, derived from the history; the report says signatures prove declarations, not that work happened. Rules out: any claim field, reports that imply more than the record shows.

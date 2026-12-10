@@ -80,6 +80,11 @@ nero run report $RUN -o timeline.md
 
 A real example, from the committed golden run: [fixtures/golden/run-v1.timeline.md](../../fixtures/golden/run-v1.timeline.md).
 
+The report ends with **what the record proves**. Signatures prove who declared each outcome and
+when, not that the work happened. Each outcome is declared by one person, confirmed by a second
+person (one started it, another ended it), or declared only by an AI agent; `nero run status` marks
+the last two. Attached files and recorded commands will add stronger levels (ADR 0011).
+
 ## Sync with your other devices
 
 Pick a folder all your devices can see: a folder of your cloud drive (Dropbox, OneDrive, Google

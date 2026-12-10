@@ -22,13 +22,13 @@ each milestone, `llm-wiki` after each phase, `research` for any phase marked (re
 | 5 | **Keys in the OS key store** (`keyring`), file as explicit fallback with warning; `nero key migrate` | tests with a mock store; CLI test of the fallback | done 9b3ba81 |
 | 6a | **Safe writes and limits** (from the evaluation, P0): identity files created only if absent (no check-then-rename race); mailbox publish without depending on hard links (exclusive create of the final name, content verified by hash); size caps on runbook files (4 MB), mailbox files (16 MB), notes (64 KB); SECURITY.md | concurrent-create test; publish works with hard links disabled; oversize refused with a clear error | done 42b0fb2 |
 | 6 | **Encrypted mailbox**, hybrid post-quantum (age, ML-KEM-768 + X25519 recipients per participant) (research: age 0.13 API) | mailbox files unreadable without a participant key; sync tests pass encrypted; golden encrypted file | done 89b3faf |
-| 7 | **Sync model tests**: proptest-state-machine model of N devices; cargo-mutants on nero-sync and nero-log, kill the survivors that matter | model test in CI; mutation report in docs/wiki | done |
+| 7 | **Sync model tests**: proptest-state-machine model of N devices; cargo-mutants on nero-sync and nero-log, kill the survivors that matter | model test in CI; mutation report in docs/wiki | done f2036bc |
 
 ## M3 — Runbooks people fill in, then evidence an auditor accepts (editor first; see ../evaluation/2026-12-universal-workspace.md)
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
-| 7a | **Evidence levels** (ADR 0011): identity, declared action, execution, result, history integrity; every step and report shows its level and never claims more | engine and report tests per level | |
+| 7a | **Evidence levels** (ADR 0011): identity, declared action, execution, result, history integrity; every step and report shows its level and never claims more | engine and report tests per level | done |
 | 7b | **Markdown runbooks with round-trip**: import a Markdown runbook (headings = steps, fenced code = command, typed front matter) into the model and export it back; unknown blocks preserved | golden round-trip files, byte for byte | |
 | 7c | **Typed step fields** `fields:` (text, number, date-time, choice, checkbox) filled during the run and signed in the step's event | validation and replay tests; schema | |
 | 7d | **Runbook editor in the cockpit** (CodeMirror 6 after a spike): structured step blocks, source view, split view, undo, autosave to the YAML/Markdown file | cockpit tests; round-trip unchanged; screenshot | |
