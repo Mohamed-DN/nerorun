@@ -47,6 +47,15 @@ pub struct Note {
     pub text: String,
 }
 
+/// A withdrawn right to record: who, why, by whom and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Revocation {
+    pub device: DeviceId,
+    pub reason: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GateRecord {
     pub decision: Decision,
@@ -104,6 +113,8 @@ pub struct RunState {
     pub participants: Vec<DeviceId>,
     /// The subset of participants that are AI agents.
     pub agents: Vec<DeviceId>,
+    /// Participants whose right to record was withdrawn, in order.
+    pub revoked: Vec<Revocation>,
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
@@ -173,6 +184,7 @@ impl RunState {
             created_by,
             participants: vec![created_by],
             agents: Vec::new(),
+            revoked: Vec::new(),
             steps,
             cancelled: None,
             index: HashMap::new(),
@@ -359,6 +371,9 @@ impl RunState {
         if !self.participants.contains(&actor) {
             return Err(RunError::NotAParticipant(actor));
         }
+        if self.is_revoked(actor) {
+            return Err(RunError::Revoked(actor));
+        }
         if self.agents.contains(&actor) {
             self.check_agent(&command)?;
         }
@@ -487,9 +502,39 @@ impl RunState {
                 if actor != self.created_by {
                     return Err(RunError::OnlyCreatorInvites);
                 }
+                if self.is_revoked(device) {
+                    return Err(RunError::Revoked(device));
+                }
                 RunEvent::ParticipantAdded { device, role }
             }
+            Command::RevokeParticipant { device, reason } => {
+                if actor != self.created_by {
+                    return Err(RunError::OnlyCreatorRevokes);
+                }
+                let cannot = |why: &str| RunError::CannotRevoke {
+                    device,
+                    reason: why.to_owned(),
+                };
+                if device == self.created_by {
+                    return Err(cannot("the creator cannot revoke itself"));
+                }
+                if !self.participants.contains(&device) {
+                    return Err(cannot("it is not a participant"));
+                }
+                if self.is_revoked(device) {
+                    return Err(cannot("it is already revoked"));
+                }
+                if reason.trim().is_empty() {
+                    return Err(cannot("a reason is required"));
+                }
+                RunEvent::ParticipantRevoked { device, reason }
+            }
         })
+    }
+
+    /// Whether the device's right to record in this run was withdrawn.
+    pub fn is_revoked(&self, device: DeviceId) -> bool {
+        self.revoked.iter().any(|r| r.device == device)
     }
 
     /// The role of a device in this run, if it is a participant.
@@ -526,6 +571,7 @@ impl RunState {
             Command::Skip { .. } => deny("skip steps"),
             Command::Cancel { .. } => deny("cancel runs"),
             Command::AddParticipant { .. } => deny("add participants"),
+            Command::RevokeParticipant { .. } => deny("revoke participants"),
         }
     }
 
@@ -662,6 +708,14 @@ impl RunState {
                         self.agents.push(*device);
                     }
                 }
+            }
+            RunEvent::ParticipantRevoked { device, reason } => {
+                self.revoked.push(Revocation {
+                    device: *device,
+                    reason: reason.clone(),
+                    by: event.author,
+                    at: event.at,
+                });
             }
         }
         self.promote();

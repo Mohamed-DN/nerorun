@@ -733,6 +733,10 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
             ),
             None,
         ),
+        RunEvent::ParticipantRevoked { device, reason } => (
+            format!("Revoked device {}", device.short()),
+            non_empty(reason),
+        ),
     }
 }
 

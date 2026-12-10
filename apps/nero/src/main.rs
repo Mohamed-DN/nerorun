@@ -94,6 +94,14 @@ enum RunCmd {
         #[arg(long)]
         agent: bool,
     },
+    /// Withdraw a device's right to record in this run (stolen laptop, leaked agent key). Creator
+    /// only. The device may be given by the short id shown in `nero run status`.
+    Revoke {
+        run: RunId,
+        device: String,
+        #[arg(long)]
+        reason: String,
+    },
     Cancel {
         run: RunId,
         reason: String,
@@ -346,6 +354,36 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             let role = if agent { Role::Agent } else { Role::Operator };
             record(run, Command::AddParticipant { device, role }).await?;
             println!("device {} can now record in this run", device.short());
+        }
+        RunCmd::Revoke {
+            run,
+            device,
+            reason,
+        } => {
+            let loaded = workspace().await?.load_run(run).await?;
+            let wanted = device.trim().to_ascii_lowercase();
+            let matches: Vec<DeviceId> = loaded
+                .state()
+                .participants
+                .iter()
+                .copied()
+                .filter(|d| d.to_string().starts_with(&wanted))
+                .collect();
+            let device = match matches.as_slice() {
+                [one] if wanted.len() >= 8 => *one,
+                [] => {
+                    return Err(miette!(
+                        "no participant of this run has an id starting with `{wanted}`"
+                    ));
+                }
+                _ => {
+                    return Err(miette!(
+                        "give at least 8 characters that match exactly one participant"
+                    ));
+                }
+            };
+            record(run, Command::RevokeParticipant { device, reason }).await?;
+            println!("device {} can no longer record in this run", device.short());
         }
         RunCmd::Cancel { run, reason } => {
             record(run, Command::Cancel { reason }).await?;

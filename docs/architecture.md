@@ -89,6 +89,7 @@ without groups encode exactly as before groups existed (ADR 0007).
 |---|---|
 | `RunCreated {run, runbook_hash, runbook, participants}` | A run starts; the creator is the first participant |
 | `ParticipantAdded {device, role}` | The creator invites an operator or an AI agent |
+| `ParticipantRevoked {device, reason}` | The creator withdraws a device's right to record, from here on |
 | `StepStarted` / `StepPassed` / `StepFailed` / `StepRetried {attempt}` | Work on a step |
 | `StepSkipped {reason}` | A person skips a step (never counts as passed) |
 | `GateDecided {decision, rationale}` | An approver says go or no-go |
@@ -108,7 +109,7 @@ summary and requires it to match the pack exactly.
 | A step starts only when its dependencies (and its groups' dependencies) passed | `RunState::waiting_on`, `decide` | `run_flow`, `substeps` tests |
 | Skipped never counts as passed; a skipped sub-step blocks its group | `waiting_on`, `group_state` | `recovery_and_gates`, `substeps` |
 | A gate's approver ran none of the steps upstream, sub-steps included | `upstream_of` | `recovery_and_gates`, `substeps` |
-| Only participants write; only the creator invites | `decide` | `integrity` |
+| Only participants write; only the creator invites and revokes; a revoked device never writes again | `decide` | `integrity` |
 | An AI agent runs only `agent: true` steps and adds notes | `check_agent` | `agents`, `nero-mcp` stdio tests |
 | Groups are never executed | `decide` (`WrongKind`) | `substeps` |
 | Signatures, chain, no unknown fields, lowercase hex | `nero-log` | `chain` tests |

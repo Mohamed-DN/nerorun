@@ -1,0 +1,59 @@
+# Development train: phases in order
+
+The roadmap ([../roadmap.md](../roadmap.md)) cut into phases small enough to finish one at a time.
+Rule: take the first phase not marked done, finish it completely (test first, code, the four
+checks, docs and wiki, commit, push, CI green), mark it done here with the commit, then take the
+next. When fewer than three phases are left, run the review agents (standards, spec, tech radar,
+product ideas) and append a new milestone of phases at the end. The train does not stop.
+
+Each phase: **goal** (what a person can do after it), **done when** (the test that proves it).
+Skills to use: `tdd` for every phase, `diagnosing-bugs` when something breaks, `codebase-design`
+for new modules, `domain-modeling` for new terms (update GLOSSARY.md), `mp-code-review` at the end of
+each milestone, `llm-wiki` after each phase, `research` for any phase marked (research).
+
+## M2 — Several devices, safely
+
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 1 | **Revoke a device**: `RevokeParticipant { device, reason }` command and `ParticipantRevoked` event, creator only; a revoked device is refused by `decide` and by replay for every event after the revocation; CLI `nero run revoke`; cockpit and timeline show it | engine tests: revoked device refused live and on replay; its events before revocation stay valid; sync: an offline event signed after the revocation in canonical order is rejected | done |
+| 2 | **Risk ceiling for agents**: runbook field `agent_max_risk` (default `medium`); validation refuses `agent: true` on a step above it unless the step says `agent_override: "<reason>"` | validation tests; schema regenerated; fixtures still valid | |
+| 3 | **MCP hardening**: attempt budget per run and agent (configurable, default 50 writes), strict input limits (lengths, ids), every text written by someone else returned inside `untrusted` fields with a notice | stdio tests: budget refusal, oversize refusal, untrusted wrapping | |
+| 4 | **Event format v2, crypto agility**: signatures as a list `{alg, key, sig}`; v1 stays readable; golden fixtures for both | golden v1 still verifies byte for byte; v2 golden added; mixed history refused | |
+| 5 | **Keys in the OS key store** (`keyring`), file as explicit fallback with warning; `nero key migrate` | tests with a mock store; CLI test of the fallback | |
+| 6 | **Encrypted mailbox**, hybrid post-quantum (age, ML-KEM-768 + X25519 recipients per participant) (research: age 0.13 API) | mailbox files unreadable without a participant key; sync tests pass encrypted; golden encrypted file | |
+| 7 | **Sync model tests**: proptest-state-machine model of N devices; cargo-mutants on nero-sync and nero-log, kill the survivors that matter | model test in CI; mutation report in docs/wiki | |
+
+## M3 — Evidence an auditor accepts
+
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 8 | **Secret redaction** before anything is signed: patterns for cloud keys, URI passwords, JWTs, private keys; listed as removed, value never stored | redaction tests with synthetic secrets; note with a secret is stored redacted | |
+| 9 | **Evidence attachments**: `.nero/blobs/<blake3>`, hash/name/size in the signed event, redaction applied to text files | attach, verify, tampered blob detected | |
+| 10 | **Typed parameters** `params:` fixed in `RunCreated`, substituted in shown commands, masked in exports when secret | validation, substitution, masking tests | |
+| 11 | **Controls and DORA report**: `controls:` field; `nero run report --format json|html` with durations, detection to approval to resolution, approvers, controls | golden report files | |
+| 12 | **Browser verifier**: `nero-verify-web` (WASM), one static page, checks the golden pack | wasm build in CI; page verifies golden, refuses tampered | |
+| 13 | **Gate view against approval fatigue** in the cockpit: anomalies only before GO / NO-GO, `window_until` | cockpit view test; screenshot | |
+| 14 | **Release supply chain**: nextest, cargo-auditable, GitHub artifact attestations, dependency cooldown | CI green with them | |
+
+## M4 — Live, together, guarded
+
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 15 | **Live sync over iroh 1.x** (research: iroh 1.x API), same events and merge; mailbox fallback | two processes converge over loopback; Proxmox two-container test | |
+| 16 | **Leases for exclusive steps** | lease visible, expired lease ignored, conflict noted | |
+| 17 | **Guarded runner**: Landlock (Linux), Job Objects (Windows), enforcement recorded | a read-only step cannot write; evidence names the level | |
+| 18 | **Signed checkpoints** (C2SP note), cosigned by other devices | truncation and fork detected by a witness | |
+| 19 | **MCP 2026-07-28 spec**: output schemas, tool annotations | stdio tests | |
+
+## M5 — Canvas
+
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 20 | Canvas document model (blocks, anchored labels, grid snapping) as a Rust crate with a CRDT | model tests: move block moves labels | |
+| 21 | Stroke simplification and shape recognition (resample, ShortStraw corners, Douglas-Peucker, geometric tests, $P) | recognition tests on synthetic strokes | |
+| 22 | Constraint inference and solving (Cassowary) | near-aligned boxes become aligned; undo restores | |
+| 23 | Canvas in the cockpit; diagram boxes linked to steps | cockpit test; screenshot | |
+
+## Done
+
+(phases move here with their commit)

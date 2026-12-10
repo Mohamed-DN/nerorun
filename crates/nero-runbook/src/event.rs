@@ -54,6 +54,12 @@ pub enum Command {
         device: DeviceId,
         role: Role,
     },
+    /// Withdraws a device's right to record, from now on (stolen laptop, leaked key). Only the
+    /// run's creator, never itself. What the device recorded before stays valid.
+    RevokeParticipant {
+        device: DeviceId,
+        reason: String,
+    },
     Cancel {
         reason: String,
     },
@@ -108,6 +114,10 @@ pub enum RunEvent {
         device: DeviceId,
         role: Role,
     },
+    ParticipantRevoked {
+        device: DeviceId,
+        reason: String,
+    },
 }
 
 impl RunEvent {
@@ -123,7 +133,8 @@ impl RunEvent {
             RunEvent::NoteAdded { step, .. } => step.as_ref(),
             RunEvent::RunCreated { .. }
             | RunEvent::RunCancelled { .. }
-            | RunEvent::ParticipantAdded { .. } => None,
+            | RunEvent::ParticipantAdded { .. }
+            | RunEvent::ParticipantRevoked { .. } => None,
         }
     }
 
@@ -160,6 +171,9 @@ impl RunEvent {
                 Role::Operator => format!("invited {} as an operator", device.short()),
                 Role::Agent => format!("invited {} as an AI agent", device.short()),
             },
+            RunEvent::ParticipantRevoked { device, reason } => {
+                format!("revoked {} ({reason})", device.short())
+            }
         }
     }
 
@@ -185,6 +199,9 @@ impl RunEvent {
             },
             RunEvent::RunCancelled { reason } => Command::Cancel { reason },
             RunEvent::ParticipantAdded { device, role } => Command::AddParticipant { device, role },
+            RunEvent::ParticipantRevoked { device, reason } => {
+                Command::RevokeParticipant { device, reason }
+            }
         })
     }
 }

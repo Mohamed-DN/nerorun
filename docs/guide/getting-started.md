@@ -97,6 +97,9 @@ What happens:
 
 - A device that receives a run for the first time can read it; to record in it, the run's creator
   must invite it (`nero run invite <run> <device>`, the id from `nero whoami` on that device).
+- A stolen laptop or a leaked agent key: the creator runs
+  `nero run revoke <run> <first 8 characters of its id> --reason "laptop stolen"`. Anything that
+  device signs after the revocation is refused, on every device, even if it was offline.
 - Work done apart is merged the same way on every device. Your own actions that lost a fork are
   applied again on top; if the rules no longer allow one (the step was passed elsewhere while you
   failed it), it becomes a note on the step and nothing is decided for you.

@@ -35,3 +35,8 @@ Standards and spec reviews (mp-code-review); fixed three sync holes; 151 tests; 
 on the Proxmox container; two-device sync passed. Tech radar, ADR 0010 (post-quantum), roadmap
 M2-M5 with the owner's ideas (revocation, agent risk caps, encrypted mailbox, evidence, DORA,
 WASM verifier, iroh, canvas that tidies drawings).
+
+## [2026-12-10] ingest | Phase 1: device revocation
+`RevokeParticipant` / `ParticipantRevoked`, creator only, never itself, reason required, no
+re-invite; refused live, on replay and through sync; `nero run revoke <run> <short id>`; cockpit,
+timeline and glossary. 159 tests. The train runs from docs/plan/phases.md.

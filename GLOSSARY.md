@@ -46,6 +46,11 @@ _Avoid_: entry, record, action
 A **Device** the run's creator admitted, as an operator (a person) or an **Agent**.
 _Avoid_: member, user, collaborator
 
+**Revocation**:
+The creator withdrawing a **Participant**'s right to record, from that point of the **History** on,
+with a reason. What the device recorded before stays valid; it cannot be invited again.
+_Avoid_: ban, removal, kick
+
 **Agent**:
 A **Participant** that is an AI, limited to steps marked for agents and to notes.
 _Avoid_: bot, assistant, AI user

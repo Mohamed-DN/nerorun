@@ -322,3 +322,31 @@ fn once_re_applied_another_devices_lost_events_are_no_longer_reported() {
         last.iter().map(|r| r.others_off_branch).collect::<Vec<_>>()
     );
 }
+
+/// B is revoked while offline and keeps working. Whatever B recorded after the revocation in the
+/// shared history is refused for everyone; B's own device ends up with the same history.
+#[test]
+fn work_a_revoked_device_did_offline_after_its_revocation_is_refused() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    assert!(a.act(nero_runbook::Command::RevokeParticipant {
+        device: b.id(),
+        reason: "laptop stolen".into(),
+    }));
+    a.sync(&mailbox, run);
+    b.act(start("freeze"));
+    b.act(pass("freeze"));
+    settle(&mut [&mut a, &mut b], &mailbox, run);
+    assert_eq!(a.chain, b.chain);
+    let state = a.run();
+    let state = state.state();
+    assert!(state.is_revoked(b.id()));
+    let revoked_at = a
+        .chain
+        .iter()
+        .position(|e| matches!(e.payload, RunEvent::ParticipantRevoked { .. }))
+        .unwrap();
+    assert!(
+        a.chain[revoked_at..].iter().all(|e| e.author != b.id()),
+        "B recorded after its revocation"
+    );
+}

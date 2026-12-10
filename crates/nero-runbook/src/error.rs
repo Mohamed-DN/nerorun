@@ -38,6 +38,12 @@ pub enum RunError {
     OnlyCreatorInvites,
     #[error("AI agents may not {action}")]
     AgentNotAllowed { action: String },
+    #[error("device {} was revoked from this run", .0.short())]
+    Revoked(DeviceId),
+    #[error("only the device that created the run can revoke participants")]
+    OnlyCreatorRevokes,
+    #[error("cannot revoke {}: {reason}", .device.short())]
+    CannotRevoke { device: DeviceId, reason: String },
 }
 
 fn wrong_kind(step: &StepId, kind: StepKind) -> String {

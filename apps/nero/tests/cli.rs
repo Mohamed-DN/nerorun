@@ -282,3 +282,26 @@ fn report_writes_the_timeline_of_a_run() {
     let saved = std::fs::read_to_string(env.path().join("timeline.md")).unwrap();
     assert_eq!(saved, md);
 }
+
+#[test]
+fn revoke_withdraws_a_device_given_by_its_short_id() {
+    let env = Env::new();
+    let run = env.ok(&["run", "start", "migration.yaml", "--quiet"]);
+    let run = run.trim();
+    let laptop = "ab12cd34".repeat(8);
+    env.ok(&["run", "invite", run, &laptop]);
+    let out = env.ok(&[
+        "run",
+        "revoke",
+        run,
+        "ab12cd34",
+        "--reason",
+        "laptop stolen",
+    ]);
+    assert!(
+        out.contains("device ab12cd34 can no longer record"),
+        "{out}"
+    );
+    let md = env.ok(&["run", "report", run]);
+    assert!(md.contains("revoked ab12cd34 (laptop stolen)"), "{md}");
+}
