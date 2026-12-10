@@ -6,6 +6,7 @@
 
 pub mod identity;
 mod library;
+pub use library::Draft;
 
 use std::path::{Path, PathBuf};
 
@@ -95,6 +96,12 @@ pub enum Error {
     Library { path: PathBuf, reason: String },
     #[error(transparent)]
     Lifecycle(nero_runbook::LifecycleError),
+    #[error("this runbook is {0:?}: its file is not edited in place")]
+    #[diagnostic(help("choose Make changes to open a new draft"))]
+    DraftNotEditable(nero_runbook::Stage),
+    #[error("{} was changed outside the app since it was opened", .0.display())]
+    #[diagnostic(help("reload it to see those changes; nothing was overwritten"))]
+    DraftChangedOutside(PathBuf),
     #[error("the history stored under {requested} belongs to run {found}")]
     WrongRun { requested: RunId, found: RunId },
     #[error("cannot open run {run}")]

@@ -44,3 +44,20 @@ Choose **Runbooks** at the top. The library opens by itself when there is no run
 
 The window itself has no permission to read or write files: the dialogs are opened by the app's
 Rust side and only the path you picked comes back.
+
+## The editor
+
+**Edit** (or **View** for a runbook in use) opens the runbook inside the app:
+
+- on the left, the steps in order: drag one to move it with its sub-steps, click to jump to it;
+- one card per step: title, kind, risk and id on top; the operator's instructions, the expected
+  result and what it waits for on the left; the command, how to undo it, the options and the values
+  to fill in on the right;
+- arrows move a step, ⇤ and ⇥ take it out of a group or put it in the group above, *Add a
+  sub-step* on a group;
+- changes are saved by themselves (Ctrl+S saves now), Ctrl+Z and Ctrl+Y undo and redo, Ctrl+E
+  switches to the text of the file;
+- the box under the steps lists what keeps the runbook from being published.
+
+Untouched parts of a Markdown file keep their exact bytes. If the file was changed in another
+editor meanwhile, the app does not overwrite it: it asks you to reload.

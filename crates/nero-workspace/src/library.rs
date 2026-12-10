@@ -204,3 +204,76 @@ impl Workspace {
         self.start_run(key, runbook).await
     }
 }
+
+/// A draft file as the editor loads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pub path: PathBuf,
+    pub text: String,
+    /// BLAKE3 of the bytes read: a save names it, so changes made meanwhile elsewhere are never
+    /// overwritten.
+    pub hash: String,
+    /// Markdown (`.md`) rather than YAML.
+    pub markdown: bool,
+}
+
+fn draft_hash(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
+impl Workspace {
+    /// Reads the draft file of a library entry.
+    pub fn library_draft(&self, id: RunbookId) -> Result<Draft, Error> {
+        let path = self.library_file(id)?;
+        let size = std::fs::metadata(&path).map_err(Self::io(&path))?.len();
+        if size > crate::MAX_RUNBOOK_FILE {
+            return Err(Error::TooLarge {
+                what: path.display().to_string(),
+                size,
+                max: crate::MAX_RUNBOOK_FILE,
+            });
+        }
+        let bytes = std::fs::read(&path).map_err(Self::io(&path))?;
+        let text = String::from_utf8(bytes.clone()).map_err(|_| Error::Library {
+            path: path.clone(),
+            reason: "the file is not UTF-8 text".into(),
+        })?;
+        Ok(Draft {
+            markdown: crate::is_markdown(&path),
+            hash: draft_hash(&bytes),
+            path,
+            text,
+        })
+    }
+
+    /// Writes the draft file, if the runbook is being prepared or changed and the file is still
+    /// the one read as `base_hash`.
+    pub fn library_save_draft(
+        &self,
+        id: RunbookId,
+        text: &str,
+        base_hash: &str,
+    ) -> Result<Draft, Error> {
+        let entry = self.library_entry(id)?;
+        if !matches!(
+            entry.stage(),
+            nero_runbook::Stage::Draft | nero_runbook::Stage::BeingChanged
+        ) {
+            return Err(Error::DraftNotEditable(entry.stage()));
+        }
+        if text.len() as u64 > crate::MAX_RUNBOOK_FILE {
+            return Err(Error::TooLarge {
+                what: "the runbook".into(),
+                size: text.len() as u64,
+                max: crate::MAX_RUNBOOK_FILE,
+            });
+        }
+        let current = self.library_draft(id)?;
+        if current.hash != base_hash {
+            return Err(Error::DraftChangedOutside(current.path));
+        }
+        nero_sync::files::replace(&current.path, text.as_bytes())
+            .map_err(Self::io(&current.path))?;
+        self.library_draft(id)
+    }
+}

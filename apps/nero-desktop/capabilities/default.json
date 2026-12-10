@@ -18,6 +18,9 @@
     "allow-library-act",
     "allow-library-start",
     "allow-library-open-in-editor",
-    "allow-choose-workspace"
+    "allow-choose-workspace",
+    "allow-editor-load",
+    "allow-editor-save",
+    "allow-editor-save-source"
   ]
 }

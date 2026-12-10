@@ -133,3 +133,12 @@ front matter, the intro and every step equal to an original one; changed steps a
 canonically, in the file's own line endings. Structure errors (sub-step outside a group) come back
 from parse with the step named. All fixtures: unchanged edit = same bytes; canonical rewrite =
 same runbook.
+
+## [2026-12-10] ingest | Phase 7d2, part 2: the editor in the cockpit
+Workspace: library_draft / library_save_draft(base_hash) refuses saves over outside changes and
+saves only in Draft/BeingChanged. Desktop: editor_load/editor_save/editor_save_source (YAML drafts
+edited as steps, written back as YAML only when complete). UI: outline with drag and drop of
+blocks (step + deeper sub-steps), step cards in two columns, arrows/indent/outdent/duplicate/
+delete, dependencies as checkboxes, typed values editor, autosave (900 ms), undo/redo snapshots,
+source view with Ctrl+E, problems box. Checked in the browser demo: add, group, sub-step, move,
+outdent, undo/redo, read-only view.

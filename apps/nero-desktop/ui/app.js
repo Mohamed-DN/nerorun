@@ -30,6 +30,7 @@
     screen: 'runs', // 'runs' or 'library'
     library: [],
     libraryOpen: {}, // per runbook: 'retire' while its retire form is open
+    editor: null, // the open runbook editor, see openEditor
   };
 
   // ---- small DOM helpers (all text goes through textContent) ------------------------------
@@ -211,7 +212,7 @@
     $('demo-note').hidden = !(backend && backend.demo);
     const lib = $('library-toggle');
     lib.setAttribute('aria-pressed', String(onLibrary()));
-    lib.textContent = onLibrary() && S.runs.length ? 'Back to the run' : 'Runbooks';
+    lib.textContent = S.screen === 'editor' ? 'Runbooks' : onLibrary() && S.runs.length ? 'Back to the run' : 'Runbooks';
   }
 
   function renderBanner() {
@@ -573,9 +574,10 @@
       : 'Not published yet.';
     const buttons = h('div', { class: 'lib-actions' },
       can('start') ? h('button', { type: 'button', class: 'btn btn-primary', 'data-fk': 'lib:start:' + item.id, text: 'Start a run', onclick: () => startFromLibrary(item) }) : null,
-      can('open_file') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Open the file', title: 'Opens ' + item.file + ' in your editor', onclick: () => libraryCall('library_open_in_editor', { runbook: item.id }) }) : null,
+      h('button', { type: 'button', class: 'btn ' + (can('start') ? 'btn-outline' : 'btn-primary'), text: can('publish') ? 'Edit' : 'View', onclick: () => openEditor(item) }),
       can('publish') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Publish', title: 'Runs will start from the file as it is now', onclick: () => libraryAct(item, 'publish') }) : null,
       can('edit') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Make changes', title: 'Open a new draft; the published revision stays in use', onclick: () => libraryAct(item, 'edit') }) : null,
+      can('open_file') ? h('button', { type: 'button', class: 'btn btn-quiet', text: 'Open in another editor', title: 'Opens ' + item.file + ' with the program Windows uses for it', onclick: () => libraryCall('library_open_in_editor', { runbook: item.id }) }) : null,
       can('retire') && S.libraryOpen[item.id] !== 'retire' ? h('button', { type: 'button', class: 'btn btn-quiet', text: 'Retire', onclick: () => { S.libraryOpen[item.id] = 'retire'; render({ focusField: 'lib:retire:' + item.id }); } }) : null);
     const retire = S.libraryOpen[item.id] === 'retire'
       ? h('form', { class: 'lib-retire', onsubmit: (e) => { e.preventDefault(); libraryAct(item, 'retire'); } },
@@ -619,6 +621,438 @@
     return S.screen === 'library' || (!S.runs.length && !S.view);
   }
 
+  // ---- runbook editor --------------------------------------------------------------------------
+  // The working copy (S.editor.doc) is the truth while the editor is open: typing changes it in
+  // place, structural changes re-render, and an autosave sends it to the app, which writes the file
+  // (untouched parts keep their bytes). Undo and redo keep whole snapshots.
+  const KINDS = [['manual', 'Manual'], ['shell', 'Shell command'], ['sql', 'SQL'], ['gate', 'GO / NO-GO gate'], ['group', 'Group of sub-steps']];
+  const RISKS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+  const FIELD_KINDS = [['text', 'Text'], ['number', 'Number'], ['datetime', 'Date and time'], ['choice', 'Choice'], ['checkbox', 'Checkbox']];
+
+  async function openEditor(item) {
+    S.busy = true;
+    try {
+      const view = await call('editor_load', { runbook: item.id });
+      S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0 };
+      S.screen = 'editor';
+      S.banner = null;
+    } catch (e) {
+      S.banner = { kind: 'error', text: e.message };
+    }
+    S.busy = false;
+    render();
+  }
+
+  function closeEditor() {
+    const E = S.editor;
+    if (E && E.status === 'unsaved' && E.view.editable) {
+      flushSave().then(() => { S.editor = null; showScreen('library'); });
+      return;
+    }
+    S.editor = null;
+    showScreen('library');
+  }
+
+  // Record the state before a change, for undo. Typing in one field within a second is one step.
+  function snapshot(typing) {
+    const E = S.editor;
+    const now = Date.now();
+    if (typing && now - E.lastSnap < 1000) { E.lastSnap = now; return; }
+    E.lastSnap = typing ? now : 0;
+    E.undo.push(JSON.stringify(E.doc));
+    if (E.undo.length > 200) E.undo.shift();
+    E.redo = [];
+  }
+
+  function changed(opts) {
+    const E = S.editor;
+    E.status = 'unsaved';
+    if (opts && opts.rerender) render(opts.renderOpts || {});
+    else renderSaveState();
+    clearTimeout(E.timer);
+    E.timer = setTimeout(save, 900);
+  }
+
+  function edit(fn, opts) {
+    if (!S.editor.view.editable) return;
+    snapshot(opts && opts.typing);
+    fn(S.editor.doc);
+    changed(opts);
+  }
+
+  function undoRedo(from, to) {
+    const E = S.editor;
+    if (!E.view.editable || !E[from].length) return;
+    E[to].push(JSON.stringify(E.doc));
+    E.doc = JSON.parse(E[from].pop());
+    E.lastSnap = 0;
+    changed({ rerender: true });
+  }
+
+  async function save() {
+    const E = S.editor;
+    if (!E || !E.view.editable || !E.doc) return;
+    if (E.saving) { E.again = true; return; }
+    clearTimeout(E.timer);
+    E.saving = true;
+    E.again = false;
+    E.status = 'saving';
+    renderSaveState();
+    const sent = JSON.stringify(E.doc);
+    try {
+      const view = await call('editor_save', { runbook: E.view.item.id, doc: JSON.parse(sent), base: E.view.base });
+      if (S.editor !== E) return;
+      E.view = view;
+      E.source = view.source;
+      E.status = JSON.stringify(E.doc) === sent ? 'saved' : 'unsaved';
+      E.error = null;
+    } catch (e) {
+      if (S.editor !== E) return;
+      E.status = 'error';
+      E.error = e.message;
+    }
+    E.saving = false;
+    if (E.again || E.status === 'unsaved') { E.timer = setTimeout(save, 300); }
+    renderSaveState();
+    renderProblems();
+  }
+
+  async function flushSave() {
+    const E = S.editor;
+    clearTimeout(E.timer);
+    await save();
+  }
+
+  async function reloadEditor() {
+    const id = S.editor.view.item.id;
+    S.editor = null;
+    await openEditor({ id });
+  }
+
+  async function saveSource() {
+    const E = S.editor;
+    E.saving = true;
+    renderSaveState();
+    try {
+      const view = await call('editor_save_source', { runbook: E.view.item.id, text: E.source, base: E.view.base });
+      E.view = view;
+      E.source = view.source;
+      if (view.doc) { snapshot(); E.doc = JSON.parse(JSON.stringify(view.doc)); }
+      E.status = 'saved';
+      E.error = null;
+    } catch (e) {
+      E.status = 'error';
+      E.error = e.message;
+    }
+    E.saving = false;
+    render();
+  }
+
+  // ---- tree helpers: a step and the sub-steps after it that are deeper form a block.
+  function blockEnd(steps, i) {
+    let j = i + 1;
+    while (j < steps.length && steps[j].depth > steps[i].depth) j++;
+    return j;
+  }
+  function parentOf(steps, i) {
+    for (let j = i - 1; j >= 0; j--) if (steps[j].depth < steps[i].depth) return j;
+    return -1;
+  }
+  function slug(text) {
+    return (text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  }
+  function freshId(doc, base) {
+    const ids = new Set(doc.steps.map((s) => s.def.id));
+    const root = slug(base) || 'step';
+    let id = root;
+    for (let n = 2; ids.has(id); n++) id = root + '-' + n;
+    return id;
+  }
+  function newStep(doc, depth, kind) {
+    return { depth, def: { id: freshId(doc, 'step'), title: 'New step', kind: kind || 'manual', risk: 'low', depends_on: [], exclusive: false, distinct_approver: true }, command_lang: '', notes: '' };
+  }
+  // Outline numbers like the run view: 1, 2, 2.1...
+  function outline(steps) {
+    const counters = [];
+    return steps.map((s) => {
+      counters.length = s.depth + 1;
+      counters[s.depth] = (counters[s.depth] || 0) + 1;
+      return counters.slice(0, s.depth + 1).map((n) => n || 1).join('.');
+    });
+  }
+
+  // Copies a step and its sub-steps right after it, with new ids; links inside the copy follow.
+  function duplicate(doc, i) {
+    const end = blockEnd(doc.steps, i);
+    const copy = JSON.parse(JSON.stringify(doc.steps.slice(i, end)));
+    const taken = new Set(doc.steps.map((x) => x.def.id));
+    const renamed = {};
+    copy.forEach((c) => {
+      let id = c.def.id + '-copy';
+      for (let n = 2; taken.has(id); n++) id = c.def.id + '-copy-' + n;
+      taken.add(id);
+      renamed[c.def.id] = id;
+      c.def.id = id;
+    });
+    copy.forEach((c) => { c.def.depends_on = (c.def.depends_on || []).map((d) => renamed[d] || d); });
+    doc.steps.splice(end, 0, ...copy);
+  }
+
+  function moveBlock(from, to) {
+    // Moves the block starting at `from` so it starts where `to` is now (before the drop).
+    edit((doc) => {
+      const end = blockEnd(doc.steps, from);
+      if (to > from && to < end) return;
+      const block = doc.steps.splice(from, end - from);
+      const at = to > from ? to - block.length : to;
+      doc.steps.splice(at, 0, ...block);
+      fixDepths(doc.steps);
+    }, { rerender: true });
+  }
+  // After a move, a step can only be one level deeper than the group above it.
+  function fixDepths(steps) {
+    for (let i = 0; i < steps.length; i++) {
+      const prev = steps[i - 1];
+      const max = !prev ? 0 : prev.def.kind === 'group' ? prev.depth + 1 : prev.depth;
+      if (steps[i].depth > max) steps[i].depth = max;
+    }
+  }
+  function shift(i, delta) {
+    edit((doc) => {
+      const end = blockEnd(doc.steps, i);
+      for (let j = i; j < end; j++) doc.steps[j].depth += delta;
+      fixDepths(doc.steps);
+    }, { rerender: true });
+  }
+
+  // ---- rendering --------------------------------------------------------------------------------
+  function saveWords(E) {
+    if (!E.view.editable) return 'Read only';
+    return { saved: 'All changes saved', saving: 'Saving...', unsaved: 'Unsaved changes', error: 'Not saved' }[E.status];
+  }
+  function renderSaveState() {
+    const el = document.getElementById('editor-save');
+    if (!el || !S.editor) return;
+    el.textContent = saveWords(S.editor);
+    el.className = 'ed-save ed-save-' + S.editor.status;
+    const u = document.getElementById('ed-undo');
+    const r = document.getElementById('ed-redo');
+    if (u) u.disabled = !S.editor.undo.length || !S.editor.view.editable;
+    if (r) r.disabled = !S.editor.redo.length || !S.editor.view.editable;
+  }
+  function renderProblems() {
+    const box = document.getElementById('ed-problems');
+    if (box) box.replaceWith(problemsBox(S.editor));
+  }
+  function problemsBox(E) {
+    if (!E.view.editable) return h('section', { id: 'ed-problems', hidden: true });
+    const items = [];
+    if (E.error) items.push(h('li', { class: 'ed-error' }, E.error, ' ', /changed outside/.test(E.error) ? h('button', { type: 'button', class: 'btn btn-quiet', text: 'Reload the file', onclick: reloadEditor }) : null));
+    (E.view.problems || []).forEach((p) => items.push(h('li', { text: p })));
+    return h('section', { id: 'ed-problems', class: 'ed-problems' + (items.length ? ' has' : ''), 'aria-live': 'polite' },
+      h('h2', { class: 'sub', text: items.length ? 'Before publishing' : 'Ready to publish' }),
+      items.length ? h('ul', {}, items) : h('p', { class: 'muted', text: 'The runbook passes every check. Publish it from the library when it is final.' }));
+  }
+
+  function textField(label, value, oninput, opts) {
+    const o = opts || {};
+    const id = 'ed-' + o.key;
+    const input = h(o.multiline ? 'textarea' : 'input', {
+      id, class: o.cls || null, type: o.multiline ? null : 'text', 'data-fk': o.key, value: value || '', placeholder: o.placeholder || null,
+      rows: o.multiline ? (o.rows || 3) : null, spellcheck: o.code ? 'false' : null, readonly: o.readonly || null,
+      oninput: (e) => oninput(e.target.value),
+    });
+    return h('div', { class: 'ed-field' + (o.wide ? ' wide' : '') }, h('label', { for: id, text: label }), input, o.hint ? h('p', { class: 'hint', text: o.hint }) : null);
+  }
+  function select(label, key, options, value, onchange, readonly) {
+    const id = 'ed-' + key;
+    return h('div', { class: 'ed-field' }, h('label', { for: id, text: label }),
+      h('select', { id, 'data-fk': key, disabled: readonly || null, onchange: (e) => onchange(e.target.value) },
+        options.map(([v, t]) => h('option', { value: v, text: t, selected: v === value }))));
+  }
+  function check(label, key, value, onchange, readonly) {
+    return h('label', { class: 'ed-check' }, h('input', { type: 'checkbox', 'data-fk': key, checked: !!value, disabled: readonly || null, onchange: (e) => onchange(e.target.checked) }), label);
+  }
+
+  function insertTable(i) {
+    edit((doc) => {
+      const s = doc.steps[i];
+      const table = '| What | Value |\n|---|---|\n| | |';
+      s.notes = s.notes ? s.notes.replace(/\s*$/, '') + '\n\n' + table : table;
+    }, { rerender: true, renderOpts: { focusField: 'step:' + i + ':notes' } });
+  }
+
+  function renderDepends(doc, i, ro) {
+    const s = doc.steps[i];
+    const end = blockEnd(doc.steps, i);
+    const nums = outline(doc.steps);
+    const others = doc.steps.map((o, j) => ({ o, j })).filter(({ j }) => j !== i && !(j > i && j < end));
+    const chosen = s.def.depends_on || [];
+    const summary = chosen.length
+      ? 'Waits for ' + (chosen.length === 1 ? 'step ' : 'steps ') + chosen.map((id) => { const j = doc.steps.findIndex((o) => o.def.id === id); return j < 0 ? id + ' (missing)' : nums[j]; }).join(', ')
+      : 'Can start right away';
+    return h('details', { class: 'ed-deps' },
+      h('summary', { text: summary }),
+      h('div', { class: 'ed-dep-list' }, others.map(({ o, j }) => check(nums[j] + '  ' + o.def.title, 'step:' + i + ':dep:' + o.def.id, chosen.includes(o.def.id), (on) => edit((d) => {
+        const deps = new Set(d.steps[i].def.depends_on || []);
+        if (on) deps.add(o.def.id); else deps.delete(o.def.id);
+        d.steps[i].def.depends_on = d.steps.map((x) => x.def.id).filter((id) => deps.has(id));
+      }, { rerender: true, renderOpts: { keepFocus: 'step:' + i + ':dep:' + o.def.id } }), ro))));
+  }
+
+  function renderValues(doc, i, ro) {
+    const s = doc.steps[i];
+    const fields = s.def.fields || [];
+    const row = (f, k) => h('div', { class: 'ed-value-row' },
+      textField('Label', f.label, (v) => edit((d) => { d.steps[i].def.fields[k].label = v; if (!d.steps[i].def.fields[k].touched) d.steps[i].def.fields[k].id = slug(v).replace(/-/g, '_') || ('value_' + (k + 1)); }, { typing: true }), { key: 'step:' + i + ':val:' + k + ':label', readonly: ro }),
+      select('Kind', 'step:' + i + ':val:' + k + ':kind', FIELD_KINDS, f.kind, (v) => edit((d) => { const x = d.steps[i].def.fields[k]; x.kind = v; if (v === 'choice') x.choices = x.choices && x.choices.length ? x.choices : ['yes', 'no']; else delete x.choices; }, { rerender: true }), ro),
+      f.kind === 'choice' ? textField('Choices, separated by commas', (f.choices || []).join(', '), (v) => edit((d) => { d.steps[i].def.fields[k].choices = v.split(',').map((c) => c.trim()).filter(Boolean); }, { typing: true }), { key: 'step:' + i + ':val:' + k + ':choices', readonly: ro }) : null,
+      check('Required to pass', 'step:' + i + ':val:' + k + ':req', f.required, (on) => edit((d) => { d.steps[i].def.fields[k].required = on; }), ro),
+      ro ? null : h('button', { type: 'button', class: 'btn btn-quiet', text: 'Remove', onclick: () => edit((d) => d.steps[i].def.fields.splice(k, 1), { rerender: true }) }));
+    return h('details', { class: 'ed-values', open: fields.length ? true : null },
+      h('summary', { text: fields.length ? 'Values to fill in (' + fields.length + ')' : 'Values to fill in' }),
+      h('p', { class: 'hint', text: 'Asked when the step passes or fails, and signed with it: a size, a time, a choice, a check.' }),
+      fields.map(row),
+      ro ? null : h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a value', onclick: () => edit((d) => { const list = d.steps[i].def.fields || (d.steps[i].def.fields = []); list.push({ id: 'value_' + (list.length + 1), label: '', kind: 'text' }); }, { rerender: true, renderOpts: { focusField: 'step:' + i + ':val:' + fields.length + ':label' } }) }));
+  }
+
+  function renderStepCard(doc, i, nums) {
+    const E = S.editor;
+    const ro = !E.view.editable;
+    const s = doc.steps[i];
+    const d = s.def;
+    const key = (k) => 'step:' + i + ':' + k;
+    const parent = parentOf(doc.steps, i);
+    const canIndent = i > 0 && doc.steps[i - 1].depth >= s.depth && (() => { for (let j = i - 1; j >= 0; j--) { if (doc.steps[j].depth === s.depth) return doc.steps[j].def.kind === 'group'; if (doc.steps[j].depth < s.depth) return false; } return false; })();
+    const tools = ro ? null : h('div', { class: 'ed-tools', role: 'group', 'aria-label': 'Arrange step ' + nums[i] },
+      h('button', { type: 'button', class: 'btn btn-quiet', title: 'Move up', 'aria-label': 'Move step ' + nums[i] + ' up', disabled: i === 0 || null, text: '↑', onclick: () => { const p = (() => { for (let j = i - 1; j >= 0; j--) if (doc.steps[j].depth <= s.depth) return j; return -1; })(); if (p >= 0) moveBlock(i, p); } }),
+      h('button', { type: 'button', class: 'btn btn-quiet', title: 'Move down', 'aria-label': 'Move step ' + nums[i] + ' down', disabled: blockEnd(doc.steps, i) >= doc.steps.length || null, text: '↓', onclick: () => { const e = blockEnd(doc.steps, i); if (e < doc.steps.length) moveBlock(i, blockEnd(doc.steps, e)); } }),
+      h('button', { type: 'button', class: 'btn btn-quiet', title: 'Take out of its group', 'aria-label': 'Take step ' + nums[i] + ' out of its group', disabled: s.depth === 0 || null, text: '⇤', onclick: () => shift(i, -1) }),
+      h('button', { type: 'button', class: 'btn btn-quiet', title: 'Put inside the group above', 'aria-label': 'Put step ' + nums[i] + ' inside the group above', disabled: !canIndent || null, text: '⇥', onclick: () => shift(i, 1) }),
+      h('button', { type: 'button', class: 'btn btn-quiet', title: 'Duplicate', text: 'Duplicate', onclick: () => edit((dd) => duplicate(dd, i), { rerender: true }) }),
+      h('button', { type: 'button', class: 'btn btn-quiet danger', title: 'Delete', text: 'Delete', onclick: () => edit((dd) => { const end = blockEnd(dd.steps, i); const gone = new Set(dd.steps.slice(i, end).map((x) => x.def.id)); dd.steps.splice(i, end - i); dd.steps.forEach((x) => { x.def.depends_on = (x.def.depends_on || []).filter((id) => !gone.has(id)); }); }, { rerender: true }) }));
+
+    const head = h('div', { class: 'ed-card-head' },
+      h('span', { class: 'ed-num', text: nums[i] }),
+      h('input', { class: 'ed-title', type: 'text', 'aria-label': 'Title of step ' + nums[i], 'data-fk': key('title'), value: d.title, readonly: ro || null, onfocus: (e) => { if (e.target.value === 'New step') e.target.select(); }, oninput: (e) => { edit((dd) => { dd.steps[i].def.title = e.target.value; }, { typing: true }); const o = document.querySelector('[data-outline="' + i + '"] .ed-o-title'); if (o) o.textContent = e.target.value || 'Untitled'; } }),
+      tools);
+
+    const meta = h('div', { class: 'ed-meta' },
+      select('Kind', key('kind'), KINDS, d.kind, (v) => edit((dd) => { const x = dd.steps[i].def; x.kind = v; if (v === 'group' || v === 'gate') { delete x.command; delete x.fields; } if (v !== 'group') { const end = blockEnd(dd.steps, i); for (let j = i + 1; j < end; j++) dd.steps[j].depth -= 1; } }, { rerender: true, renderOpts: { keepFocus: key('kind') } }), ro),
+      select('Risk', key('risk'), RISKS, d.risk || 'low', (v) => edit((dd) => { dd.steps[i].def.risk = v; }), ro),
+      textField('Id', d.id, (v) => edit((dd) => { const old = dd.steps[i].def.id; const id = slug(v) || old; dd.steps[i].def.id = id; dd.steps.forEach((x) => { x.def.depends_on = (x.def.depends_on || []).map((dep) => dep === old ? id : dep); }); }, { typing: true }), { key: key('id'), cls: 'ed-id', readonly: ro, hint: parent >= 0 ? 'Inside ' + nums[parent] + '.' : null }));
+
+    const left = h('div', { class: 'ed-col ed-col-left' },
+      h('div', { class: 'ed-notes' },
+        textField('Instructions for the operator', s.notes, (v) => edit((dd) => { dd.steps[i].notes = v; }, { typing: true }), { key: key('notes'), multiline: true, rows: Math.min(14, Math.max(3, (s.notes || '').split('\n').length + 1)), readonly: ro || !E.view.markdown, placeholder: E.view.markdown ? 'Explain what to do and why. Markdown works: lists, links, tables, images.' : 'YAML runbooks hold no notes. Convert to Markdown to write instructions.' }),
+        ro || !E.view.markdown ? null : h('div', { class: 'ed-notes-tools' }, h('button', { type: 'button', class: 'btn btn-quiet', text: 'Insert a table', onclick: () => insertTable(i) }))),
+      d.kind === 'group' ? null : textField('Expected result', d.expected, (v) => edit((dd) => { dd.steps[i].def.expected = v || undefined; }, { typing: true }), { key: key('expected'), readonly: ro, placeholder: 'What the operator should see when it went well' }),
+      renderDepends(doc, i, ro));
+
+    const right = d.kind === 'group'
+      ? h('div', { class: 'ed-col ed-col-right ed-group-note' },
+        h('p', { text: 'A group is never run itself: it passes when all its sub-steps pass.' }),
+        ro ? null : h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a sub-step', onclick: () => edit((dd) => { dd.steps.splice(blockEnd(dd.steps, i), 0, newStep(dd, s.depth + 1)); }, { rerender: true, renderOpts: { focusField: 'step:' + blockEnd(doc.steps, i) + ':title' } }) }))
+      : h('div', { class: 'ed-col ed-col-right' },
+        d.kind === 'gate' ? h('p', { class: 'ed-gate-note', text: 'A gate is a GO / NO-GO decision. The approver writes why; nothing is run.' }) : h('div', { class: 'ed-command' },
+          h('div', { class: 'ed-command-head' }, h('label', { for: 'ed-' + key('command'), text: 'Command' }),
+            h('input', { class: 'ed-lang', type: 'text', 'aria-label': 'Language of the command', 'data-fk': key('lang'), value: s.command_lang || '', placeholder: d.kind === 'sql' ? 'sql' : 'sh', readonly: ro || null, oninput: (e) => edit((dd) => { dd.steps[i].command_lang = e.target.value.trim(); }, { typing: true }) })),
+          h('textarea', { id: 'ed-' + key('command'), class: 'ed-code', 'data-fk': key('command'), spellcheck: 'false', rows: Math.min(16, Math.max(3, (d.command || '').split('\n').length + 1)), readonly: ro || null, value: d.command || '', placeholder: d.kind === 'manual' ? 'Optional: a command to copy' : 'The command the operator copies and runs. NERORUN never runs it.', oninput: (e) => edit((dd) => { dd.steps[i].def.command = e.target.value || undefined; }, { typing: true }) })),
+        d.kind === 'gate' ? null : textField('If it goes wrong', d.rollback, (v) => edit((dd) => { dd.steps[i].def.rollback = v || undefined; }, { typing: true }), { key: key('rollback'), multiline: true, rows: 2, readonly: ro, cls: 'ed-mono', placeholder: 'How to undo it' }),
+        h('div', { class: 'ed-checks' },
+          d.kind === 'gate' ? check('The approver must not have run the steps before it', key('distinct'), d.distinct_approver !== false, (on) => edit((dd) => { dd.steps[i].def.distinct_approver = on; }), ro)
+            : check('One person at a time', key('exclusive'), d.exclusive, (on) => edit((dd) => { dd.steps[i].def.exclusive = on; }), ro),
+          d.kind === 'gate' ? null : check('An AI agent may run it', key('agent'), d.agent, (on) => edit((dd) => { dd.steps[i].def.agent = on; }), ro)),
+        d.kind === 'gate' ? null : renderValues(doc, i, ro));
+
+    const card = h('article', { class: 'ed-card kind-' + d.kind, id: 'ed-step-' + i, style: '--depth:' + s.depth, 'aria-label': 'Step ' + nums[i] + ', ' + d.title },
+      head, meta, h('div', { class: 'ed-cols' }, left, right));
+    return card;
+  }
+
+  function addBetween(doc, at, depth) {
+    if (!S.editor.view.editable) return null;
+    return h('div', { class: 'ed-add-between' },
+      h('button', { type: 'button', class: 'btn btn-quiet', text: '+ Add a step here', onclick: () => edit((d) => d.steps.splice(at, 0, newStep(d, depth)), { rerender: true, renderOpts: { focusField: 'step:' + at + ':title' } }) }));
+  }
+
+  function renderOutline(doc, nums) {
+    const E = S.editor;
+    let dragging = null;
+    const items = doc.steps.map((s, i) => h('li', {
+      'data-outline': i, class: 'ed-o kind-' + s.def.kind, style: '--depth:' + s.depth, draggable: E.view.editable ? 'true' : null,
+      ondragstart: (e) => { dragging = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); },
+      ondragover: (e) => { if (dragging !== null) { e.preventDefault(); e.currentTarget.classList.add('drop'); } },
+      ondragleave: (e) => e.currentTarget.classList.remove('drop'),
+      ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('drop'); const from = dragging; dragging = null; if (from !== null && from !== i) moveBlock(from, i > from ? blockEnd(doc.steps, i) : i); },
+    },
+    h('a', { href: '#ed-step-' + i, onclick: (e) => { e.preventDefault(); const c = document.getElementById('ed-step-' + i); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); const t = c.querySelector('.ed-title'); if (t) t.focus({ preventScroll: true }); } } },
+      E.view.editable ? h('span', { class: 'ed-grip', 'aria-hidden': 'true', text: '⋮⋮' }) : null,
+      h('span', { class: 'ed-o-num', text: nums[i] }), h('span', { class: 'ed-o-title', text: s.def.title || 'Untitled' }))));
+    return h('nav', { class: 'ed-outline', 'aria-label': 'Steps of the runbook' },
+      h('h2', { class: 'sub', text: 'Steps' }),
+      h('p', { class: 'hint', text: E.view.editable ? 'Drag to reorder. A step dropped after a group can be put inside it with ⇥.' : 'Read only.' }),
+      h('ol', {}, items),
+      E.view.editable ? h('button', { type: 'button', class: 'btn btn-outline', text: '+ Add a step', onclick: () => edit((d) => { const s = newStep(d, 0); const prev = [...d.steps].reverse().find((x) => x.depth === 0); if (prev) s.def.depends_on = [prev.def.id]; d.steps.push(s); }, { rerender: true, renderOpts: { focusField: 'step:' + doc.steps.length + ':title' } }) }) : null,
+      problemsBox(E));
+  }
+
+  function renderEditor() {
+    const E = S.editor;
+    const v = E.view;
+    const doc = E.doc;
+    const ro = !v.editable;
+    const top = h('div', { class: 'ed-top' },
+      h('button', { type: 'button', class: 'btn btn-quiet', text: '← Runbooks', onclick: closeEditor }),
+      h('div', { class: 'ed-top-title' }, h('span', { class: 'muted', text: v.item.file }), stageBadge(v.item)),
+      h('span', { id: 'editor-save', class: 'ed-save ed-save-' + E.status, role: 'status', text: saveWords(E) }),
+      h('div', { class: 'ed-top-tools' },
+        h('button', { type: 'button', id: 'ed-undo', class: 'btn btn-quiet', text: 'Undo', title: 'Ctrl+Z', disabled: !E.undo.length || ro || null, onclick: () => undoRedo('undo', 'redo') }),
+        h('button', { type: 'button', id: 'ed-redo', class: 'btn btn-quiet', text: 'Redo', title: 'Ctrl+Y', disabled: !E.redo.length || ro || null, onclick: () => undoRedo('redo', 'undo') }),
+        h('div', { class: 'ed-mode', role: 'group', 'aria-label': 'View' },
+          h('button', { type: 'button', class: 'btn ' + (E.mode === 'blocks' ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'blocks'), disabled: !doc || null, text: 'Blocks', onclick: () => { E.mode = 'blocks'; render(); } }),
+          h('button', { type: 'button', class: 'btn ' + (E.mode === 'source' ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'source'), text: v.markdown ? 'Markdown' : 'YAML', onclick: async () => { if (E.status === 'unsaved') await flushSave(); E.mode = 'source'; render(); } }))));
+    const notice = ro ? h('p', { class: 'ed-readonly' }, v.item.stage === 'retired' ? 'This runbook is retired and kept as it was.' : 'This revision is in use, so it is not changed in place. ',
+      v.item.actions.includes('edit') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Make changes in a new draft', onclick: () => libraryCall('library_act', { runbook: v.item.id, action: 'edit' }, () => reloadEditor()) }) : null) : null;
+
+    if (E.mode === 'source' || !doc) {
+      return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, notice,
+        h('div', { class: 'ed-source' },
+          !doc ? h('p', { class: 'error', role: 'alert', text: 'The blocks view cannot show this file: ' + (v.problems[0] || 'it is not a runbook') + '. Fix it here, then save.' }) : null,
+          h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Runbook source', 'data-fk': 'source', spellcheck: 'false', readonly: ro || null, value: E.source, oninput: (e) => { E.source = e.target.value; E.status = 'unsaved'; renderSaveState(); } }),
+          ro ? null : h('div', { class: 'ed-source-tools' }, h('button', { type: 'button', class: 'btn btn-primary', text: 'Save this text', onclick: saveSource }), h('p', { class: 'hint', text: 'Saved as typed. Errors in the text are shown here and nothing is lost.' })),
+          E.error ? h('p', { class: 'error', role: 'alert', text: E.error }) : null));
+    }
+
+    const nums = outline(doc.steps);
+    const head = h('section', { class: 'ed-runbook' },
+      h('input', { class: 'ed-runbook-title', type: 'text', 'aria-label': 'Runbook title', 'data-fk': 'rb:title', value: doc.title, readonly: ro || null, oninput: (e) => edit((d) => { d.title = e.target.value; }, { typing: true }) }),
+      h('div', { class: 'ed-runbook-meta' },
+        h('div', { class: 'ed-field ed-rev' }, h('label', { for: 'ed-rev', text: 'Revision' }), h('input', { id: 'ed-rev', type: 'number', min: '1', 'data-fk': 'rb:rev', value: String(doc.revision), readonly: ro || null, oninput: (e) => { const n = parseInt(e.target.value, 10); if (n > 0) edit((d) => { d.revision = n; }, { typing: true }); } }),
+          h('p', { class: 'hint', text: v.item.published_revision ? 'In use: revision ' + v.item.published_revision + '. Publish needs a higher number.' : 'Raise it each time you publish a change.' }))),
+      v.markdown ? textField('Introduction', doc.intro.replace(/^\n+/, ''), (val) => edit((d) => { d.intro = '\n' + val.replace(/\s*$/, '') + '\n\n'; }, { typing: true }), { key: 'rb:intro', multiline: true, rows: Math.min(12, Math.max(3, doc.intro.split('\n').length)), readonly: ro, wide: true, placeholder: 'What this procedure is for, when to use it, who runs it. Markdown works.' }) : null);
+
+    const cards = [];
+    doc.steps.forEach((_, i) => {
+      if (doc.steps[i].depth === 0) cards.push(addBetween(doc, i, 0));
+      cards.push(renderStepCard(doc, i, nums));
+    });
+    cards.push(addBetween(doc, doc.steps.length, 0));
+    return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, notice,
+      h('div', { class: 'ed-body' }, renderOutline(doc, nums), h('div', { class: 'ed-canvas' }, head, cards)));
+  }
+
+  function editorKeys(e) {
+    if (S.screen !== 'editor' || !S.editor) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    const k = e.key.toLowerCase();
+    if (k === 's') { e.preventDefault(); if (S.editor.mode === 'source') saveSource(); else flushSave(); }
+    else if (k === 'z' && !e.shiftKey && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('undo', 'redo'); }
+    else if ((k === 'y' || (k === 'z' && e.shiftKey)) && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('redo', 'undo'); }
+    else if (k === 'e') { e.preventDefault(); S.editor.mode = S.editor.mode === 'blocks' && S.editor.doc ? 'source' : 'blocks'; if (!S.editor.doc) S.editor.mode = 'source'; render(); }
+  }
+
   // ---- body ---------------------------------------------------------------------------------
 
   function renderProblem(text) {
@@ -639,7 +1073,9 @@
     renderBanner();
     const content = $('content');
     content.replaceChildren();
-    if (onLibrary()) {
+    if (S.screen === 'editor' && S.editor) {
+      content.append(renderEditor());
+    } else if (onLibrary()) {
       content.append(renderLibrary());
     } else if (!S.view) {
       content.append(renderProblem(S.loadError || 'Loading the run...'));
@@ -673,10 +1109,11 @@
 
   function wire() {
     $('run-picker').addEventListener('change', (e) => selectRun(e.target.value));
-    $('library-toggle').addEventListener('click', () => showScreen(onLibrary() ? 'runs' : 'library'));
+    $('library-toggle').addEventListener('click', () => { if (S.screen === 'editor') closeEditor(); else showScreen(onLibrary() ? 'runs' : 'library'); });
+    document.addEventListener('keydown', editorKeys);
     // Another device or the MCP agent may write to the same workspace.
-    setInterval(() => { if (!document.hidden && !S.busy && !isEditing()) refresh(); }, 3000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    setInterval(() => { if (!document.hidden && !S.busy && !isEditing() && S.screen !== 'editor') refresh(); }, 3000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && S.screen !== 'editor') refresh(); });
   }
 
   async function init() {

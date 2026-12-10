@@ -241,6 +241,29 @@
     return { id: e.id, title: e.title, stage, stage_label: STAGES[stage][0], stage_hint: STAGES[stage][1], published_revision: e.published, reviewed: false, file: e.file, actions };
   }
 
+  // Demo blocks for the editor, in the shape of nero_core::EditDoc.
+  function demoDoc(e) {
+    const step = (depth, id, title, kind, extra) => ({ depth, def: Object.assign({ id, title, kind, risk: 'low', depends_on: [], exclusive: false, distinct_approver: true }, extra || {}), command_lang: '', notes: '' });
+    const steps = e.id === 'demo-1' ? [
+      step(0, 'freeze', 'Announce change freeze', 'manual', { expected: 'Freeze notice acknowledged by the team' }),
+      step(0, 'backup', 'Take full backup of source database', 'shell', { risk: 'medium', depends_on: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', rollback: 'Nothing to roll back' }),
+      step(0, 'go-migrate', 'GO / NO-GO for migration', 'gate', { risk: 'high', depends_on: ['backup'] }),
+    ] : [
+      step(0, 'check', 'Check the starting point', 'manual', { expected: 'Everything is as described above' }),
+      step(0, 'change', 'Do the change', 'shell', { risk: 'medium', depends_on: ['check'], command: 'echo replace this with the command', rollback: 'How to undo it' }),
+      step(0, 'confirm', 'Confirm the result', 'manual', { depends_on: ['change'] }),
+    ];
+    steps[0].notes = 'Open the demo dashboard and compare with the table below.\n\n| Check | Expected |\n|---|---|\n| Queue length | under 100 |';
+    return { id: e.id, title: e.title, revision: e.published || 1, agent_max_risk: null, intro: '\nDescribe here what this procedure is for, when to use it and who runs it.\n\n', steps };
+  }
+  function editorView(e) {
+    const item = libItem(e);
+    const ids = new Set(e.doc.steps.map((s) => s.def.id));
+    const problems = [];
+    e.doc.steps.forEach((s) => (s.def.depends_on || []).forEach((d) => { if (!ids.has(d)) problems.push('step `' + s.def.id + '` depends on `' + d + '`, which does not exist'); }));
+    return { item, doc: JSON.parse(JSON.stringify(e.doc)), base: 'demo', markdown: true, editable: item.actions.includes('publish'), problems, source: '(the demo keeps no file text)' };
+  }
+
   const commands = {
     open_workspace: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
     whoami: () => ({ device: me, short: short(me), workspace: 'demo-workspace', home: 'demo' }),
@@ -274,6 +297,19 @@
       return libItem(e);
     },
     library_start: () => view(),
+    editor_load: (a) => {
+      const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
+      if (!e.doc) e.doc = demoDoc(e);
+      return editorView(e);
+    },
+    editor_save: (a) => {
+      const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');
+      const item = libItem(e);
+      if (!item.actions.includes('publish')) refuse('This runbook is in use: its file is not edited in place.');
+      e.doc = a.doc;
+      return editorView(e);
+    },
+    editor_save_source: () => refuse('The demo keeps no text. In the app the file is saved as typed.'),
   };
 
   window.NeroMock = {

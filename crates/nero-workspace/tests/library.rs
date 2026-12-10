@@ -97,3 +97,43 @@ async fn new_from_template_writes_a_markdown_draft_and_refuses_to_overwrite() {
     ws.library_add(&key, &md).unwrap();
     assert_eq!(ws.library().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn drafts_are_saved_only_while_editable_and_never_over_outside_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let key = identity::load_or_create(&home).unwrap();
+    let root = dir.path().join("ws");
+    let ws = Workspace::init(&root, &home).await.unwrap();
+    let file = root.join("restart.md");
+    let id = ws
+        .library_new(&key, &file, "Restart the demo service")
+        .unwrap()
+        .runbook_id();
+
+    let draft = ws.library_draft(id).unwrap();
+    assert!(draft.markdown);
+    let edited = draft
+        .text
+        .replace("Check the starting point", "Look at the dashboard");
+    let saved = ws.library_save_draft(id, &edited, &draft.hash).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
+    assert_ne!(saved.hash, draft.hash);
+
+    // Someone changed the file in another editor: the stale save is refused, nothing is lost.
+    std::fs::write(&file, edited.replace("Do the change", "Do it")).unwrap();
+    let stale = ws.library_save_draft(id, &edited, &saved.hash);
+    assert!(
+        matches!(stale, Err(Error::DraftChangedOutside(_))),
+        "{stale:?}"
+    );
+    assert!(std::fs::read_to_string(&file).unwrap().contains("Do it"));
+
+    let current = ws.library_draft(id).unwrap();
+    ws.library_publish_draft(&key, id).unwrap();
+    let locked = ws.library_save_draft(id, &current.text, &current.hash);
+    assert!(
+        matches!(locked, Err(Error::DraftNotEditable(_))),
+        "an in-use revision is not edited in place: {locked:?}"
+    );
+}

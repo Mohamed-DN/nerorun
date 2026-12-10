@@ -4,6 +4,7 @@
 //! All rules live in the engine; the interface (in `ui/`) only shows what [`view`] returns.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod editor;
 mod library;
 mod session;
 mod view;
@@ -11,6 +12,7 @@ mod view;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use editor::EditorView;
 use library::LibraryItem;
 use session::{Identity, RunSummary, Session};
 use tauri::State;
@@ -227,6 +229,34 @@ async fn library_open_in_editor(state: State<'_, AppState>, runbook: String) -> 
         .map_err(|e| format!("Could not open {}: {e}", file.display()))
 }
 
+#[tauri::command]
+async fn editor_load(state: State<'_, AppState>, runbook: String) -> Result<EditorView, String> {
+    state.current()?.editor_load(&runbook).await
+}
+
+#[tauri::command]
+async fn editor_save(
+    state: State<'_, AppState>,
+    runbook: String,
+    doc: nero_core::EditDoc,
+    base: String,
+) -> Result<EditorView, String> {
+    state.current()?.editor_save(&runbook, &doc, &base).await
+}
+
+#[tauri::command]
+async fn editor_save_source(
+    state: State<'_, AppState>,
+    runbook: String,
+    text: String,
+    base: String,
+) -> Result<EditorView, String> {
+    state
+        .current()?
+        .editor_save_source(&runbook, &text, &base)
+        .await
+}
+
 /// Asks for a workspace folder with the system's folder dialog and opens it.
 #[tauri::command]
 async fn choose_workspace(
@@ -280,7 +310,10 @@ fn main() {
             library_act,
             library_start,
             library_open_in_editor,
-            choose_workspace
+            choose_workspace,
+            editor_load,
+            editor_save,
+            editor_save_source
         ])
         .run(tauri::generate_context!())
         .expect("the nerorun window could not start");

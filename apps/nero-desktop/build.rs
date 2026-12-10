@@ -17,6 +17,9 @@ fn main() {
         "library_start",
         "library_open_in_editor",
         "choose_workspace",
+        "editor_load",
+        "editor_save",
+        "editor_save_source",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))
         .expect("failed to run the Tauri build step");
