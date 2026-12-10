@@ -414,6 +414,7 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
             Command::Pass {
                 step: step(),
                 note: None,
+                values: Default::default(),
             },
         ),
         (
@@ -421,6 +422,7 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
             Command::Fail {
                 step: step(),
                 note: None,
+                values: Default::default(),
             },
         ),
         ("retry", Command::Retry { step: step() }),
@@ -812,6 +814,7 @@ mod tests {
         Command::Pass {
             step: id(step),
             note: None,
+            values: Default::default(),
         }
     }
 
@@ -868,6 +871,7 @@ mod tests {
             Command::Fail {
                 step: id("backup"),
                 note: Some("disk full".into()),
+                values: Default::default(),
             },
             260,
         );
@@ -896,6 +900,7 @@ mod tests {
             Command::Fail {
                 step: id("freeze"),
                 note: Some("nobody answered".into()),
+                values: Default::default(),
             },
             20,
         );
@@ -1058,6 +1063,7 @@ mod tests {
             Command::Fail {
                 step: id("freeze"),
                 note: Some("no reply".into()),
+                values: Default::default(),
             },
             20,
         );

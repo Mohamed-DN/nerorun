@@ -32,6 +32,7 @@ fn reviewed_run() -> (Run, DeviceKey, DeviceKey, DeviceKey) {
         Command::Pass {
             step: "freeze".into(),
             note: Some("notice | sent".into()),
+            values: Default::default(),
         },
         at(130),
     )

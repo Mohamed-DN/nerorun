@@ -3634,6 +3634,7 @@ name = "nero-core"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "jiff 1.1.1",
  "proptest",
  "schemars 1.2.3",
  "serde",

@@ -93,6 +93,10 @@ pub struct StepDef {
     /// How to undo the step if it has to be reverted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<String>,
+    /// Values the operator fills in when the step passes or fails (sizes, times, choices, checks).
+    /// They are signed with the outcome. Not for gates or groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldDef>,
     /// Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16
     /// levels). Emptied when the runbook is loaded: children become top-level entries that name
     /// their `parent`.
@@ -131,6 +135,12 @@ pub enum DefinitionError {
     NoSteps,
     #[error("step id `{0}` is used more than once")]
     DuplicateStep(StepId),
+    #[error("step `{step}`, field `{field}`: {reason}")]
+    BadField {
+        step: StepId,
+        field: String,
+        reason: String,
+    },
     #[error("step `{step}` depends on `{missing}`, which does not exist")]
     UnknownDependency { step: StepId, missing: StepId },
     #[error("dependency cycle between steps: {}", .0.iter().map(StepId::as_str).collect::<Vec<_>>().join(" → "))]
@@ -209,6 +219,7 @@ impl Runbook {
             if !step.steps.is_empty() {
                 return Err(DefinitionError::ChildrenOutsideGroup(step.id.clone()));
             }
+            step.check_fields()?;
         }
         for step in &self.steps {
             if let Some(missing) = step.depends_on.iter().find(|d| !seen.contains(d)) {
@@ -424,4 +435,148 @@ fn flatten(
         flatten(children, Some(&id), out)?;
     }
     Ok(())
+}
+
+/// What kind of value a step field holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldKind {
+    /// Free text, one or more lines.
+    Text,
+    /// A decimal number, such as `42` or `12.5`.
+    Number,
+    /// A moment in time, RFC 3339 (`2026-12-10T10:00:00Z`).
+    Datetime,
+    /// One of `choices`.
+    Choice,
+    /// `true` or `false`.
+    Checkbox,
+}
+
+/// A value the operator fills in on a step (see [`StepDef::fields`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldDef {
+    /// Short identifier, unique within the step: letters, digits, `-` and `_`.
+    pub id: String,
+    /// What the operator sees.
+    pub label: String,
+    pub kind: FieldKind,
+    /// The step cannot pass without it (a failed attempt may leave it empty).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+    /// The allowed values, for `kind: choice` only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+/// The longest field value accepted, in bytes.
+pub const MAX_FIELD_VALUE: usize = 4096;
+
+impl FieldDef {
+    /// Whether `value` is a valid value of this field; the reason if not.
+    pub fn check(&self, value: &str) -> Result<(), String> {
+        if value.len() > MAX_FIELD_VALUE {
+            return Err(format!("longer than {MAX_FIELD_VALUE} bytes"));
+        }
+        match self.kind {
+            FieldKind::Text => Ok(()),
+            FieldKind::Number => match value.trim().parse::<f64>() {
+                Ok(n) if n.is_finite() => Ok(()),
+                _ => Err(format!("`{value}` is not a number")),
+            },
+            FieldKind::Datetime => value
+                .parse::<jiff::Timestamp>()
+                .map(|_| ())
+                .map_err(|_| format!("`{value}` is not a time like 2026-12-10T10:00:00Z")),
+            FieldKind::Choice => {
+                if self.choices.iter().any(|c| c == value) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "`{value}` is not one of: {}",
+                        self.choices.join(", ")
+                    ))
+                }
+            }
+            FieldKind::Checkbox => match value {
+                "true" | "false" => Ok(()),
+                _ => Err(format!("`{value}` is not true or false")),
+            },
+        }
+    }
+
+    fn check_definition(&self, step: &StepDef) -> Result<(), DefinitionError> {
+        let bad = |reason: &str| DefinitionError::BadField {
+            step: step.id.clone(),
+            field: self.id.clone(),
+            reason: reason.to_owned(),
+        };
+        let valid_id = !self.id.is_empty()
+            && self.id.len() <= 64
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !valid_id {
+            return Err(bad("the id may hold only letters, digits, - and _"));
+        }
+        match (self.kind, self.choices.is_empty()) {
+            (FieldKind::Choice, true) => Err(bad("a choice field needs choices")),
+            (FieldKind::Choice, false) => Ok(()),
+            (_, false) => Err(bad("only a choice field has choices")),
+            (_, true) => Ok(()),
+        }
+    }
+}
+
+impl StepDef {
+    /// Checks the field definitions of this step.
+    fn check_fields(&self) -> Result<(), DefinitionError> {
+        if !self.fields.is_empty() && matches!(self.kind, StepKind::Gate | StepKind::Group) {
+            return Err(DefinitionError::BadField {
+                step: self.id.clone(),
+                field: self.fields[0].id.clone(),
+                reason: "gates and groups have no fields".into(),
+            });
+        }
+        let mut seen = BTreeSet::new();
+        for field in &self.fields {
+            field.check_definition(self)?;
+            if !seen.insert(&field.id) {
+                return Err(DefinitionError::BadField {
+                    step: self.id.clone(),
+                    field: field.id.clone(),
+                    reason: "used more than once".into(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks values given for this step's fields. With `outcome_passed`, every required field
+    /// must be there.
+    pub fn check_values(
+        &self,
+        values: &std::collections::BTreeMap<String, String>,
+        outcome_passed: bool,
+    ) -> Result<(), (String, String)> {
+        for (id, value) in values {
+            let field = self
+                .fields
+                .iter()
+                .find(|f| &f.id == id)
+                .ok_or_else(|| (id.clone(), "this step has no such field".to_owned()))?;
+            field.check(value).map_err(|reason| (id.clone(), reason))?;
+        }
+        if outcome_passed
+            && let Some(missing) = self
+                .fields
+                .iter()
+                .find(|f| f.required && !values.contains_key(&f.id))
+        {
+            return Err((missing.id.clone(), "required to pass the step".to_owned()));
+        }
+        Ok(())
+    }
 }

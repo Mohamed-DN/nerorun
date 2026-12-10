@@ -42,6 +42,7 @@ fn tampered_history_refuses_to_open() {
         step: "freeze".into(),
         attempt: 1,
         note: None,
+        values: Default::default(),
     };
     assert!(matches!(Run::open(events), Err(RunError::Chain(_))));
 }

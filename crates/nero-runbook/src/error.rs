@@ -42,6 +42,14 @@ pub enum RunError {
     Revoked(DeviceId),
     #[error("only the device that created the run can revoke participants")]
     OnlyCreatorRevokes,
+    #[error("step `{step}` needs a value for `{field}` to pass")]
+    FieldMissing { step: StepId, field: String },
+    #[error("step `{step}`, field `{field}`: {reason}")]
+    BadField {
+        step: StepId,
+        field: String,
+        reason: String,
+    },
     #[error("not a mailbox encryption key: {0}")]
     BadRecipient(String),
     #[error("cannot revoke {}: {reason}", .device.short())]

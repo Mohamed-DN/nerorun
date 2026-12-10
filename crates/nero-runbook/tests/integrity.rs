@@ -38,6 +38,7 @@ fn passed(step: &str, attempt: u32) -> RunEvent {
         step: step.into(),
         attempt,
         note: None,
+        values: Default::default(),
     }
 }
 

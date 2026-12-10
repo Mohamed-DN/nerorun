@@ -85,6 +85,8 @@ struct Fields {
     expected: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rollback: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<crate::FieldDef>,
 }
 
 fn manual() -> StepKind {
@@ -359,6 +361,7 @@ impl RunbookDoc {
                 agent_override: step.agent_override.clone(),
                 expected: step.expected.clone(),
                 rollback: step.rollback.clone(),
+                fields: step.fields.clone(),
             };
             let yaml = serde_norway::to_string(&fields).expect("fields serialize");
             let _ = write!(
@@ -420,6 +423,7 @@ fn step_section(
         command,
         expected: fields.expected,
         rollback: fields.rollback,
+        fields: fields.fields,
         steps: Vec::new(),
         parent: None,
     };

@@ -159,6 +159,7 @@ async fn setup(invite: bool) -> Setup {
             Command::Pass {
                 step: step(s),
                 note: None,
+                values: Default::default(),
             },
         )
         .await
@@ -195,6 +196,7 @@ async fn setup(invite: bool) -> Setup {
         Command::Pass {
             step: step("migrate"),
             note: None,
+            values: Default::default(),
         },
     ] {
         ws.record(&human, run, command).await.unwrap();

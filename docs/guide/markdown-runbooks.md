@@ -56,3 +56,19 @@ Every byte that is not a step's fields or command is kept exactly as written, in
 endings: a tool that changes one step (the cockpit's editor, from phase 7d) leaves the rest of the
 file untouched. The same rules check a Markdown runbook as a YAML one, and runs record the runbook
 itself, so editing the file never changes the history of runs already made.
+
+## Fields to fill in
+
+A step can ask the operator for values when it passes or fails (`fields:` in YAML, the same key
+in the ```` ```nero ```` block):
+
+```nero
+kind: shell
+fields:
+  - {id: size_gb, label: Backup size (GB), kind: number, required: true}
+  - {id: target, label: Target, kind: choice, choices: [disk, tape]}
+```
+
+Kinds: `text`, `number`, `datetime` (RFC 3339), `choice`, `checkbox` (`true`/`false`). A required
+field must be filled for the step to pass; a failed attempt may leave it empty. The values are
+signed in the step's event. From the command line: `nero step pass RUN backup --value size_gb=42`.

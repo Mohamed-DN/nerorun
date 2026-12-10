@@ -61,6 +61,7 @@ fn build() -> Run {
         Command::Pass {
             step: "disk".into(),
             note: Some("12 GB free".into()),
+            values: Default::default(),
         },
     );
     act(&mut run, &op, start("replicas"));

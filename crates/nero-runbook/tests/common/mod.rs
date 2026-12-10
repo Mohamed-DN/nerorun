@@ -30,6 +30,7 @@ pub fn pass(step: &str) -> Command {
     Command::Pass {
         step: step.into(),
         note: None,
+        values: Default::default(),
     }
 }
 
@@ -37,6 +38,7 @@ pub fn fail(step: &str, note: &str) -> Command {
     Command::Fail {
         step: step.into(),
         note: Some(note.into()),
+        values: Default::default(),
     }
 }
 

@@ -101,3 +101,10 @@ code block as command; line-based parser (no dependency), aware of code fences. 
 the exact bytes back (CRLF too); `from_runbook` writes the canonical layout; all YAML fixtures
 survive YAML -> Markdown -> model. `Runbook::from_authored` is the one checking path for every
 format; `to_authored_yaml` nests sub-steps again. CLI: `.md` runbooks everywhere, `nero convert`.
+
+## [2026-12-10] ingest | Phase 7c: typed step fields
+`fields:` on steps (text, number, datetime, choice, checkbox; required). Values travel in
+Command::Pass/Fail and StepPassed/StepFailed (`values`, omitted when empty, so old logs and golden
+files are unchanged), checked in decide (unknown field, bad value, required missing on pass only),
+kept on the Attempt. Gates and groups refuse fields. CLI `--value k=v`; MCP pass_step/fail_step take
+`values`; desktop sends none until 7e. Schema regenerated.

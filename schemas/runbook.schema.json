@@ -45,6 +45,70 @@
     "steps"
   ],
   "$defs": {
+    "FieldDef": {
+      "description": "A value the operator fills in on a step (see [`StepDef::fields`]).",
+      "type": "object",
+      "properties": {
+        "choices": {
+          "description": "The allowed values, for `kind: choice` only.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "Short identifier, unique within the step: letters, digits, `-` and `_`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FieldKind"
+        },
+        "label": {
+          "description": "What the operator sees.",
+          "type": "string"
+        },
+        "required": {
+          "description": "The step cannot pass without it (a failed attempt may leave it empty).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "kind"
+      ]
+    },
+    "FieldKind": {
+      "description": "What kind of value a step field holds.",
+      "oneOf": [
+        {
+          "description": "Free text, one or more lines.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "A decimal number, such as `42` or `12.5`.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "A moment in time, RFC 3339 (`2026-12-10T10:00:00Z`).",
+          "type": "string",
+          "const": "datetime"
+        },
+        {
+          "description": "One of `choices`.",
+          "type": "string",
+          "const": "choice"
+        },
+        {
+          "description": "`true` or `false`.",
+          "type": "string",
+          "const": "checkbox"
+        }
+      ]
+    },
     "Risk": {
       "description": "How dangerous the step is: `low`, `medium` or `high`. Shown to the operator; it does not change the rules.",
       "type": "string",
@@ -105,6 +169,13 @@
             "string",
             "null"
           ]
+        },
+        "fields": {
+          "description": "Values the operator fills in when the step passes or fails (sizes, times, choices, checks).\nThey are signed with the outcome. Not for gates or groups.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldDef"
+          }
         },
         "id": {
           "description": "Short identifier you choose, unique within the runbook (for example `backup`).",

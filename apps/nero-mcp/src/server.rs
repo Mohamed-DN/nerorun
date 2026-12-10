@@ -44,8 +44,16 @@ fn command_for(action: &str, step: &StepId) -> Command {
     let step = step.clone();
     match action {
         "start" => Command::Start { step },
-        "pass" => Command::Pass { step, note: None },
-        "fail" => Command::Fail { step, note: None },
+        "pass" => Command::Pass {
+            step,
+            note: None,
+            values: Default::default(),
+        },
+        "fail" => Command::Fail {
+            step,
+            note: None,
+            values: Default::default(),
+        },
         _ => Command::Retry { step },
     }
 }
@@ -75,6 +83,9 @@ pub struct PassArgs {
     pub step: String,
     /// What you checked, as evidence for the record.
     pub note: Option<String>,
+    /// Values for the step's fields (see `step_detail`), by field id. Required fields must be given.
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 /// Arguments for `fail_step`.
@@ -86,6 +97,9 @@ pub struct FailArgs {
     pub step: String,
     /// What went wrong. Required.
     pub note: String,
+    /// Values for the step's fields you could fill, by field id.
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 /// Arguments for `add_note`.
@@ -223,8 +237,11 @@ fn check_text(field: &str, text: &str) -> Result<(), String> {
 
 fn check_command_text(command: &Command) -> Result<(), String> {
     match command {
-        Command::Pass { note: Some(t), .. } | Command::Fail { note: Some(t), .. } => {
-            check_text("note", t)
+        Command::Pass { note, values, .. } | Command::Fail { note, values, .. } => {
+            if let Some(t) = note {
+                check_text("note", t)?;
+            }
+            values.values().try_for_each(|v| check_text("value", v))
         }
         Command::Note { text, .. } => check_text("text", text),
         _ => Ok(()),
@@ -349,11 +366,17 @@ impl AgentServer {
     )]
     async fn pass_step(
         &self,
-        Parameters(PassArgs { run, step, note }): Parameters<PassArgs>,
+        Parameters(PassArgs {
+            run,
+            step,
+            note,
+            values,
+        }): Parameters<PassArgs>,
     ) -> CallToolResult {
         let command = Command::Pass {
             step: StepId::from(step.as_str()),
             note,
+            values,
         };
         reply(self.write(&run, Some(&step), command).await)
     }
@@ -364,11 +387,17 @@ impl AgentServer {
     )]
     async fn fail_step(
         &self,
-        Parameters(FailArgs { run, step, note }): Parameters<FailArgs>,
+        Parameters(FailArgs {
+            run,
+            step,
+            note,
+            values,
+        }): Parameters<FailArgs>,
     ) -> CallToolResult {
         let command = Command::Fail {
             step: StepId::from(step.as_str()),
             note: Some(note),
+            values,
         };
         reply(self.write(&run, Some(&step), command).await)
     }

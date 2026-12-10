@@ -29,8 +29,8 @@ each milestone, `llm-wiki` after each phase, `research` for any phase marked (re
 | # | Phase | Done when | Status |
 |---|---|---|---|
 | 7a | **Evidence levels** (ADR 0011): identity, declared action, execution, result, history integrity; every step and report shows its level and never claims more | engine and report tests per level | done b109883 |
-| 7b | **Markdown runbooks with round-trip**: import a Markdown runbook (headings = steps, fenced code = command, typed front matter) into the model and export it back; unknown blocks preserved | golden round-trip files, byte for byte | done |
-| 7c | **Typed step fields** `fields:` (text, number, date-time, choice, checkbox) filled during the run and signed in the step's event | validation and replay tests; schema | |
+| 7b | **Markdown runbooks with round-trip**: import a Markdown runbook (headings = steps, fenced code = command, typed front matter) into the model and export it back; unknown blocks preserved | golden round-trip files, byte for byte | done c5b892b |
+| 7c | **Typed step fields** `fields:` (text, number, date-time, choice, checkbox) filled during the run and signed in the step's event | validation and replay tests; schema | done |
 | 7d | **Runbook editor in the cockpit** (CodeMirror 6 after a spike): structured step blocks, source view, split view, undo, autosave to the YAML/Markdown file | cockpit tests; round-trip unchanged; screenshot | |
 | 7e | **Run record view**: fill fields, copy commands, attach output, see the evidence level per step | cockpit tests; screenshot | |
 | 8 | **Secret redaction** before anything is signed: patterns for cloud keys, URI passwords, JWTs, private keys; listed as removed, value never stored | redaction tests with synthetic secrets; note with a secret is stored redacted | |

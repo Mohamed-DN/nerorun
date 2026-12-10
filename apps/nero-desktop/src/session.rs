@@ -224,10 +224,12 @@ pub fn command_for(
         "pass" => Command::Pass {
             step: step_id()?,
             note,
+            values: Default::default(),
         },
         "fail" => Command::Fail {
             step: step_id()?,
             note,
+            values: Default::default(),
         },
         "retry" => Command::Retry { step: step_id()? },
         "skip" => Command::Skip {
@@ -357,14 +359,16 @@ mod tests {
             command_for("pass", Some("a"), Some("  ok "), None),
             Ok(Command::Pass {
                 step: "a".into(),
-                note: Some("ok".into())
+                note: Some("ok".into()),
+                values: Default::default(),
             })
         );
         assert_eq!(
             command_for("fail", Some("a"), Some(" "), None),
             Ok(Command::Fail {
                 step: "a".into(),
-                note: None
+                note: None,
+                values: Default::default(),
             })
         );
         assert_eq!(

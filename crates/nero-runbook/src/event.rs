@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use nero_core::{DeviceId, RunId, Runbook, StepId};
 use serde::{Deserialize, Serialize};
 
@@ -27,10 +29,13 @@ pub enum Command {
     Pass {
         step: StepId,
         note: Option<String>,
+        /// Values of the step's fields, by field id.
+        values: BTreeMap<String, String>,
     },
     Fail {
         step: StepId,
         note: Option<String>,
+        values: BTreeMap<String, String>,
     },
     Skip {
         step: StepId,
@@ -105,11 +110,16 @@ pub enum RunEvent {
         step: StepId,
         attempt: u32,
         note: Option<String>,
+        /// Values of the step's fields, by field id. Absent when none were given.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        values: BTreeMap<String, String>,
     },
     StepFailed {
         step: StepId,
         attempt: u32,
         note: Option<String>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        values: BTreeMap<String, String>,
     },
     StepSkipped {
         step: StepId,
@@ -207,8 +217,12 @@ impl RunEvent {
         Some(match self.clone() {
             RunEvent::RunCreated { .. } => return None,
             RunEvent::StepStarted { step, .. } => Command::Start { step },
-            RunEvent::StepPassed { step, note, .. } => Command::Pass { step, note },
-            RunEvent::StepFailed { step, note, .. } => Command::Fail { step, note },
+            RunEvent::StepPassed {
+                step, note, values, ..
+            } => Command::Pass { step, note, values },
+            RunEvent::StepFailed {
+                step, note, values, ..
+            } => Command::Fail { step, note, values },
             RunEvent::StepSkipped { step, reason } => Command::Skip { step, reason },
             RunEvent::StepRetried { step, .. } => Command::Retry { step },
             RunEvent::NoteAdded { step, text } => Command::Note { step, text },

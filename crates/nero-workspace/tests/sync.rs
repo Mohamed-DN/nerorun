@@ -94,6 +94,7 @@ async fn two_devices_sync_a_run_and_converge_after_working_apart() {
         Command::Pass {
             step: "freeze".into(),
             note: None,
+            values: Default::default(),
         },
     )
     .await

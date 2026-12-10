@@ -19,6 +19,9 @@ pub struct Attempt {
     pub note: Option<String>,
     /// Set on gate attempts: the decision taken in this attempt.
     pub gate: Option<GateRecord>,
+    /// Values of the step's fields given with the outcome.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 impl Attempt {
@@ -32,6 +35,7 @@ impl Attempt {
             outcome: None,
             note: None,
             gate: None,
+            values: std::collections::BTreeMap::new(),
         }
     }
 
@@ -446,20 +450,24 @@ impl RunState {
                     step,
                 }
             }
-            Command::Pass { step, note } => {
+            Command::Pass { step, note, values } => {
                 let view = check(&step, Transition::Pass)?;
+                check_values(view, &values, true)?;
                 RunEvent::StepPassed {
                     attempt: view.current_attempt(),
                     step,
                     note,
+                    values,
                 }
             }
-            Command::Fail { step, note } => {
+            Command::Fail { step, note, values } => {
                 let view = check(&step, Transition::Fail)?;
+                check_values(view, &values, false)?;
                 RunEvent::StepFailed {
                     attempt: view.current_attempt(),
                     step,
                     note,
+                    values,
                 }
             }
             Command::Skip { step, reason } => {
@@ -688,7 +696,12 @@ impl RunState {
                     a.started_by = Some(by);
                 }
             }
-            RunEvent::StepPassed { step, note, .. } | RunEvent::StepFailed { step, note, .. } => {
+            RunEvent::StepPassed {
+                step, note, values, ..
+            }
+            | RunEvent::StepFailed {
+                step, note, values, ..
+            } => {
                 let passed = matches!(event.payload, RunEvent::StepPassed { .. });
                 let s = self.step_mut(step)?;
                 transition(
@@ -705,6 +718,7 @@ impl RunState {
                     a.ended_by = Some(by);
                     a.outcome = Some(s.state);
                     a.note.clone_from(note);
+                    a.values.clone_from(values);
                 }
             }
             RunEvent::StepSkipped { step, reason } => {
@@ -829,4 +843,28 @@ fn check_recipient(recipient: &str) -> Result<(), RunError> {
         return Err(bad("it may hold only lowercase letters and digits"));
     }
     Ok(())
+}
+
+/// Checks the values given with an outcome against the step's field definitions.
+fn check_values(
+    view: &StepView,
+    values: &std::collections::BTreeMap<String, String>,
+    passing: bool,
+) -> Result<(), RunError> {
+    view.def
+        .check_values(values, passing)
+        .map_err(|(field, reason)| {
+            if passing && !values.contains_key(&field) {
+                RunError::FieldMissing {
+                    step: view.def.id.clone(),
+                    field,
+                }
+            } else {
+                RunError::BadField {
+                    step: view.def.id.clone(),
+                    field,
+                    reason,
+                }
+            }
+        })
 }

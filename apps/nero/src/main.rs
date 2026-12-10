@@ -151,12 +151,17 @@ enum StepCmd {
         step: String,
         #[arg(long)]
         note: Option<String>,
+        /// A value for one of the step's fields, as `field=value` (repeat for each field).
+        #[arg(long = "value", value_parser = parse_value)]
+        values: Vec<(String, String)>,
     },
     Fail {
         run: RunId,
         step: String,
         #[arg(long)]
         note: Option<String>,
+        #[arg(long = "value", value_parser = parse_value)]
+        values: Vec<(String, String)>,
     },
     Skip {
         run: RunId,
@@ -281,18 +286,30 @@ async fn main() -> Result<()> {
         Cmd::Step(cmd) => {
             let (run, command) = match cmd {
                 StepCmd::Start { run, step } => (run, Command::Start { step: step.into() }),
-                StepCmd::Pass { run, step, note } => (
+                StepCmd::Pass {
+                    run,
+                    step,
+                    note,
+                    values,
+                } => (
                     run,
                     Command::Pass {
                         step: step.into(),
                         note,
+                        values: values.into_iter().collect(),
                     },
                 ),
-                StepCmd::Fail { run, step, note } => (
+                StepCmd::Fail {
+                    run,
+                    step,
+                    note,
+                    values,
+                } => (
                     run,
                     Command::Fail {
                         step: step.into(),
                         note,
+                        values: values.into_iter().collect(),
                     },
                 ),
                 StepCmd::Skip { run, step, reason } => (
@@ -470,4 +487,12 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Reads `field=value` for `--value`.
+fn parse_value(s: &str) -> Result<(String, String), String> {
+    s.split_once('=')
+        .map(|(k, v)| (k.trim().to_owned(), v.to_owned()))
+        .filter(|(k, _)| !k.is_empty())
+        .ok_or_else(|| format!("`{s}` is not field=value"))
 }
