@@ -310,6 +310,22 @@
       return editorView(e);
     },
     editor_save_source: () => refuse('The demo keeps no text. In the app the file is saved as typed.'),
+    // A rough stand-in for the app's Markdown renderer, enough to show the preview in a browser.
+    editor_preview: (a) => {
+      const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
+      return a.markdown.trim().split(/\n{2,}/).map((block) => {
+        const lines = block.split('\n');
+        if (lines.length >= 2 && /^\|.*\|$/.test(lines[0]) && /^\|[-| :]+\|$/.test(lines[1])) {
+          const cells = (l) => l.slice(1, -1).split('|').map((c) => c.trim());
+          return '<table><thead><tr>' + cells(lines[0]).map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>'
+            + lines.slice(2).map((l) => '<tr>' + cells(l).map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+        }
+        if (lines.every((l) => /^[-*] /.test(l))) return '<ul>' + lines.map((l) => '<li>' + inline(l.slice(2)) + '</li>').join('') + '</ul>';
+        return '<p>' + lines.map(inline).join('<br>') + '</p>';
+      }).join('');
+    },
+    editor_add_image: () => refuse('The demo cannot copy pictures. In the app a picture is copied into assets/ next to the runbook.'),
   };
 
   window.NeroMock = {

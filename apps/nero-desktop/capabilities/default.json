@@ -21,6 +21,8 @@
     "allow-choose-workspace",
     "allow-editor-load",
     "allow-editor-save",
-    "allow-editor-save-source"
+    "allow-editor-save-source",
+    "allow-editor-preview",
+    "allow-editor-add-image"
   ]
 }

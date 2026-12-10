@@ -20,6 +20,8 @@ fn main() {
         "editor_load",
         "editor_save",
         "editor_save_source",
+        "editor_preview",
+        "editor_add_image",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))
         .expect("failed to run the Tauri build step");

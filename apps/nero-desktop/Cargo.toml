@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+base64.workspace = true
 nero-core.workspace = true
 nero-log.workspace = true
 nero-runbook.workspace = true

@@ -58,6 +58,13 @@ Rust side and only the path you picked comes back.
 - changes are saved by themselves (Ctrl+S saves now), Ctrl+Z and Ctrl+Y undo and redo, Ctrl+E
   switches to the text of the file;
 - the box under the steps lists what keeps the runbook from being published.
+- **Preview** under the instructions shows them as operators will see them: lists, tables,
+  code and pictures; it follows what you type;
+- **Insert a picture** asks for a PNG, JPEG, GIF or WebP file and copies it into the `assets`
+  folder next to the runbook (a different picture with the same name is never overwritten), then
+  writes `![name](assets/name.png)` where the cursor was.
 
+The preview never runs HTML typed in the instructions (it is shown as text), keeps only web and
+mail links, and shows only pictures from the runbook's own folder.
 Untouched parts of a Markdown file keep their exact bytes. If the file was changed in another
 editor meanwhile, the app does not overwrite it: it asks you to reload.

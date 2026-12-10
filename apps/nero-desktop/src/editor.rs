@@ -2,6 +2,8 @@
 //! to the file. Markdown drafts keep every untouched byte; YAML drafts are rewritten from the
 //! runbook (they have no introduction or notes to keep).
 
+use std::path::Path;
+
 use nero_core::{EditDoc, Runbook, RunbookDoc, RunbookId};
 use nero_runbook::Stage;
 use serde::Serialize;
@@ -139,6 +141,121 @@ impl Session {
     }
 }
 
+/// Image files the editor can show and insert, by extension.
+const IMAGE_TYPES: [(&str, &str); 5] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+];
+/// Larger images are not inlined in the preview nor copied next to the runbook.
+const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn image_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    IMAGE_TYPES
+        .iter()
+        .find(|(e, _)| *e == ext)
+        .map(|(_, mime)| *mime)
+}
+
+/// An image next to the runbook as a `data:` URL; `None` for anything outside the runbook's folder,
+/// of another type, too large or missing.
+fn data_url(dir: &Path, src: &str) -> Option<String> {
+    use base64::Engine;
+    let rel = Path::new(src);
+    if src.is_empty()
+        || rel.is_absolute()
+        || !rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let mime = image_type(rel)?;
+    let path = dir.join(rel);
+    if std::fs::metadata(&path).ok()?.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+impl Session {
+    /// The instructions of a step as safe HTML, with the images next to the runbook shown.
+    pub async fn editor_preview(&self, id: &str, markdown: &str) -> Result<String, String> {
+        let file = self.library_file(id).await?;
+        let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        Ok(nero_core::markdown::render_html(markdown, &|src| {
+            data_url(&dir, src)
+        }))
+    }
+
+    /// Copies a picture into the `assets` folder next to the runbook and returns the path to write
+    /// in the Markdown (`assets/<name>`). A different file with the same name is never overwritten.
+    pub async fn editor_add_image(&self, id: &str, source: &Path) -> Result<String, String> {
+        if image_type(source).is_none() {
+            return Err("Choose a PNG, JPEG, GIF or WebP picture.".into());
+        }
+        let size = std::fs::metadata(source)
+            .map_err(|e| format!("Cannot read {}: {e}", source.display()))?
+            .len();
+        if size > MAX_IMAGE_BYTES {
+            return Err("The picture is larger than 5 MB.".into());
+        }
+        let bytes =
+            std::fs::read(source).map_err(|e| format!("Cannot read {}: {e}", source.display()))?;
+        let file = self.library_file(id).await?;
+        let assets = file
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+            .join("assets");
+        std::fs::create_dir_all(&assets)
+            .map_err(|e| format!("Cannot create {}: {e}", assets.display()))?;
+        let stem: String = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("image")
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let ext = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_ascii_lowercase();
+        for n in 1.. {
+            let name = if n == 1 {
+                format!("{stem}.{ext}")
+            } else {
+                format!("{stem}-{n}.{ext}")
+            };
+            let target = assets.join(&name);
+            match std::fs::read(&target) {
+                Ok(existing) if existing == bytes => return Ok(format!("assets/{name}")),
+                Ok(_) => continue,
+                Err(_) => {
+                    std::fs::write(&target, &bytes)
+                        .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                    return Ok(format!("assets/{name}"));
+                }
+            }
+        }
+        unreachable!("an unused name is always found")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +318,50 @@ mod tests {
             "{:?}",
             flagged.problems
         );
+    }
+    #[tokio::test]
+    async fn pictures_are_copied_next_to_the_runbook_and_shown_in_the_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let picture = dir.path().join("Network Diagram.PNG");
+        std::fs::write(&picture, b"not really a png").unwrap();
+
+        let path = s.editor_add_image(&item.id, &picture).await.unwrap();
+        assert_eq!(path, "assets/network-diagram.png");
+        assert!(root.join("assets/network-diagram.png").exists());
+        assert_eq!(
+            s.editor_add_image(&item.id, &picture).await.unwrap(),
+            path,
+            "the same picture is not copied twice"
+        );
+        std::fs::write(&picture, b"another picture").unwrap();
+        assert_eq!(
+            s.editor_add_image(&item.id, &picture).await.unwrap(),
+            "assets/network-diagram-2.png"
+        );
+
+        let html = s
+            .editor_preview(
+                &item.id,
+                &format!("![net]({path}) ![out](../outside.png) **ok**"),
+            )
+            .await
+            .unwrap();
+        assert!(html.contains("<img src=\"data:image/png;base64,"), "{html}");
+        assert!(
+            html.contains("out") && !html.contains("outside.png"),
+            "{html}"
+        );
+        assert!(html.contains("<strong>ok</strong>"));
+
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, b"x").unwrap();
+        assert!(s.editor_add_image(&item.id, &text).await.is_err());
     }
 
     #[tokio::test]

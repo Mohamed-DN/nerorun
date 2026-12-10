@@ -151,3 +151,11 @@ with `[secret removed: kind]`, idempotent on its own markers. `Command::redacted
 cleaned) by the lifecycle (`check_content`, covers submit and publish), by `Workspace::start_run`,
 and flagged in the editor (whole text scanned when the runbook is not valid yet). Lesson: test
 secrets are assembled from pieces at run time so no secret-shaped literal is committed.
+
+## [2026-12-10] ingest | Phase 7d2, part 3: preview and pictures
+nero_core::markdown::render_html (pulldown-cmark 0.13, tables, tasklists, strikethrough): raw HTML
+becomes text, links kept only for http/https/mailto, images only through a caller closure.
+Desktop: editor_preview inlines pictures from the runbook's folder as data: URLs (CSP already
+allows img-src data:), rejecting absolute paths and `..`, other types, > 5 MB; editor_add_image
+copies a picked picture into assets/ (same bytes reuse the name, different bytes get -2, -3...).
+The page sets innerHTML only from that renderer. Layout per section moved to 7d2b (design).

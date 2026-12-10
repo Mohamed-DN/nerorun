@@ -665,3 +665,84 @@ impl RunbookDoc {
         Self::parse(&text)
     }
 }
+
+/// Renders Markdown instructions to HTML that is safe to show inside the cockpit: raw HTML is shown
+/// as text, links keep only `http`, `https` and `mailto` targets (the text of any other link stays),
+/// and an image is shown only when `image` turns its path into a URL (the caller reads files next to
+/// the runbook and returns a `data:` URL); otherwise its alt text is shown.
+pub fn render_html(markdown: &str, image: &dyn Fn(&str) -> Option<String>) -> String {
+    use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
+
+    fn safe_link(url: &str) -> bool {
+        let lower = url.trim().to_ascii_lowercase();
+        ["http://", "https://", "mailto:"]
+            .iter()
+            .any(|p| lower.starts_with(p))
+    }
+    fn attr(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut out: Vec<Event> = Vec::new();
+    // Per open link: whether it was kept.
+    let mut links: Vec<bool> = Vec::new();
+    // The image being read: its source and alt text so far.
+    let mut img: Option<(String, String)> = None;
+    for event in Parser::new_ext(markdown, options) {
+        if let Some((_, alt)) = img.as_mut() {
+            match event {
+                Event::End(TagEnd::Image) => {
+                    let (src, alt) = img.take().expect("open image");
+                    match image(&src) {
+                        Some(url) => out.push(Event::Html(CowStr::from(format!(
+                            "<img src=\"{}\" alt=\"{}\">",
+                            attr(&url),
+                            attr(&alt)
+                        )))),
+                        None => out.push(Event::Text(CowStr::from(alt))),
+                    }
+                }
+                Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                _ => {}
+            }
+            continue;
+        }
+        match event {
+            Event::Html(t) | Event::InlineHtml(t) => out.push(Event::Text(t)),
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                img = Some((dest_url.to_string(), String::new()));
+            }
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                let keep = safe_link(&dest_url);
+                links.push(keep);
+                if keep {
+                    out.push(Event::Start(Tag::Link {
+                        link_type,
+                        dest_url,
+                        title,
+                        id,
+                    }));
+                }
+            }
+            Event::End(TagEnd::Link) => {
+                if links.pop().unwrap_or(false) {
+                    out.push(Event::End(TagEnd::Link));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    let mut html_out = String::with_capacity(markdown.len() * 2);
+    html::push_html(&mut html_out, out.into_iter());
+    html_out
+}

@@ -39,6 +39,8 @@ tauri-build = { version = "2.8", features = [] }
 tauri-plugin-dialog = "2"
 schemars = "1"
 regex = "1.13"
+base64 = "0.22"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 # dev
 proptest = "1.12"

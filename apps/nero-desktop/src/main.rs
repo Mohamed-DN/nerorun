@@ -257,6 +257,46 @@ async fn editor_save_source(
         .await
 }
 
+/// Instructions rendered as safe HTML for the editor preview.
+#[tauri::command]
+async fn editor_preview(
+    state: State<'_, AppState>,
+    runbook: String,
+    markdown: String,
+) -> Result<String, String> {
+    state.current()?.editor_preview(&runbook, &markdown).await
+}
+
+/// Asks for a picture with the system's Open dialog, copies it next to the runbook and returns the
+/// path to write in the Markdown. `None` when the person cancelled.
+#[tauri::command]
+async fn editor_add_image(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    runbook: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let session = state.current()?;
+    let dir = session
+        .library_file(&runbook)
+        .await?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let Some(file) = picked(
+        app.dialog()
+            .file()
+            .set_directory(dir)
+            .set_title("Insert a picture")
+            .add_filter("Picture", &["png", "jpg", "jpeg", "gif", "webp"])
+            .blocking_pick_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    session.editor_add_image(&runbook, &file).await.map(Some)
+}
+
 /// Asks for a workspace folder with the system's folder dialog and opens it.
 #[tauri::command]
 async fn choose_workspace(
@@ -313,7 +353,9 @@ fn main() {
             choose_workspace,
             editor_load,
             editor_save,
-            editor_save_source
+            editor_save_source,
+            editor_preview,
+            editor_add_image
         ])
         .run(tauri::generate_context!())
         .expect("the nerorun window could not start");

@@ -456,3 +456,22 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
   .ed-cols { grid-template-columns: 1fr; }
   .ed-card { margin-left: calc(var(--depth) * 14px); }
 }
+
+/* Preview of a step's instructions, as operators will see it. */
+.ed-preview { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; background: var(--bg); max-height: 420px; overflow: auto; }
+.md { display: grid; gap: 10px; line-height: 1.55; }
+.md > * { margin: 0; }
+.md ul, .md ol { padding-left: 22px; display: grid; gap: 4px; }
+.md ul { list-style: disc; }
+.md ol { list-style: decimal; }
+.md li input[type="checkbox"] { margin-right: 6px; }
+.md table { border-collapse: collapse; width: max-content; max-width: 100%; }
+.md th, .md td { border: 1px solid var(--line-strong); padding: 6px 10px; text-align: left; vertical-align: top; }
+.md th { background: var(--surface); }
+.md code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface); padding: 1px 5px; border-radius: 6px; }
+.md pre { background: var(--code-bg); color: var(--code-text); padding: 10px 12px; border-radius: 10px; overflow: auto; }
+.md pre code { background: none; padding: 0; color: inherit; }
+.md img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+.md a { color: var(--accent); }
+.md blockquote { border-left: 3px solid var(--line-strong); padding-left: 12px; color: var(--text-2); }
+.ed-notes-tools { flex-wrap: wrap; }

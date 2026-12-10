@@ -633,7 +633,7 @@
     S.busy = true;
     try {
       const view = await call('editor_load', { runbook: item.id });
-      S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0 };
+      S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0, previews: new Set(view.editable ? [] : (view.doc ? view.doc.steps.map((s) => s.def.id) : [])), previewTimers: {} };
       S.screen = 'editor';
       S.banner = null;
     } catch (e) {
@@ -874,6 +874,54 @@
     return h('label', { class: 'ed-check' }, h('input', { type: 'checkbox', 'data-fk': key, checked: !!value, disabled: readonly || null, onchange: (e) => onchange(e.target.checked) }), label);
   }
 
+  // The preview of a step's instructions is rendered by the app (Markdown to safe HTML, pictures
+  // next to the runbook inlined), so what is shown here is what operators will see in a run.
+  async function fillPreview(box, markdown) {
+    const E = S.editor;
+    if (!E || !box) return;
+    if (!markdown || !markdown.trim()) { box.replaceChildren(h('p', { class: 'muted', text: 'Nothing to show yet.' })); return; }
+    try {
+      box.innerHTML = await call('editor_preview', { runbook: E.view.item.id, markdown });
+    } catch (e) {
+      box.replaceChildren(h('p', { class: 'ed-error', text: e.message }));
+    }
+  }
+  function schedulePreview(stepId, markdown) {
+    const E = S.editor;
+    if (!E || !E.previews.has(stepId)) return;
+    clearTimeout(E.previewTimers[stepId]);
+    E.previewTimers[stepId] = setTimeout(() => fillPreview(document.querySelector('[data-preview="' + CSS.escape(stepId) + '"]'), markdown), 350);
+  }
+  function togglePreview(stepId) {
+    const E = S.editor;
+    if (E.previews.has(stepId)) E.previews.delete(stepId); else E.previews.add(stepId);
+    render();
+  }
+  async function insertPicture(i) {
+    const E = S.editor;
+    const field = document.querySelector('[data-fk="step:' + i + ':notes"]');
+    const at = field ? field.selectionStart : null;
+    let path;
+    try {
+      path = await call('editor_add_image', { runbook: E.view.item.id });
+    } catch (e) {
+      S.banner = { kind: 'error', text: e.message };
+      render();
+      return;
+    }
+    if (!path) return;
+    const name = path.replace(/^assets\//, '').replace(/\.[a-z]+$/, '').replace(/[-_]+/g, ' ');
+    const md = '![' + name + '](' + path + ')';
+    edit((doc) => {
+      const s = doc.steps[i];
+      const text = s.notes || '';
+      const pos = at === null || at > text.length ? text.length : at;
+      const before = text.slice(0, pos).trimEnd();
+      const after = text.slice(pos).trim();
+      s.notes = (before ? before + '\n\n' : '') + md + (after ? '\n\n' + after : '');
+    }, { rerender: true, renderOpts: { focusField: 'step:' + i + ':notes' } });
+  }
+
   function insertTable(i) {
     edit((doc) => {
       const s = doc.steps[i];
@@ -944,8 +992,12 @@
 
     const left = h('div', { class: 'ed-col ed-col-left' },
       h('div', { class: 'ed-notes' },
-        textField('Instructions for the operator', s.notes, (v) => edit((dd) => { dd.steps[i].notes = v; }, { typing: true }), { key: key('notes'), multiline: true, rows: Math.min(14, Math.max(3, (s.notes || '').split('\n').length + 1)), readonly: ro || !E.view.markdown, placeholder: E.view.markdown ? 'Explain what to do and why. Markdown works: lists, links, tables, images.' : 'YAML runbooks hold no notes. Convert to Markdown to write instructions.' }),
-        ro || !E.view.markdown ? null : h('div', { class: 'ed-notes-tools' }, h('button', { type: 'button', class: 'btn btn-quiet', text: 'Insert a table', onclick: () => insertTable(i) }))),
+        textField('Instructions for the operator', s.notes, (v) => { edit((dd) => { dd.steps[i].notes = v; }, { typing: true }); schedulePreview(d.id, v); }, { key: key('notes'), multiline: true, rows: Math.min(14, Math.max(3, (s.notes || '').split('\n').length + 1)), readonly: ro || !E.view.markdown, placeholder: E.view.markdown ? 'Explain what to do and why. Markdown works: lists, links, tables, images.' : 'YAML runbooks hold no notes. Convert to Markdown to write instructions.' }),
+        !E.view.markdown ? null : h('div', { class: 'ed-notes-tools' },
+          ro ? null : h('button', { type: 'button', class: 'btn btn-quiet', text: 'Insert a table', onclick: () => insertTable(i) }),
+          ro ? null : h('button', { type: 'button', class: 'btn btn-quiet', text: 'Insert a picture', onclick: () => insertPicture(i) }),
+          h('button', { type: 'button', class: 'btn btn-quiet', 'aria-pressed': E.previews.has(d.id) ? 'true' : 'false', text: E.previews.has(d.id) ? 'Hide preview' : 'Preview', onclick: () => togglePreview(d.id) })),
+        E.view.markdown && E.previews.has(d.id) ? (() => { const box = h('div', { class: 'ed-preview md', 'data-preview': d.id, 'aria-label': 'Preview of the instructions' }); fillPreview(box, s.notes); return box; })() : null),
       d.kind === 'group' ? null : textField('Expected result', d.expected, (v) => edit((dd) => { dd.steps[i].def.expected = v || undefined; }, { typing: true }), { key: key('expected'), readonly: ro, placeholder: 'What the operator should see when it went well' }),
       renderDepends(doc, i, ro));
 
