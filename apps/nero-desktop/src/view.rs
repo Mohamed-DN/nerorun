@@ -67,6 +67,11 @@ pub struct StepRow {
     pub command: Option<String>,
     pub expected: Option<String>,
     pub rollback: Option<String>,
+    /// The step's instructions from the runbook, as safe HTML (raw HTML shown as text, only web and
+    /// mail links, no pictures: a run does not know the runbook's folder).
+    pub instructions_html: Option<String>,
+    /// What the operator fills in to pass or fail the step.
+    pub fields: Vec<nero_core::FieldDef>,
     /// Why this step could start, once it has.
     pub why_started: Option<String>,
     /// What this device may do with the step now: "start", "pass", "fail", "retry", "skip",
@@ -82,6 +87,14 @@ pub struct AttemptRow {
     pub ended_at: Option<String>,
     pub minutes: Option<i64>,
     pub note: Option<String>,
+    /// The values given with the outcome, labelled as the runbook labels them.
+    pub values: Vec<ValueRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ValueRow {
+    pub label: String,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -347,6 +360,20 @@ fn step_row(
             ended_at: a.ended_at.map(|t| t.to_string()),
             minutes: a.duration_seconds().map(|s| (s + 30) / 60),
             note: a.note.clone(),
+            // In the runbook's order; a value whose field is gone keeps its id as label.
+            values: step
+                .def
+                .fields
+                .iter()
+                .filter_map(|f| a.values.get(&f.id).map(|v| (f.label.clone(), v.clone())))
+                .chain(
+                    a.values
+                        .iter()
+                        .filter(|(k, _)| !step.def.fields.iter().any(|f| &f.id == *k))
+                        .map(|(k, v)| (k.clone(), v.clone())),
+                )
+                .map(|(label, value)| ValueRow { label, value })
+                .collect(),
         })
         .collect();
     let notes = step
@@ -398,6 +425,12 @@ fn step_row(
         command: step.def.command.clone(),
         expected: step.def.expected.clone(),
         rollback: step.def.rollback.clone(),
+        instructions_html: step
+            .def
+            .instructions
+            .as_deref()
+            .map(|md| nero_core::markdown::render_html(md, &|_| None)),
+        fields: step.def.fields.clone(),
         why_started: why_started(state, step, me, is_gate),
         actions: actions(state, &id, me),
     }

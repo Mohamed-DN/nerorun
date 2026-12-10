@@ -500,3 +500,27 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
   .content.run-layout > .hist-col { padding: 0 10px 40px; scrollbar-gutter: stable; }
   .content.run-layout > .main-col { margin-bottom: 24px; max-height: calc(100% - 24px); }
 }
+
+/* The step's instructions in a run */
+.instructions { margin-top: 4px; }
+.instructions pre.has-copy { position: relative; padding-right: 76px; }
+.copy-block { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 13px; padding: 4px 10px;
+  border-radius: 8px; border: 1px solid var(--line, currentColor); background: var(--surface); color: inherit; cursor: pointer; }
+.copy-block:hover { filter: brightness(1.1); }
+
+/* Values the runbook asks for when a step ends */
+.values { display: grid; gap: 14px; margin-bottom: 14px; }
+.values select, .values input[type="text"], .values input[type="datetime-local"] { font: inherit; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line, currentColor); background: var(--bg, transparent); color: inherit; max-width: 28rem; }
+.checklist { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.checklist legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
+.checklist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.checklist-count { margin: 0; font-size: 14px; }
+.check-item { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.check-item:hover { background: var(--surface); }
+.check-item input { width: 18px; height: 18px; margin-top: 3px; flex: 0 0 auto; accent-color: var(--accent, currentColor); }
+.check-item.done span { opacity: 0.65; text-decoration: line-through; }
+.recorded { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 10px; }
+.recorded > p { grid-column: 1 / -1; margin: 0; }
+.recorded dt { opacity: 0.75; }
+.recorded dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

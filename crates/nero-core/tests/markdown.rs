@@ -12,11 +12,19 @@ fn read(name: &str) -> String {
 
 #[test]
 fn the_markdown_fixture_is_the_same_runbook_as_the_yaml_one() {
-    let from_md = RunbookDoc::parse(&read("db-migration.md"))
+    let mut from_md = RunbookDoc::parse(&read("db-migration.md"))
         .unwrap()
         .runbook()
         .unwrap();
     let from_yaml = Runbook::from_yaml(&read("db-migration.yaml")).unwrap();
+    // The Markdown file also carries each step's instructions; the YAML one has none.
+    assert_eq!(
+        from_md.steps[0].instructions.as_deref(),
+        Some("Send the notice to the team channel.")
+    );
+    for step in &mut from_md.steps {
+        step.instructions = None;
+    }
     assert_eq!(from_md, from_yaml);
 }
 
@@ -130,4 +138,45 @@ fn a_block_marked_note_is_never_the_command() {
         edit.steps[0].notes
     );
     assert_eq!(doc.render(), text, "kept byte for byte");
+}
+
+#[test]
+fn a_steps_text_becomes_its_instructions_in_the_signed_runbook() {
+    let text = "---\nid: 0193a5f0-0000-7000-8000-0000000000c1\ntitle: t\nrevision: 1\n---\n\n## Export {#export}\n\n```nero\nkind: shell\n```\n\n```sh\nexpdp PARFILE=x.par\n```\n\nThe parfile:\n\n```ini note\nDIRECTORY=DEMO_DIR\n```\n\n## Check {#check}\n\nNothing to type here.\n\n```sql note\nSELECT 1 FROM dual;\n```\n";
+    let rb = nero_core::RunbookDoc::parse(text)
+        .unwrap()
+        .runbook()
+        .unwrap();
+    let export = &rb.steps[0];
+    assert_eq!(export.command.as_deref(), Some("expdp PARFILE=x.par"));
+    assert_eq!(
+        export.instructions.as_deref(),
+        Some("The parfile:\n\n```ini note\nDIRECTORY=DEMO_DIR\n```")
+    );
+    // Converting to Markdown and back keeps the instructions, and a block in a step without a
+    // command stays documentation.
+    let again = nero_core::RunbookDoc::from_runbook(&rb).runbook().unwrap();
+    assert_eq!(again.steps[1].command, None);
+    assert_eq!(again.steps[1].instructions, rb.steps[1].instructions);
+    assert_eq!(again.content_hash(), rb.content_hash());
+    // The editor edits them as notes, not as a field of the definition.
+    let edit = nero_core::RunbookDoc::parse(text).unwrap().to_edit();
+    assert_eq!(edit.steps[1].def.instructions, None);
+    assert!(edit.steps[1].notes.starts_with("Nothing to type here."));
+}
+
+#[test]
+fn yaml_instructions_with_code_stay_documentation_in_markdown() {
+    let yaml = "id: 0193a5f0-0000-7000-8000-0000000000c2\ntitle: t\nrevision: 1\nsteps:\n  - id: look\n    title: Look\n    kind: manual\n    instructions: \"Run this by hand:\\n\\n```sql\\nSELECT 1;\\n```\"\n";
+    let rb = nero_core::Runbook::from_yaml(yaml).unwrap();
+    let md = nero_core::RunbookDoc::from_runbook(&rb);
+    let back = md.runbook().unwrap();
+    assert_eq!(back.steps[0].command, None, "{}", md.render());
+    assert!(
+        back.steps[0]
+            .instructions
+            .as_deref()
+            .unwrap()
+            .contains("SELECT 1;")
+    );
 }

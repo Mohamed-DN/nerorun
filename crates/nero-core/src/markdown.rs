@@ -426,6 +426,16 @@ impl RunbookDoc {
                 };
                 let _ = write!(text, "\n{fence}{lang}\n{command}\n{fence}\n");
             }
+            if let Some(instructions) = &step.instructions {
+                let instructions = tidy(instructions);
+                // Without a command, a code block in the instructions would be read back as one.
+                let instructions = if step.command.is_none() {
+                    mark_as_notes(&instructions)
+                } else {
+                    instructions
+                };
+                let _ = write!(text, "\n{instructions}\n");
+            }
         }
         Self::parse(&text).expect("a rendered runbook parses")
     }
@@ -467,6 +477,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         command,
         expected: fields.expected,
         rollback: fields.rollback,
+        instructions: Some(tidy(&notes)).filter(|n| !n.is_empty()),
         fields: fields.fields,
         steps: Vec::new(),
         parent: None,
@@ -484,6 +495,43 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         notes: tidy(&notes),
         command_lang,
     })
+}
+
+/// Marks every code block of `text` as `note`, so none can be taken for a step's command.
+fn mark_as_notes(text: &str) -> String {
+    let mut out = String::new();
+    let mut open: Option<String> = None;
+    for line in text.split('\n') {
+        let trimmed = line.trim_start();
+        let fence: String = trimmed
+            .chars()
+            .take_while(|c| *c == '`' || *c == '~')
+            .collect();
+        match &open {
+            None if fence.len() >= 3 => {
+                let info = trimmed[fence.len()..].trim();
+                let marked = if info.split_whitespace().any(|w| w == "note") {
+                    line.to_owned()
+                } else if info.is_empty() {
+                    format!("{line}text note")
+                } else {
+                    format!("{line} note")
+                };
+                out.push_str(&marked);
+                open = Some(fence);
+            }
+            Some(f)
+                if fence.starts_with(f.as_str()) && trimmed[fence.len()..].trim().is_empty() =>
+            {
+                out.push_str(line);
+                open = None;
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out.pop();
+    out
 }
 
 /// Notes as the editor shows them: no blank lines around, `\n` line ends.
@@ -526,7 +574,11 @@ impl StepSection {
     fn to_edit(&self) -> EditStep {
         EditStep {
             depth: self.level - 2,
-            def: self.def.clone(),
+            // The editor keeps the instructions in `notes`, the text it edits.
+            def: StepDef {
+                instructions: None,
+                ..self.def.clone()
+            },
             command_lang: self.command_lang.clone(),
             notes: self.notes.clone(),
         }

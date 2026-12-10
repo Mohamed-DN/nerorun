@@ -93,6 +93,11 @@ pub struct StepDef {
     /// How to undo the step if it has to be reverted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<String>,
+    /// What the operator reads before and while doing the step, in Markdown: explanations, tables,
+    /// lists, code to copy. In a Markdown runbook it is the text of the step's section; it is part
+    /// of the signed runbook, so every run keeps the instructions its operators saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
     /// Values the operator fills in when the step passes or fails (sizes, times, choices, checks).
     /// They are signed with the outcome. Not for gates or groups.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

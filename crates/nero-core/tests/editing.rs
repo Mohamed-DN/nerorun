@@ -193,6 +193,11 @@ fn every_fixture_survives_an_unchanged_edit() {
             .unwrap()
             .runbook()
             .unwrap();
+        // The notes are the steps' instructions.
+        let mut rb = rb;
+        for s in &mut rb.steps {
+            s.instructions = Some("touched".into());
+        }
         assert_eq!(back, rb, "{}", path.display());
     }
 }

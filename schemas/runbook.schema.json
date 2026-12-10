@@ -186,6 +186,13 @@
           "description": "Short identifier you choose, unique within the runbook (for example `backup`).",
           "$ref": "#/$defs/StepId"
         },
+        "instructions": {
+          "description": "What the operator reads before and while doing the step, in Markdown: explanations, tables,\nlists, code to copy. In a Markdown runbook it is the text of the step's section; it is part\nof the signed runbook, so every run keeps the instructions its operators saw.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "description": "`manual`, `shell`, `sql`, `gate` (GO / NO-GO decision) or `group` (container of sub-steps).",
           "$ref": "#/$defs/StepKind"

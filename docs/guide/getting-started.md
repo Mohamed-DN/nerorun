@@ -196,6 +196,11 @@ screen or a running step, so a long runbook starts short and follows the work. *
 On a wide window the three columns (steps, current step, signed history) scroll on their own, so a
 long runbook never pushes the step you are working on out of sight.
 
+A step shows its **instructions** (the text of its section in a Markdown runbook) with a Copy button
+on every code block, and the values the runbook asks for: sizes, times, choices and the items of its
+checklist. **Mark passed** says which ones are still missing, by their names; once the step has
+ended they are listed under **Values recorded**.
+
 **Colours** (top right) switches between Film (light), Night (dark), High contrast or the system
 setting, and lets you pick the proof colour (passed, verified) and the attention colour (running,
 failed). The panel checks contrast and says when a colour would be hard to read. Choices stay on

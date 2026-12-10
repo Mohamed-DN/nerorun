@@ -16,11 +16,15 @@
 
   const defs = [
     { id: 'freeze', title: 'Announce change freeze', kind: 'manual', risk: 'low', needs: [], expected: 'Freeze notice acknowledged by the team' },
-    { id: 'backup', title: 'Take full backup of source database', kind: 'shell', risk: 'medium', needs: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', expected: 'backup.dump exists and its checksum is recorded', rollback: 'Nothing to roll back' },
+    { id: 'backup', title: 'Take full backup of source database', kind: 'shell', risk: 'medium', needs: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', expected: 'backup.dump exists and its checksum is recorded', rollback: 'Nothing to roll back', instructions_html: '<p>Check the free space first:</p><pre><code>df -h /backup</code></pre><ul><li>At least twice the database size</li><li>Write the checksum in the notes</li></ul>' },
     { id: 'go-migrate', title: 'GO / NO-GO for migration', kind: 'gate', risk: 'high', needs: ['backup'], expected: 'Backup verified, window still open' },
     { id: 'migrate', title: 'Apply schema migration', kind: 'sql', risk: 'high', exclusive: true, needs: ['go-migrate'], command: 'ALTER TABLE demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;', expected: 'Command completes without error', rollback: 'ALTER TABLE demo_orders DROP COLUMN archived;' },
     { id: 'check', title: 'Check the migrated data', kind: 'group', risk: 'medium', needs: ['migrate'] },
-    { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM demo_orders;', expected: 'Count equals pre-migration count' },
+    { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM demo_orders;', expected: 'Count equals pre-migration count', fields: [
+      { id: 'rows', label: 'Rows after the migration', kind: 'number', required: true },
+      { id: 'shape', label: 'How the counts compare', kind: 'choice', required: true, choices: ['Equal', 'Within 1%', 'Different'] },
+      { id: 'check-01', label: 'Counted on the primary, not a replica', kind: 'task', required: true },
+      { id: 'check-02', label: 'Archived orders included', kind: 'task', required: true }] },
     { id: 'spot', parent: 'check', title: 'Spot-check ten archived orders', kind: 'manual', risk: 'low', needs: ['verify'], expected: 'Each order opens and shows archived = false' },
     { id: 'unfreeze', title: 'Lift change freeze', kind: 'manual', risk: 'low', needs: ['check'], expected: '' },
   ];
@@ -168,9 +172,9 @@
         id: s.def.id, number: i + 1, outline: label, depth, parent: s.def.parent || null, children: childrenOf(s.def.id).length, title: s.def.title, kind: s.def.kind, kind_label: KIND[s.def.kind], risk: s.def.risk,
         exclusive: !!s.def.exclusive, agent: !!s.def.agent, state: s.state, state_label: LABEL[s.state], sentence: sentence(s),
         needs_verification: false,
-        attempts: s.attempts.map((t) => ({ number: t.number, outcome: t.outcome || null, started_at: t.started_at ? iso(t.started_at) : null, ended_at: t.ended_at ? iso(t.ended_at) : null, minutes: t.ended_at ? Math.round((t.ended_at - t.started_at) / 60) : null, note: t.note || null })),
+        attempts: s.attempts.map((t) => ({ number: t.number, outcome: t.outcome || null, started_at: t.started_at ? iso(t.started_at) : null, ended_at: t.ended_at ? iso(t.ended_at) : null, minutes: t.ended_at ? Math.round((t.ended_at - t.started_at) / 60) : null, note: t.note || null, values: Object.entries(t.values || {}).map(([k, v]) => ({ label: ((s.def.fields || []).find((f) => f.id === k) || { label: k }).label, value: v })) })),
         notes: s.notes, gate: s.gate && { decision: s.gate.decision, rationale: s.gate.rationale, by: short(s.gate.by), you: s.gate.by === me, at: s.gate.at },
-        skip_reason: s.skip_reason, command: s.def.command || null, expected: s.def.expected || null, rollback: s.def.rollback || null,
+        skip_reason: s.skip_reason, instructions_html: s.def.instructions_html || null, fields: s.def.fields || [], command: s.def.command || null, expected: s.def.expected || null, rollback: s.def.rollback || null,
         why_started: needsOf(s).length && s.state !== 'pending' && !isGroup(s)
           ? (gateDep ? 'Gate ' + num(gateDep.def.id) + ' was decided ' + (gateDep.gate.decision === 'go' ? 'Go' : 'No-go') + ' by ' + short(gateDep.gate.by) + ': \u201c' + gateDep.gate.rationale + '\u201d. That device ran neither the freeze nor the backup, as the runbook requires.'
             : 'Step ' + needsOf(s).map(num).join(', ') + ' passed.')
@@ -206,7 +210,11 @@
     const cur = s.attempts[s.attempts.length - 1];
     if (a.action === 'start') { s.state = 'running'; cur.started_at = t; log('Started step ' + num(s.def.id) + (cur.number > 1 ? ', attempt ' + cur.number : '')); }
     else if (a.action === 'pass' || a.action === 'fail') {
-      s.state = a.action === 'pass' ? 'passed' : 'failed'; cur.ended_at = t; cur.outcome = s.state; cur.note = a.note || null; cur.by = me;
+      s.state = a.action === 'pass' ? 'passed' : 'failed'; cur.ended_at = t; cur.outcome = s.state; cur.note = a.note || null; cur.by = me; cur.values = a.values || {};
+      if (a.action === 'pass') {
+        const missing = (s.def.fields || []).find((f) => f.required && (f.kind === 'task' ? cur.values[f.id] !== 'true' : !cur.values[f.id]));
+        if (missing) { s.state = 'running'; cur.ended_at = undefined; cur.outcome = undefined; refuse('"' + missing.label + '": ' + (missing.kind === 'task' ? 'must be ticked to pass the step.' : 'is required to pass the step.')); }
+      }
       log((a.action === 'pass' ? 'Passed step ' : 'Failed step ') + num(s.def.id), a.note);
     } else if (a.action === 'retry') { s.state = 'ready'; s.attempts.push({ number: cur.number + 1 }); log('Opened attempt ' + (cur.number + 1) + ' of step ' + num(s.def.id)); }
     else if (a.action === 'skip') { s.state = 'skipped'; s.skip_reason = a.note || a.rationale; log('Skipped step ' + num(s.def.id), s.skip_reason); }

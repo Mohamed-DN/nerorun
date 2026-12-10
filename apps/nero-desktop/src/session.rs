@@ -3,6 +3,7 @@
 //! A [`Session`] is one workspace folder plus this device's identity. Every call opens the
 //! workspace fresh, so what another device or the MCP agent wrote a moment ago is always seen.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use nero_core::{DeviceId, RunId, StepId};
@@ -145,8 +146,9 @@ impl Session {
         step: Option<&str>,
         note: Option<&str>,
         rationale: Option<&str>,
+        values: BTreeMap<String, String>,
     ) -> Result<CockpitView, String> {
-        let command = command_for(action, step, note, rationale)?;
+        let command = command_for(action, step, note, rationale, values)?;
         self.record(run, command).await
     }
 
@@ -209,12 +211,22 @@ fn present(text: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The values the operator gave, without the fields left empty.
+fn filled(values: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    values
+        .into_iter()
+        .map(|(k, v)| (k, v.trim().to_owned()))
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
+}
+
 /// Turns what the interface sent into an engine command, checking the fields each one needs.
 pub fn command_for(
     action: &str,
     step: Option<&str>,
     note: Option<&str>,
     rationale: Option<&str>,
+    values: BTreeMap<String, String>,
 ) -> Result<Command, String> {
     let step_id = || {
         present(step)
@@ -228,12 +240,12 @@ pub fn command_for(
         "pass" => Command::Pass {
             step: step_id()?,
             note,
-            values: Default::default(),
+            values: filled(values),
         },
         "fail" => Command::Fail {
             step: step_id()?,
             note,
-            values: Default::default(),
+            values: filled(values),
         },
         "retry" => Command::Retry { step: step_id()? },
         "skip" => Command::Skip {
@@ -317,6 +329,14 @@ fn explain_refusal(e: &RunError) -> String {
         RunError::OnlyCreatorInvites => {
             "Only the device that started the run can add others to it.".to_owned()
         }
+        RunError::FieldMissing { step, field } => {
+            format!("Step \"{step}\" needs \"{field}\" filled in before it can pass.")
+        }
+        RunError::BadField {
+            step,
+            field,
+            reason,
+        } => format!("Step \"{step}\": \"{field}\" {reason}."),
         RunError::AgentNotAllowed { action } => {
             format!("AI agents may not {action}. A person has to do this.")
         }
@@ -354,13 +374,33 @@ mod tests {
     }
 
     #[test]
+    fn values_are_trimmed_and_empty_ones_left_out() {
+        let values = BTreeMap::from([
+            ("size".to_owned(), " 42 ".to_owned()),
+            ("check-01".to_owned(), "true".to_owned()),
+            ("note".to_owned(), "  ".to_owned()),
+        ]);
+        assert_eq!(
+            command_for("pass", Some("a"), None, None, values),
+            Ok(Command::Pass {
+                step: "a".into(),
+                note: None,
+                values: BTreeMap::from([
+                    ("check-01".to_owned(), "true".to_owned()),
+                    ("size".to_owned(), "42".to_owned()),
+                ]),
+            })
+        );
+    }
+
+    #[test]
     fn actions_map_to_commands() {
         assert_eq!(
-            command_for("start", Some("a"), None, None),
+            command_for("start", Some("a"), None, None, Default::default()),
             Ok(Command::Start { step: "a".into() })
         );
         assert_eq!(
-            command_for("pass", Some("a"), Some("  ok "), None),
+            command_for("pass", Some("a"), Some("  ok "), None, Default::default()),
             Ok(Command::Pass {
                 step: "a".into(),
                 note: Some("ok".into()),
@@ -368,7 +408,7 @@ mod tests {
             })
         );
         assert_eq!(
-            command_for("fail", Some("a"), Some(" "), None),
+            command_for("fail", Some("a"), Some(" "), None, Default::default()),
             Ok(Command::Fail {
                 step: "a".into(),
                 note: None,
@@ -376,21 +416,27 @@ mod tests {
             })
         );
         assert_eq!(
-            command_for("note", None, Some("hi"), None),
+            command_for("note", None, Some("hi"), None, Default::default()),
             Ok(Command::Note {
                 step: None,
                 text: "hi".into()
             })
         );
         assert!(matches!(
-            command_for("gate_nogo", Some("g"), None, Some("window closed")),
+            command_for(
+                "gate_nogo",
+                Some("g"),
+                None,
+                Some("window closed"),
+                Default::default()
+            ),
             Ok(Command::Gate {
                 decision: Decision::NoGo,
                 ..
             })
         ));
         assert!(matches!(
-            command_for("cancel", None, Some("stop"), None),
+            command_for("cancel", None, Some("stop"), None, Default::default()),
             Ok(Command::Cancel { .. })
         ));
     }
@@ -398,27 +444,27 @@ mod tests {
     #[test]
     fn missing_fields_are_explained() {
         assert!(
-            command_for("skip", Some("a"), None, None)
+            command_for("skip", Some("a"), None, None, Default::default())
                 .unwrap_err()
                 .contains("why")
         );
         assert!(
-            command_for("gate_go", Some("g"), None, Some("  "))
+            command_for("gate_go", Some("g"), None, Some("  "), Default::default())
                 .unwrap_err()
                 .contains("reason")
         );
         assert!(
-            command_for("note", None, Some(""), None)
+            command_for("note", None, Some(""), None, Default::default())
                 .unwrap_err()
                 .contains("note")
         );
         assert!(
-            command_for("start", None, None, None)
+            command_for("start", None, None, None, Default::default())
                 .unwrap_err()
                 .contains("step")
         );
         assert!(
-            command_for("dance", Some("a"), None, None)
+            command_for("dance", Some("a"), None, None, Default::default())
                 .unwrap_err()
                 .contains("Unknown")
         );
@@ -447,12 +493,26 @@ mod tests {
         assert!(runs[0].problem.is_none());
 
         let v = s
-            .act(&run, "start", Some("freeze"), None, None)
+            .act(
+                &run,
+                "start",
+                Some("freeze"),
+                None,
+                None,
+                Default::default(),
+            )
             .await
             .expect("start");
         assert_eq!(v.steps[0].state, "running");
         let v = s
-            .act(&run, "pass", Some("freeze"), Some("notice sent"), None)
+            .act(
+                &run,
+                "pass",
+                Some("freeze"),
+                Some("notice sent"),
+                None,
+                Default::default(),
+            )
             .await
             .expect("pass");
         assert_eq!(v.counts, "1 of 6 passed");
@@ -461,7 +521,14 @@ mod tests {
             "1 of 6 passed"
         );
         let v = s
-            .act(&run, "note", None, Some("run-level note"), None)
+            .act(
+                &run,
+                "note",
+                None,
+                Some("run-level note"),
+                None,
+                Default::default(),
+            )
             .await
             .expect("note");
         assert_eq!(v.history[0].text, "Note on the run");
@@ -473,7 +540,14 @@ mod tests {
         let s = &e.session;
         let run = s.start_run(DEMO).await.expect("starts").run_id;
         let err = s
-            .act(&run, "start", Some("backup"), None, None)
+            .act(
+                &run,
+                "start",
+                Some("backup"),
+                None,
+                None,
+                Default::default(),
+            )
             .await
             .unwrap_err();
         assert!(
@@ -481,7 +555,7 @@ mod tests {
             "{err}"
         );
         let err = s
-            .act(&run, "pass", Some("freeze"), None, None)
+            .act(&run, "pass", Some("freeze"), None, None, Default::default())
             .await
             .unwrap_err();
         assert!(
@@ -489,7 +563,7 @@ mod tests {
             "{err}"
         );
         let err = s
-            .act(&run, "start", Some("nope"), None, None)
+            .act(&run, "start", Some("nope"), None, None, Default::default())
             .await
             .unwrap_err();
         assert!(err.contains("nope"), "{err}");
@@ -508,7 +582,9 @@ mod tests {
             ("start", "backup"),
             ("pass", "backup"),
         ] {
-            s.act(&run, a, Some(st), None, None).await.expect("step");
+            s.act(&run, a, Some(st), None, None, Default::default())
+                .await
+                .expect("step");
         }
         let err = s
             .act(
@@ -517,6 +593,7 @@ mod tests {
                 Some("go-migrate"),
                 None,
                 Some("looks fine"),
+                Default::default(),
             )
             .await
             .unwrap_err();
@@ -553,9 +630,16 @@ mod tests {
         let e = env().await;
         let s = &e.session;
         let run = s.start_run(DEMO).await.expect("starts").run_id;
-        s.act(&run, "start", Some("freeze"), None, None)
-            .await
-            .expect("start");
+        s.act(
+            &run,
+            "start",
+            Some("freeze"),
+            None,
+            None,
+            Default::default(),
+        )
+        .await
+        .expect("start");
         let path = s.export_pack(&run).await.expect("exports");
         assert!(path.ends_with(&format!("evidence-{run}.json")), "{path}");
         let pack: serde_json::Value =

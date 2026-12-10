@@ -178,3 +178,15 @@ runs replay their commands against the runbook they recorded: changing what a re
 means would turn old passed steps into refused ones on replay. The importer turns `[ ] item`
 paragraphs of manual, shell and sql steps into `check-NN` task fields; gates and groups hold no
 fields, so their checklists stay a task list in the notes.
+
+## 2026-12-10 Cockpit: instructions, values and checklists in a run
+
+The cockpit now shows what an operator needs while a step runs. Steps open and close as a tree, and the
+three columns scroll on their own. A step's Markdown section is its `instructions` (new
+`StepDef` field). It is part of the signed runbook, because what the operator was told to do is
+evidence too. The run shows it as safe HTML with a Copy button per code block. When a
+runbook goes from YAML to Markdown, code in instructions of a step without a command is marked
+`note`, so it can never become the command. The desktop never sent field values, so a step with
+required fields could not pass from the app. It now renders them (text, number, datetime, choice,
+checkbox, and the checklist of `task` items with a count). It names what is missing by label
+before asking the engine, and lists "Values recorded" after the step ends.

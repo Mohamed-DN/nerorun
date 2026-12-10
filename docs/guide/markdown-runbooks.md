@@ -60,6 +60,11 @@ endings: a tool that changes one step (the cockpit's editor, from phase 7d) leav
 file untouched. The same rules check a Markdown runbook as a YAML one, and runs record the runbook
 itself, so editing the file never changes the history of runs already made.
 
+The text of a step's section (everything after its fields and command, up to the next step) is
+the step's `instructions`: part of the runbook a run records, shown to the operator in the cockpit
+with a Copy button on each code block. Text before the first step stays out of runs. In YAML the
+same thing is the optional `instructions:` field.
+
 ## Fields to fill in
 
 A step can ask the operator for values when it passes or fails (`fields:` in YAML, the same key

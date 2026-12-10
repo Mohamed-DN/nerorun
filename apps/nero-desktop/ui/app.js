@@ -414,6 +414,19 @@
       copy.addEventListener('click', () => copyText(step.command, copy));
       main.append(h('div', { class: 'cmd' }, h('code', { text: step.command }), copy));
     }
+    if (step.instructions_html) {
+      main.append(h('h2', { class: 'sec', text: 'Instructions' }));
+      const box = h('div', { class: 'md instructions' });
+      box.innerHTML = step.instructions_html; // safe HTML made by the Rust side (render_html)
+      for (const pre of box.querySelectorAll('pre')) {
+        const code = pre.textContent.replace(/\n$/, '');
+        const copy = h('button', { type: 'button', class: 'copy-block', text: 'Copy', 'aria-label': 'Copy this block' });
+        copy.addEventListener('click', () => copyText(code, copy));
+        pre.classList.add('has-copy');
+        pre.append(copy);
+      }
+      main.append(box);
+    }
     if (step.expected || step.rollback) {
       main.append(h('div', { class: 'two' },
         step.expected ? h('div', {}, h('h2', { text: 'Expected result' }), h('p', { text: step.expected })) : null,
@@ -431,12 +444,73 @@
     const below = h('div', { class: 'below' },
       h('div', {}, h('h2', { text: 'Why this ' + (group ? 'group' : 'step') + (step.state === 'pending' ? ' is waiting' : ' could start') }), why),
       h('div', {}, h('h2', { text: 'Notes on this step' }), notes));
+    const recorded = step.attempts.filter((a) => a.values && a.values.length);
+    if (recorded.length) {
+      below.append(h('div', {}, h('h2', { text: 'Values recorded' }), recorded.map((a) => h('dl', { class: 'recorded' },
+        recorded.length > 1 ? h('p', { class: 'note-meta', text: 'Attempt ' + a.number + (a.outcome ? ', ' + a.outcome : '') }) : null,
+        a.values.flatMap((v) => [h('dt', { text: v.label }), h('dd', { text: v.value === 'true' ? 'Yes' : v.value === 'false' ? 'No' : v.value })])))));
+    }
     if (step.attempts.length > 1 || step.attempts.some((a) => a.outcome === 'failed')) {
       below.append(h('div', {}, h('h2', { text: 'Attempts' }), h('ul', { class: 'attempts' }, step.attempts.map((a) => h('li', {},
         h('span', { class: 'note-meta', text: 'Attempt ' + a.number + (a.outcome ? ', ' + a.outcome : ', open') + (a.minutes !== null && a.minutes !== undefined ? ', ' + a.minutes + ' min' : '') }), a.note || '')))));
     }
     main.append(below);
     return main;
+  }
+
+  // ---- values asked by the runbook (sizes, times, choices, items to tick) -----------------
+  function valueKey(step, f) { return step.id + ':v:' + f.id; }
+  function valuesOf(step) {
+    const out = {};
+    for (const f of step.fields || []) {
+      const raw = S.fields[valueKey(step, f)] || '';
+      if (f.kind === 'checkbox' || f.kind === 'task') { out[f.id] = raw === 'true' ? 'true' : 'false'; continue; }
+      if (!raw.trim()) continue;
+      if (f.kind === 'datetime') {
+        const d = new Date(raw);
+        out[f.id] = isNaN(d) ? raw : d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+      } else out[f.id] = raw.trim();
+    }
+    return out;
+  }
+  function renderValueFields(step) {
+    const tasks = step.fields.filter((f) => f.kind === 'task');
+    const others = step.fields.filter((f) => f.kind !== 'task');
+    const box = h('div', { class: 'values' });
+    const tick = (f, cls) => {
+      const k = valueKey(step, f);
+      const id = fid(k);
+      return h('label', { class: cls, for: id },
+        h('input', { type: 'checkbox', id, 'data-fk': k, checked: S.fields[k] === 'true',
+          onchange: (e) => { S.fields[k] = e.target.checked ? 'true' : ''; render({ keepFocus: k }); } }),
+        h('span', { text: f.label + (f.required && f.kind !== 'task' ? ' (required)' : '') }));
+    };
+    if (tasks.length) {
+      const done = tasks.filter((f) => S.fields[valueKey(step, f)] === 'true').length;
+      const needed = tasks.filter((f) => f.required).length;
+      box.append(h('fieldset', { class: 'checklist' },
+        h('legend', { text: 'Check before passing' }),
+        h('p', { class: 'muted checklist-count', role: 'status', text: done + ' of ' + tasks.length + ' ticked' + (needed ? (needed === tasks.length ? ', all needed to pass' : ', ' + needed + ' needed to pass') : '') }),
+        h('ul', {}, tasks.map((f) => h('li', {}, tick(f, 'check-item' + (S.fields[valueKey(step, f)] === 'true' ? ' done' : '')))))));
+    }
+    for (const f of others) {
+      const k = valueKey(step, f);
+      const id = fid(k);
+      const label = f.label + (f.required ? ' (required)' : '');
+      if (f.kind === 'checkbox') { box.append(h('div', { class: 'field' }, tick(f, 'check-item'))); continue; }
+      let input;
+      if (f.kind === 'choice') {
+        input = h('select', { id, 'data-fk': k, onchange: (e) => { S.fields[k] = e.target.value; } },
+          h('option', { value: '', text: 'Choose...' }),
+          f.choices.map((c) => h('option', { value: c, text: c, selected: S.fields[k] === c })));
+      } else {
+        input = h('input', { id, 'data-fk': k, autocomplete: 'off', spellcheck: 'false', value: S.fields[k] || '',
+          type: f.kind === 'datetime' ? 'datetime-local' : 'text', inputmode: f.kind === 'number' ? 'decimal' : null,
+          oninput: (e) => { S.fields[k] = e.target.value; } });
+      }
+      box.append(h('div', { class: 'field' }, h('label', { for: id, text: label }), input));
+    }
+    return box;
   }
 
   function renderActions(view, step) {
@@ -448,6 +522,9 @@
     const row = h('div', { class: 'btn-row' });
     const gateMsg = 'Give a reason for the decision. It is kept in the signed history.';
 
+    if ((has('pass') || has('fail')) && step.fields && step.fields.length) {
+      box.append(renderValueFields(step));
+    }
     if (has('pass') || has('fail')) {
       box.append(h('div', { class: 'field' }, h('label', { for: fid(key('result')), text: 'Note on the result (optional)' }), textInput(key('result'), 'Note on the result', 'What you saw, for the record', true)));
     }
@@ -457,8 +534,20 @@
     }
     const btn = (cls, fk, text, onclick) => h('button', { type: 'button', class: 'btn ' + cls, 'data-fk': fk, text, disabled: dis, onclick });
     if (has('start')) row.append(btn('btn-primary', 'act:start', 'Start step', () => doAct(step.id, 'start')));
-    if (has('pass')) row.append(btn('btn-primary', 'act:pass', 'Mark passed', () => doAct(step.id, 'pass', { note: field(key('result')) || null })));
-    if (has('fail')) row.append(btn('btn-outline btn-big', 'act:fail', 'Mark failed', () => doAct(step.id, 'fail', { note: field(key('result')) || null })));
+    if (has('pass')) row.append(btn('btn-primary', 'act:pass', 'Mark passed', () => {
+      // Said here with the runbook's own labels; the engine checks again.
+      const values = valuesOf(step);
+      const missing = (step.fields || []).filter((f) => f.required && (f.kind === 'task' ? values[f.id] !== 'true' : !values[f.id]));
+      if (missing.length) {
+        const ticks = missing.filter((f) => f.kind === 'task').length;
+        const fills = missing.filter((f) => f.kind !== 'task').map((f) => '"' + f.label + '"');
+        S.errors['step:' + step.id] = 'Not passed yet: ' + [fills.length ? 'fill in ' + fills.join(', ') : '', ticks ? 'tick ' + ticks + (ticks === 1 ? ' item' : ' items') + ' of the list' : ''].filter(Boolean).join(' and ') + '.';
+        render({ keepFocus: 'act:pass' });
+        return;
+      }
+      doAct(step.id, 'pass', { note: field(key('result')) || null, values });
+    }));
+    if (has('fail')) row.append(btn('btn-outline btn-big', 'act:fail', 'Mark failed', () => doAct(step.id, 'fail', { note: field(key('result')) || null, values: valuesOf(step) })));
     if (has('retry')) row.append(btn('btn-primary', 'act:retry', 'Retry', () => doAct(step.id, 'retry')));
     if (has('gate_go')) row.append(btn('btn-primary', 'act:go', 'Go', () => { if (requireText(step.id, 'gate', gateMsg)) doAct(step.id, 'gate_go', { rationale: field(key('gate')) }); }));
     if (has('gate_nogo')) row.append(btn('btn-outline btn-big', 'act:nogo', 'No-go', () => { if (requireText(step.id, 'gate', gateMsg)) doAct(step.id, 'gate_nogo', { rationale: field(key('gate')) }); }));

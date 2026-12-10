@@ -85,6 +85,7 @@ async fn act(
     step: Option<String>,
     note: Option<String>,
     rationale: Option<String>,
+    values: Option<std::collections::BTreeMap<String, String>>,
 ) -> Result<CockpitView, String> {
     state
         .current()?
@@ -94,6 +95,7 @@ async fn act(
             step.as_deref(),
             note.as_deref(),
             rationale.as_deref(),
+            values.unwrap_or_default(),
         )
         .await
 }

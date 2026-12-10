@@ -353,6 +353,7 @@ fn new_step(id: &str, title: &str, kind: StepKind) -> EditStep {
             command: None,
             expected: None,
             rollback: None,
+            instructions: None,
             fields: Vec::new(),
             steps: Vec::new(),
             parent: None,
