@@ -285,6 +285,7 @@
       log('Added device ' + a.device.trim().slice(0, 8) + ' as ' + (a.agent ? 'an AI agent' : 'an operator'));
       return view();
     },
+    write_record: () => 'demo only, nothing written: record-' + RUN_ID + '.md',
     export_pack: () => 'demo only, nothing written: evidence-' + RUN_ID + '.json',
     // The library, in memory: same item shape and stage rules as the app (src/library.rs).
     library: () => library.map(libItem),

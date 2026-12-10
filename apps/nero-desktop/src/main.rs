@@ -111,6 +111,11 @@ async fn invite(
 }
 
 #[tauri::command]
+async fn write_record(state: State<'_, AppState>, run: String) -> Result<String, String> {
+    state.current()?.write_record(&run).await
+}
+
+#[tauri::command]
 async fn export_pack(state: State<'_, AppState>, run: String) -> Result<String, String> {
     state.current()?.export_pack(&run).await
 }
@@ -383,6 +388,7 @@ fn main() {
             act,
             invite,
             export_pack,
+            write_record,
             whoami,
             library,
             library_open_file,

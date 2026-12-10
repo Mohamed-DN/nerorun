@@ -197,6 +197,16 @@ impl Session {
             .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
         Ok(path.display().to_string())
     }
+
+    /// Writes the run's execution record (Markdown) next to the runs and says where.
+    pub async fn write_record(&self, run: &str) -> Result<String, String> {
+        let ws = self.workspace().await?;
+        let run = self.load(&ws, run).await?;
+        let path = self.root.join(format!("record-{}.md", run.id()));
+        std::fs::write(&path, report::execution_record(&run))
+            .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        Ok(path.display().to_string())
+    }
 }
 
 fn parse_run(run: &str) -> Result<RunId, String> {

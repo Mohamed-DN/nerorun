@@ -80,6 +80,15 @@ nero run report $RUN -o timeline.md
 
 A real example, from the committed golden run: [fixtures/golden/run-v1.timeline.md](../../fixtures/golden/run-v1.timeline.md).
 
+For the change record, write the **execution record** instead: one row per step and group with
+when it started and ended, how long it took, its result (with the attempt, when it was retried), who
+ended it and the values and notes recorded, then a summary. A group spans its sub-steps. The cockpit
+writes the same file with **Write execution record**.
+
+```sh
+nero run record $RUN -o record.md
+```
+
 The report ends with **what the record proves**. Signatures prove who declared each outcome and
 when, not that the work happened. Each outcome is declared by one person, confirmed by a second
 person (one started it, another ended it), or declared only by an AI agent; `nero run status` marks

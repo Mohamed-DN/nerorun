@@ -169,6 +169,17 @@
     renderBanner();
   }
 
+  async function writeRecord() {
+    if (!S.runId) return;
+    try {
+      const path = await call('write_record', { run: S.runId });
+      S.banner = { kind: 'status', text: 'Execution record saved: ' + path + '. Start, end, duration and result of every step and group, from the signed history.' };
+    } catch (e) {
+      S.banner = { kind: 'error', text: 'The execution record could not be saved. ' + e.message };
+    }
+    renderBanner();
+  }
+
   async function invite() {
     const device = field('run:invite-device');
     S.errors.invite = null;
@@ -610,7 +621,9 @@
           h('div', { class: 'meta' }, '#' + e.seq + ' ' + e.hash + ' ', h('span', { class: 'who', text: 'by ' + who }))));
     })));
     aside.append(h('button', { type: 'button', class: 'btn btn-dark', 'data-fk': 'export', id: 'export-hist', text: 'Export evidence pack', onclick: exportPack }),
-      h('p', { class: 'export-note', text: 'One file with this whole history. An auditor can re-check it without nerorun.' }));
+      h('p', { class: 'export-note', text: 'One file with this whole history. An auditor can re-check it without nerorun.' }),
+      h('button', { type: 'button', class: 'btn btn-outline', 'data-fk': 'record', text: 'Write execution record', onclick: writeRecord }),
+      h('p', { class: 'export-note', text: 'A table of every step and group: when it started and ended, how long it took, its result and what was recorded.' }));
     return aside;
   }
 

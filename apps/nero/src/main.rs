@@ -149,6 +149,13 @@ enum RunCmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Write the run's execution record (Markdown): start, end, duration and result of every step
+    /// and group.
+    Record {
+        run: RunId,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Allow another device (see `nero whoami`) to record in this run. Creator only.
     Invite {
         run: RunId,
@@ -478,6 +485,16 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                     println!("evidence written to {}", path.display());
                 }
                 None => println!("{text}"),
+            }
+        }
+        RunCmd::Record { run, output } => {
+            let text = report::execution_record(&workspace().await?.load_run(run).await?);
+            match output {
+                Some(path) => {
+                    std::fs::write(&path, text).into_diagnostic()?;
+                    println!("execution record written to {}", path.display());
+                }
+                None => print!("{text}"),
             }
         }
         RunCmd::Report { run, output } => {

@@ -277,3 +277,209 @@ pub fn timeline(run: &Run) -> String {
     out.push_str("- No outcome is backed by an attached file or a recorded command.\n");
     out
 }
+
+/// A step's state in words, as the cockpit says it.
+fn state_words(state: nero_core::StepState) -> &'static str {
+    use nero_core::StepState as S;
+    match state {
+        S::Pending => "Waiting",
+        S::Ready => "Ready",
+        S::Running => "Running",
+        S::Blocked => "Blocked",
+        S::Passed => "Passed",
+        S::Failed => "Failed",
+        S::Skipped => "Skipped",
+        S::Cancelled => "Cancelled",
+    }
+}
+
+/// A duration as people write it in a record: `45 s`, `12 min`, `1 h 4 min`.
+fn duration(seconds: i64) -> String {
+    let s = seconds.max(0);
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min", (s + 30) / 60)
+    } else {
+        let m = (s + 30) / 60;
+        format!("{} h {} min", m / 60, m % 60)
+    }
+}
+
+/// The run as an execution record: one row per step and group with start, end, duration, result,
+/// who ended it and what was recorded, then a summary. Written from the signed history, so it
+/// replaces the form operators used to fill in by hand.
+pub fn execution_record(run: &Run) -> String {
+    use nero_core::{StepKind, StepState};
+    use std::fmt::Write;
+
+    let s = run.state();
+    let events = run.events();
+    let time = |t: jiff::Timestamp| t.strftime("%Y-%m-%d %H:%M:%S").to_string();
+    let outline = s.outline();
+    let leaves: Vec<_> = outline
+        .iter()
+        .filter(|o| o.step.def.kind != StepKind::Group)
+        .collect();
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "# Execution record: {}, revision {}\n",
+        s.title, s.revision
+    );
+    let _ = writeln!(
+        out,
+        "Run `{}`. Runbook hash `{}`. Times are UTC.\n",
+        s.run,
+        &s.runbook_hash[..s.runbook_hash.len().min(16)],
+    );
+    out.push_str(
+        "| Step | Title | Started (UTC) | Ended (UTC) | Duration | Result | By | Recorded |\n",
+    );
+    out.push_str("|---|---|---|---|---|---|---|---|\n");
+    for o in &outline {
+        let v = o.step;
+        let (start, end, by, result, recorded) = if v.def.kind == StepKind::Group {
+            let inside = format!("{}.", o.label);
+            let parts: Vec<_> = leaves
+                .iter()
+                .filter(|l| l.label.starts_with(&inside))
+                .flat_map(|l| l.step.attempts.iter())
+                .collect();
+            let start = parts.iter().filter_map(|a| a.started_at).min();
+            let done = matches!(
+                v.state,
+                StepState::Passed | StepState::Failed | StepState::Skipped
+            );
+            let end = parts
+                .iter()
+                .filter_map(|a| a.ended_at)
+                .max()
+                .filter(|_| done);
+            (
+                start,
+                end,
+                String::new(),
+                state_words(v.state).to_owned(),
+                String::new(),
+            )
+        } else {
+            let last = v.attempts.last();
+            let start = last.and_then(|a| a.started_at);
+            let end = last.and_then(|a| a.ended_at);
+            let by = last
+                .and_then(|a| a.ended_by.or(a.started_by))
+                .map(|d| d.short())
+                .unwrap_or_default();
+            let mut result = state_words(v.state).to_owned();
+            if let Some(g) = &v.gate {
+                result = match g.decision {
+                    crate::Decision::Go => "Go".to_owned(),
+                    crate::Decision::NoGo => "No-go".to_owned(),
+                };
+            }
+            if v.attempts.len() > 1 {
+                let n = last.map_or(0, |a| a.number);
+                let _ = write!(result, ", attempt {n} of {}", v.attempts.len());
+            }
+            let mut recorded: Vec<String> = Vec::new();
+            if let Some(a) = last {
+                for f in &v.def.fields {
+                    if let Some(value) = a.values.get(&f.id) {
+                        let value = match value.as_str() {
+                            "true" => "yes",
+                            "false" => "no",
+                            other => other,
+                        };
+                        recorded.push(format!("{}: {value}", f.label));
+                    }
+                }
+                if let Some(note) = &a.note {
+                    recorded.push(note.clone());
+                }
+            }
+            if let Some(g) = &v.gate {
+                recorded.push(g.rationale.clone());
+            }
+            if let Some(reason) = &v.skip_reason {
+                recorded.push(reason.clone());
+            }
+            (start, end, by, result, recorded.join("; "))
+        };
+        let span = match (start, end) {
+            (Some(a), Some(b)) => duration(b.as_second() - a.as_second()),
+            _ => String::new(),
+        };
+        let (num, title) = if v.def.kind == StepKind::Group {
+            (
+                format!("**{}**", o.label),
+                format!("**{}**", cell(&v.def.title)),
+            )
+        } else {
+            (o.label.clone(), cell(&v.def.title))
+        };
+        let _ = writeln!(
+            out,
+            "| {num} | {title} | {} | {} | {span} | {result} | {by} | {} |",
+            start.map(time).unwrap_or_default(),
+            end.map(time).unwrap_or_default(),
+            cell(&recorded),
+        );
+    }
+
+    out.push_str("\n## Summary\n\n");
+    if let Some(first) = events.first() {
+        let _ = writeln!(out, "- Started {} UTC.", time(first.at));
+    }
+    let finished = leaves
+        .iter()
+        .all(|l| matches!(l.step.state, StepState::Passed | StepState::Skipped));
+    if finished && let (Some(first), Some(last)) = (events.first(), events.last()) {
+        let _ = writeln!(
+            out,
+            "- Finished {} UTC, after {}.",
+            time(last.at),
+            duration(last.at.as_second() - first.at.as_second())
+        );
+    }
+    let passed = leaves
+        .iter()
+        .filter(|l| l.step.state == StepState::Passed)
+        .count();
+    let failed: Vec<String> = leaves
+        .iter()
+        .flat_map(|l| {
+            l.step
+                .attempts
+                .iter()
+                .filter(|a| a.outcome == Some(StepState::Failed))
+                .map(move |a| match &a.note {
+                    Some(note) => format!("{} {}: {note}", l.label, l.step.def.title),
+                    None => format!("{} {}", l.label, l.step.def.title),
+                })
+        })
+        .collect();
+    let _ = write!(out, "- {passed} of {} steps passed", leaves.len());
+    match failed.len() {
+        0 => out.push_str(".\n"),
+        1 => {
+            let _ = writeln!(out, "; 1 failed attempt ({}).", failed[0]);
+        }
+        n => {
+            let _ = writeln!(out, "; {n} failed attempts ({}).", failed.join(", "));
+        }
+    }
+    let open: Vec<String> = leaves
+        .iter()
+        .filter(|l| !matches!(l.step.state, StepState::Passed | StepState::Skipped))
+        .map(|l| format!("{} {}", l.label, l.step.def.title))
+        .collect();
+    if !open.is_empty() {
+        let _ = writeln!(out, "- Not finished: {}.", open.join(", "));
+    }
+    if let Some(reason) = &s.cancelled {
+        let _ = writeln!(out, "- The run was cancelled: {reason}.");
+    }
+    out
+}

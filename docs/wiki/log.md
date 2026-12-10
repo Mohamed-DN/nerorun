@@ -190,3 +190,13 @@ runbook goes from YAML to Markdown, code in instructions of a step without a com
 required fields could not pass from the app. It now renders them (text, number, datetime, choice,
 checkbox, and the checklist of `task` items with a count). It names what is missing by label
 before asking the engine, and lists "Values recorded" after the step ends.
+
+## 2026-12-10 Phase 7f (7): execution record from the run
+
+`report::execution_record` writes a Markdown table with one row per step and group (start, end,
+duration, result with its attempt, who ended it, values and notes), then a summary (start, end
+when all done, passed count, failed attempts, open steps). It replaces the hand-filled execution
+form of real runbooks. A group's times span its sub-steps; its end shows only once the group is
+decided. The CLI has `nero run record`; the cockpit has **Write execution record**, which saves
+`record-<run>.md` next to the evidence pack. Still open in 7f: (3) variables, (6) day groups with
+a date, (8) open points, (9) flow map. (2) is covered by step instructions with one Copy per block.
