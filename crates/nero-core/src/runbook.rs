@@ -160,6 +160,10 @@ pub struct Runbook {
     /// the change. In a run they are numbered from 1 and closed with who and when.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_points: Vec<String>,
+    /// How the runbook looks: layout, which parts show, a cover, colours and icons. Changes how it
+    /// is shown, never what a run records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<crate::design::Design>,
     /// The steps, in the order they are shown.
     pub steps: Vec<StepDef>,
 }
@@ -198,6 +202,8 @@ pub enum DefinitionError {
     DependsOnFinal { step: StepId, on: StepId },
     #[error("group `{0}` is marked final: mark its last sub-steps `final: true` instead")]
     FinalGroup(StepId),
+    #[error("design, `{field}`: {reason}")]
+    BadDesign { field: String, reason: String },
     #[error("open point {0} is empty")]
     EmptyOpenPoint(usize),
     #[error("step `{0}` has a planned date, but only groups have one (use `kind: group`)")]
@@ -267,6 +273,9 @@ impl Runbook {
     pub fn validate(&self) -> Result<(), DefinitionError> {
         if self.steps.is_empty() {
             return Err(DefinitionError::NoSteps);
+        }
+        if let Some(design) = &self.design {
+            design.validate()?;
         }
         let mut seen = BTreeSet::new();
         for step in &self.steps {

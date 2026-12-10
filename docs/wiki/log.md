@@ -402,3 +402,23 @@ skipped, so proposing twice changes nothing. Nothing to learn gives `Error::Noth
 CLI command is `nero run lessons`. The desktop command is `propose_lessons(run) -> LibraryItem`,
 with a new permission. `CockpitView.has_lessons` shows **Propose a runbook change**, which then
 opens the editor on the draft.
+
+## 2026-12-10 Phase 7d2b (1): the design model and callouts
+
+`nero_core::design::Design` is saved as `Runbook.design` (`design:` in YAML, in the Markdown
+front matter, and in `EditDoc.design`). It holds:
+
+- `layout`: `side_by_side`, `command_first` or `one_column`;
+- `sections`: order and visibility of instructions, command, expected, rollback and values;
+- `cover`: owner, team, tags, summary and image;
+- `accent`: `#RRGGBB`;
+- `dividers`;
+- `kinds`: a colour and an icon from `ICONS` for each step kind.
+
+Validation names the field: a bad colour, a section listed twice, an unknown icon, or a cover
+image outside the runbook's folder. A runbook without a design serializes exactly as before.
+`apply_edit` now rewrites the front matter when the design changes.
+
+`render_html` enables GFM alerts. `> [!WARNING]`, `[!TIP]`, `[!NOTE]` and NERORUN's own
+`[!CHECK]` (read as `[!IMPORTANT]`) render as `<blockquote class="callout callout-…">` with a
+title line.

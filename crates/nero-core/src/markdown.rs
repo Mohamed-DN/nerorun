@@ -65,6 +65,8 @@ struct Front {
     variables: Vec<crate::VariableDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     open_points: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    design: Option<crate::design::Design>,
 }
 
 /// A step's fields, in its ```nero block. Defaults as in YAML, except `kind` (manual).
@@ -371,6 +373,7 @@ impl RunbookDoc {
             agent_max_risk: self.front.agent_max_risk,
             variables: self.front.variables.clone(),
             open_points: self.front.open_points.clone(),
+            design: self.front.design.clone(),
             steps: nest(&steps, &mut 0, 2),
         })
     }
@@ -396,6 +399,7 @@ impl RunbookDoc {
             agent_max_risk: runbook.agent_max_risk,
             variables: runbook.variables.clone(),
             open_points: runbook.open_points.clone(),
+            design: runbook.design.clone(),
         };
         let yaml = serde_norway::to_string(&front).expect("front matter serializes");
         let mut text = format!("---\n{yaml}---\n");
@@ -579,6 +583,9 @@ pub struct EditDoc {
     pub revision: u32,
     #[serde(default)]
     pub agent_max_risk: Option<Risk>,
+    /// How the runbook looks; `None` is the plain look.
+    #[serde(default)]
+    pub design: Option<crate::design::Design>,
     /// Markdown before the first step, exactly as written.
     pub intro: String,
     pub steps: Vec<EditStep>,
@@ -690,6 +697,7 @@ impl RunbookDoc {
             title: self.front.title.clone(),
             revision: self.front.revision,
             agent_max_risk: self.front.agent_max_risk,
+            design: self.front.design.clone(),
             intro,
             steps: self.steps().map(StepSection::to_edit).collect(),
         }
@@ -708,6 +716,7 @@ impl RunbookDoc {
             // The editor does not change variables yet: they stay as the file has them.
             variables: self.front.variables.clone(),
             open_points: self.front.open_points.clone(),
+            design: edit.design.clone(),
         };
         // Rewritten parts follow the line endings the file already uses.
         let crlf = self.front_raw.contains("\r\n");
@@ -721,7 +730,8 @@ impl RunbookDoc {
         let unchanged_front = self.front.id == front.id
             && self.front.title == front.title
             && self.front.revision == front.revision
-            && self.front.agent_max_risk == front.agent_max_risk;
+            && self.front.agent_max_risk == front.agent_max_risk
+            && self.front.design == front.design;
         let mut text = if unchanged_front {
             self.front_raw.clone()
         } else {
@@ -784,8 +794,23 @@ pub fn render_html(markdown: &str, image: &dyn Fn(&str) -> Option<String>) -> St
             .replace('>', "&gt;")
     }
 
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_GFM;
+    // `[!CHECK]` is NERORUN's own callout: read as GitHub's `[!IMPORTANT]`, shown as a check.
+    let markdown = &markdown
+        .split_inclusive('\n')
+        .map(|line| {
+            let t = line.trim_start();
+            if t.starts_with('>') && t[1..].trim().eq_ignore_ascii_case("[!CHECK]") {
+                line.replacen("[!CHECK]", "[!IMPORTANT]", 1)
+                    .replacen("[!check]", "[!IMPORTANT]", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<String>();
     let mut out: Vec<Event> = Vec::new();
     // Per open link: whether it was kept.
     let mut links: Vec<bool> = Vec::new();
@@ -812,6 +837,21 @@ pub fn render_html(markdown: &str, image: &dyn Fn(&str) -> Option<String>) -> St
         }
         match event {
             Event::Html(t) | Event::InlineHtml(t) => out.push(Event::Text(t)),
+            Event::Start(Tag::BlockQuote(Some(kind))) => {
+                use pulldown_cmark::BlockQuoteKind as K;
+                let (class, label) = match kind {
+                    K::Note => ("note", "Note"),
+                    K::Tip => ("tip", "Tip"),
+                    K::Important => ("check", "Check"),
+                    K::Warning | K::Caution => ("warning", "Warning"),
+                };
+                out.push(Event::Html(CowStr::from(format!(
+                    "<blockquote class=\"callout callout-{class}\">\n<p class=\"callout-title\">{label}</p>\n"
+                ))));
+            }
+            Event::End(TagEnd::BlockQuote(Some(_))) => {
+                out.push(Event::Html(CowStr::from("</blockquote>\n")));
+            }
             Event::Start(Tag::Image { dest_url, .. }) => {
                 img = Some((dest_url.to_string(), String::new()));
             }

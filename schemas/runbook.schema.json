@@ -15,6 +15,17 @@
         }
       ]
     },
+    "design": {
+      "description": "How the runbook looks: layout, which parts show, a cover, colours and icons. Changes how it\nis shown, never what a run records.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Design"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "id": {
       "description": "UUID that identifies this runbook across all its revisions. Keep it when you edit the file.",
       "$ref": "#/$defs/RunbookId"
@@ -59,6 +70,89 @@
     "steps"
   ],
   "$defs": {
+    "Cover": {
+      "description": "The first page of the runbook: who owns it and what it is for.",
+      "type": "object",
+      "properties": {
+        "image": {
+          "description": "A logo or picture next to the runbook, by its path relative to the runbook's folder.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "One or two sentences on what the runbook does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "team": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Design": {
+      "description": "How a runbook looks. Every field has a default, so `design: {}` is the plain look.",
+      "type": "object",
+      "properties": {
+        "accent": {
+          "description": "`#RRGGBB`, used for headings, the progress bar and passed steps.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cover"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dividers": {
+          "description": "A rule between top-level groups.",
+          "type": "boolean"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KindStyle"
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "sections": {
+          "description": "The parts shown on each step, in this order. Empty: all of them, in the default order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Section"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "FieldDef": {
       "description": "A value the operator fills in on a step (see [`StepDef::fields`]).",
       "type": "object",
@@ -128,6 +222,53 @@
         }
       ]
     },
+    "KindStyle": {
+      "description": "The colour and icon of one step kind.",
+      "type": "object",
+      "properties": {
+        "colour": {
+          "description": "`#RRGGBB`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "description": "One of [`ICONS`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/StepKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "Layout": {
+      "description": "Where a step's parts go.",
+      "oneOf": [
+        {
+          "description": "Instructions on the left, the command on the right.",
+          "type": "string",
+          "const": "side_by_side"
+        },
+        {
+          "description": "The command first, the rest below it.",
+          "type": "string",
+          "const": "command_first"
+        },
+        {
+          "description": "Everything in one column, in the order of `sections`.",
+          "type": "string",
+          "const": "one_column"
+        }
+      ]
+    },
     "LinkedRunbook": {
       "description": "The runbook a `kind: runbook` step runs: its id and the published revision.",
       "type": "object",
@@ -160,6 +301,25 @@
       "description": "Identifies a runbook definition across all its revisions.",
       "type": "string",
       "format": "uuid"
+    },
+    "Section": {
+      "description": "A part of a step that the design shows or hides.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "instructions",
+            "command",
+            "expected",
+            "rollback"
+          ]
+        },
+        {
+          "description": "The values the step asks for (its fields).",
+          "type": "string",
+          "const": "values"
+        }
+      ]
     },
     "StepDef": {
       "description": "One step of a runbook. A step of `kind: group` holds sub-steps in `steps:`, to any depth.",

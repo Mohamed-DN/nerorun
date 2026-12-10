@@ -150,6 +150,7 @@ pub fn plain_text(text: &str, id: RunbookId) -> Result<Imported, ImportError> {
             .unwrap_or_else(|| "Imported runbook".to_owned()),
         revision: 1,
         agent_max_risk: None,
+        design: None,
         intro,
         steps,
     };
