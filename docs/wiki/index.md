@@ -3,6 +3,8 @@
 ## Status
 
 - [status.md](status.md): milestones, what works today, what is next.
+- [../roadmap.md](../roadmap.md): the plan M2 to M5 with every accepted idea.
+- [../research/2026-12-tech-radar.md](../research/2026-12-tech-radar.md): newest technology, ranked ADOPT / SPIKE / WATCH / SKIP.
 
 ## How things work
 

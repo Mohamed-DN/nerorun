@@ -29,3 +29,9 @@ Project moved to the owner's folder `Claude Code/NeroRun`.
 `nero run report` and MCP `run_timeline` (Markdown timeline with outcome); golden run, pack and
 timeline in `fixtures/golden/` checked in CI; `postgres-triage.yaml`, `oracle-restore-drill.yaml`
 from the ideas in [sources.md](sources.md). 147 tests.
+
+## [2026-12-10] lint | Two-axis review, sync fixes, Proxmox lab, roadmap
+Standards and spec reviews (mp-code-review); fixed three sync holes; 151 tests; Linux suite 147/147
+on the Proxmox container; two-device sync passed. Tech radar, ADR 0010 (post-quantum), roadmap
+M2-M5 with the owner's ideas (revocation, agent risk caps, encrypted mailbox, evidence, DORA,
+WASM verifier, iroh, canvas that tidies drawings).

@@ -17,3 +17,7 @@ Each lesson names the check that now catches it, when there is one.
   stops line-ending conversion on Windows checkouts. Caught by `nero-runbook/tests/golden.rs`.
 - **One wording per event.** `RunEvent::describe` is the single source for timeline, sync notes
   and CLI output; do not write a second one.
+- **A test that depends on random keys can pass by luck.** Who wins a fork depends on hashes, so a
+  sync test must make every device go through the case (see the interrupted-sync test).
+- **"Already in the mailbox" must count only intact copies.** Otherwise a forged copy with the same
+  hash makes a device drop its genuine event.

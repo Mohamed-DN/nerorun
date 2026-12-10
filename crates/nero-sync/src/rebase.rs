@@ -126,7 +126,8 @@ pub struct Reconciled {
     /// re-applied twice.
     pub handled: Vec<String>,
     pub rejected: Vec<(Event, String)>,
-    /// Off-branch events of other devices; their authors re-apply them when they sync.
+    /// Off-branch events of other devices that the history does not hold yet in re-applied
+    /// form (same author, time and action); their authors re-apply them when they sync.
     pub others_off_branch: usize,
 }
 
@@ -209,6 +210,15 @@ pub fn reconcile(
     }
     publish.sort_by(|a, b| (a.seq, &a.hash).cmp(&(b.seq, &b.hash)));
 
+    let others_off_branch = others
+        .iter()
+        .filter(|o| {
+            !chain
+                .iter()
+                .any(|e| e.author == o.author && e.at == o.at && e.payload == o.payload)
+        })
+        .count();
+
     Ok(Reconciled {
         chain,
         kept,
@@ -219,6 +229,6 @@ pub fn reconcile(
         conflicts: rebased.conflicts,
         handled: handled_now,
         rejected: merged.rejected,
-        others_off_branch: others.len(),
+        others_off_branch,
     })
 }

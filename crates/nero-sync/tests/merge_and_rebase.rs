@@ -308,3 +308,17 @@ fn a_planted_second_creation_does_not_block_a_run_already_held() {
     b.sync(&mailbox, run);
     assert_eq!(status(&b, "freeze"), "Running");
 }
+
+#[test]
+fn once_re_applied_another_devices_lost_events_are_no_longer_reported() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    a.act(start("freeze"));
+    b.act(note("freeze", "seen on B"));
+    let reports = settle(&mut [&mut a, &mut b], &mailbox, run);
+    let last = &reports[reports.len() - 2..];
+    assert!(
+        last.iter().all(|r| r.others_off_branch == 0),
+        "{:?}",
+        last.iter().map(|r| r.others_off_branch).collect::<Vec<_>>()
+    );
+}
