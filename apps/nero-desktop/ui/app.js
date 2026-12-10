@@ -636,7 +636,7 @@
   // (untouched parts keep their bytes). Undo and redo keep whole snapshots.
   const KINDS = [['manual', 'Manual'], ['shell', 'Shell command'], ['sql', 'SQL'], ['gate', 'GO / NO-GO gate'], ['group', 'Group of sub-steps']];
   const RISKS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
-  const FIELD_KINDS = [['text', 'Text'], ['number', 'Number'], ['datetime', 'Date and time'], ['choice', 'Choice'], ['checkbox', 'Checkbox']];
+  const FIELD_KINDS = [['text', 'Text'], ['number', 'Number'], ['datetime', 'Date and time'], ['choice', 'Choice'], ['checkbox', 'Checkbox'], ['task', 'Item to tick']];
 
   async function openEditor(item) {
     S.busy = true;

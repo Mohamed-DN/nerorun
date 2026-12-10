@@ -148,12 +148,30 @@ fn commands_expected_results_and_checklists_are_recognised() {
         Some("ALL EXPORTS COMPLETED")
     );
 
+    // A checklist in a step becomes items to tick: the step passes only with all of them ticked.
+    let a03 = step(&edit, "a03");
+    let items: Vec<(&str, &str, bool)> = a03
+        .def
+        .fields
+        .iter()
+        .map(|f| {
+            assert_eq!(f.kind, nero_core::FieldKind::Task);
+            (f.id.as_str(), f.label.as_str(), f.required)
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("check-01", "Baseline acquisita.", true),
+            ("check-02", "Profili verificati.", true)
+        ]
+    );
+    assert!(!a03.notes.contains("[ ]"), "{}", a03.notes);
+    // A gate decides and holds no fields: its checklist stays in the notes.
     assert!(
-        step(&edit, "a03")
-            .notes
-            .contains("- [ ] Baseline acquisita.\n- [ ] Profili verificati."),
+        step(&edit, "h01").notes.contains("- [ ] Export validato."),
         "{}",
-        step(&edit, "a03").notes
+        step(&edit, "h01").notes
     );
     assert_eq!(step(&edit, "a03").def.kind, StepKind::Manual);
     assert!(step(&edit, "part-j").notes.contains("FINAL STATUS:"));

@@ -72,6 +72,7 @@ fields:
   - {id: target, label: Target, kind: choice, choices: [disk, tape]}
 ```
 
-Kinds: `text`, `number`, `datetime` (RFC 3339), `choice`, `checkbox` (`true`/`false`). A required
-field must be filled for the step to pass; a failed attempt may leave it empty. The values are
+Kinds: `text`, `number`, `datetime` (RFC 3339), `choice`, `checkbox` (`true`/`false`), `task` (an
+item of a checklist, `true` when ticked). A required field must be filled for the step to pass, and
+a required `task` must be ticked; a failed attempt may leave it empty. The values are
 signed in the step's event. From the command line: `nero step pass RUN backup --value size_gb=42`.

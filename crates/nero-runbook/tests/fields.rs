@@ -137,3 +137,41 @@ fn field_definitions_are_checked() {
         "gates decide, they hold no fields"
     );
 }
+
+#[test]
+fn a_required_checklist_item_must_be_ticked_to_pass() {
+    let steps = "  - id: freeze
+    title: Freeze checklist
+    kind: manual
+    fields:
+      - {id: apps-stopped, label: Applications stopped, kind: task, required: true}
+      - {id: batch-stopped, label: Batch stopped, kind: task}
+";
+    let pass = |pairs: &[(&str, &str)]| Command::Pass {
+        step: "freeze".into(),
+        note: None,
+        values: values(pairs),
+    };
+    let key = DeviceKey::generate();
+    let mut run = Run::create(&key, runbook(steps), at(0));
+    run.execute(&key, start("freeze"), at(1)).unwrap();
+
+    let unticked = run.execute(&key, pass(&[("apps-stopped", "false")]), at(2));
+    match unticked {
+        Err(RunError::BadField { field, reason, .. }) => {
+            assert_eq!(field, "apps-stopped");
+            assert!(reason.contains("ticked"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let bad = run.execute(&key, pass(&[("apps-stopped", "yes")]), at(2));
+    assert!(matches!(bad, Err(RunError::BadField { .. })), "{bad:?}");
+
+    run.execute(
+        &key,
+        pass(&[("apps-stopped", "true"), ("batch-stopped", "false")]),
+        at(3),
+    )
+    .unwrap();
+    Run::open(run.events().to_vec()).unwrap();
+}

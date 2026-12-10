@@ -20,7 +20,7 @@
 use thiserror::Error;
 
 use crate::markdown::{EditDoc, EditStep, MarkdownError, RunbookDoc};
-use crate::{Risk, Runbook, RunbookId, StepDef, StepId, StepKind};
+use crate::{FieldDef, FieldKind, Risk, Runbook, RunbookId, StepDef, StepId, StepKind};
 
 /// What the import found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,7 +112,7 @@ pub fn plain_text(text: &str, id: RunbookId) -> Result<Imported, ImportError> {
             let has_children = part.sections[i + 1..]
                 .iter()
                 .any(|s| s.code.starts_with(&format!("{}.", section.code)));
-            let body = body_notes(&section.body, &mut report);
+            let mut body = body_notes(&section.body, &mut report);
             let kind = if has_children {
                 StepKind::Group
             } else if is_gate(&section.title) {
@@ -130,6 +130,9 @@ pub fn plain_text(text: &str, id: RunbookId) -> Result<Imported, ImportError> {
             let mut step = new_step(&section_id(&section.code), &section.title, kind);
             step.def.risk = risk_of(&section.body);
             step.def.expected = body.expected.clone();
+            if !matches!(kind, StepKind::Gate | StepKind::Group) {
+                step.def.fields = body.take_checklists();
+            }
             let takes_command = matches!(kind, StepKind::Sql | StepKind::Shell);
             let (command, notes) = body.split(takes_command);
             if let Some((lang, code)) = command {
@@ -362,8 +365,13 @@ fn new_step(id: &str, title: &str, kind: StepKind) -> EditStep {
 // ---- the body of a section -----------------------------------------------------------------
 
 enum Block {
-    Code { lang: &'static str, text: String },
+    Code {
+        lang: &'static str,
+        text: String,
+    },
     Text(String),
+    /// `- [ ] item` lines.
+    Checklist(Vec<String>),
 }
 
 struct Body {
@@ -375,8 +383,29 @@ impl Body {
     fn first_code_lang(&self) -> Option<&'static str> {
         self.blocks.iter().find_map(|b| match b {
             Block::Code { lang, .. } => Some(*lang),
-            Block::Text(_) => None,
+            _ => None,
         })
+    }
+
+    /// Takes the checklists out of the notes, as items the step needs ticked to pass.
+    fn take_checklists(&mut self) -> Vec<FieldDef> {
+        let mut fields = Vec::new();
+        self.blocks.retain(|b| match b {
+            Block::Checklist(items) => {
+                for item in items {
+                    fields.push(FieldDef {
+                        id: format!("check-{:02}", fields.len() + 1),
+                        label: item[5..].trim().to_owned(),
+                        kind: FieldKind::Task,
+                        required: true,
+                        choices: Vec::new(),
+                    });
+                }
+                false
+            }
+            _ => true,
+        });
+        fields
     }
 
     /// The command (the first code block, when the step takes one) and the notes.
@@ -396,6 +425,10 @@ impl Body {
                 }
                 Block::Text(t) => {
                     notes.push_str(&t);
+                    notes.push_str("\n\n");
+                }
+                Block::Checklist(items) => {
+                    notes.push_str(&items.join("\n"));
                     notes.push_str("\n\n");
                 }
             }
@@ -650,7 +683,7 @@ fn body_notes(lines: &[String], report: &mut ImportReport) -> Body {
                     )
                 })
                 .collect();
-            blocks.push(Block::Text(items.join("\n")));
+            blocks.push(Block::Checklist(items));
             continue;
         }
         match code_lang(&paragraph) {

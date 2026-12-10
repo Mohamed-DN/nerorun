@@ -170,3 +170,11 @@ code). CLI `nero import -o` (never overwrites), desktop "Import a runbook writte
 Fixture: fixtures/synthetic/plain-migration.txt, a synthetic copy of the user's real migration
 runbook (the real one is not committed). Lesson: compute positions on the original string, not
 on an uppercased copy (lengths can differ outside ASCII).
+
+## [2026-12-10] ingest | Phase 7f, part 2: checklists as items to tick
+New FieldKind::Task: `true` when ticked; a required task must be `true` for the step to pass
+(a required checkbox only has to be answered). A new kind instead of changing checkbox, because
+runs replay their commands against the runbook they recorded: changing what a required checkbox
+means would turn old passed steps into refused ones on replay. The importer turns `[ ] item`
+paragraphs of manual, shell and sql steps into `check-NN` task fields; gates and groups hold no
+fields, so their checklists stay a task list in the notes.

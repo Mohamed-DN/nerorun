@@ -451,6 +451,9 @@ pub enum FieldKind {
     Choice,
     /// `true` or `false`.
     Checkbox,
+    /// An item of a checklist, `true` when ticked: a required one must be ticked for the step to
+    /// pass (a required checkbox only has to be answered).
+    Task,
 }
 
 /// A value the operator fills in on a step (see [`StepDef::fields`]).
@@ -499,7 +502,7 @@ impl FieldDef {
                     ))
                 }
             }
-            FieldKind::Checkbox => match value {
+            FieldKind::Checkbox | FieldKind::Task => match value {
                 "true" | "false" => Ok(()),
                 _ => Err(format!("`{value}` is not true or false")),
             },
@@ -576,6 +579,18 @@ impl StepDef {
                 .find(|f| f.required && !values.contains_key(&f.id))
         {
             return Err((missing.id.clone(), "required to pass the step".to_owned()));
+        }
+        if outcome_passed
+            && let Some(unticked) = self.fields.iter().find(|f| {
+                f.required
+                    && f.kind == FieldKind::Task
+                    && values.get(&f.id).map(String::as_str) != Some("true")
+            })
+        {
+            return Err((
+                unticked.id.clone(),
+                "must be ticked to pass the step".to_owned(),
+            ));
         }
         Ok(())
     }
