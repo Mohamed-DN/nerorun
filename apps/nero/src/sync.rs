@@ -1,6 +1,6 @@
 //! `nero sync`: exchange runs with other devices through a mailbox folder.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use miette::{IntoDiagnostic, Result, miette};
 use nero_sync::Mailbox;
@@ -29,19 +29,24 @@ pub async fn sync(ws: &Workspace, given: Option<PathBuf>) -> Result<()> {
     let path = choose(ws, given)?;
     let mailbox = Mailbox::open(&path).map_err(nero_workspace::Error::from)?;
     let me = ws.device_key()?.device_id();
-    let results = ws.sync(&mailbox).await?;
-    println!("mailbox {}", display(&path));
-    if results.is_empty() {
+    let synced = ws.sync(&mailbox).await?;
+    println!("mailbox {}", path.display());
+    if synced.runs.is_empty() && synced.failed.is_empty() {
         println!("  no runs yet on this device or in the mailbox");
     }
-    for result in &results {
+    for result in &synced.runs {
         print!("{}", render(result, me));
     }
+    for (run, error) in &synced.failed {
+        println!("run {run}\n  NOT SYNCED: {error}");
+    }
+    if !synced.failed.is_empty() {
+        miette::bail!(
+            "{} run(s) could not be synced; the others were",
+            synced.failed.len()
+        );
+    }
     Ok(())
-}
-
-fn display(path: &Path) -> String {
-    path.display().to_string()
 }
 
 fn render(result: &RunSync, me: nero_core::DeviceId) -> String {

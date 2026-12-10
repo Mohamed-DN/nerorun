@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use nero_core::RunId;
 use nero_log::DeviceKey;
-use nero_runbook::{Command, Run, RunError};
+use nero_runbook::{Command, Run, RunError, RunEvent};
 use thiserror::Error;
 
 use crate::{Event, MergeError, merge};
@@ -38,19 +38,6 @@ pub struct Rebased {
     pub conflicts: Vec<Conflict>,
 }
 
-fn step_of(command: &Command) -> Option<nero_core::StepId> {
-    match command {
-        Command::Start { step }
-        | Command::Pass { step, .. }
-        | Command::Fail { step, .. }
-        | Command::Skip { step, .. }
-        | Command::Retry { step }
-        | Command::Gate { step, .. } => Some(step.clone()),
-        Command::Note { step, .. } => step.clone(),
-        Command::AddParticipant { .. } | Command::Cancel { .. } => None,
-    }
-}
-
 /// Decides each of `mine` (this device's events that lost a fork, oldest first) again on top of
 /// `canonical`, signing the results with `key`. Nothing is resolved behind a person's back: an
 /// action the rules now refuse becomes a note on its step and a [`Conflict`].
@@ -67,6 +54,14 @@ pub fn rebase(
         let Some(command) = original.payload.as_command() else {
             continue;
         };
+        // Re-applied before by a sync that stopped before remembering it: same action, same
+        // author, same time. Recording it again would apply it twice.
+        if run.events().iter().any(|e| {
+            e.author == key.device_id() && e.at == original.at && e.payload == original.payload
+        }) {
+            already.push(original);
+            continue;
+        }
         match run.execute(key, command.clone(), original.at) {
             Ok(_) => reapplied.push(original),
             Err(refused) => {
@@ -81,11 +76,20 @@ pub fn rebase(
                     original.at,
                     original.payload.describe(),
                 );
-                let note = Command::Note {
-                    step: step_of(&command),
-                    text,
-                };
-                let noted = run.execute(key, note, original.at).is_ok();
+                let noted_before = run.events().iter().any(
+                    |e| matches!(&e.payload, RunEvent::NoteAdded { text: t, .. } if *t == text),
+                );
+                let noted = noted_before
+                    || run
+                        .execute(
+                            key,
+                            Command::Note {
+                                step: original.payload.step().cloned(),
+                                text,
+                            },
+                            original.at,
+                        )
+                        .is_ok();
                 conflicts.push(Conflict {
                     original,
                     reason,
@@ -144,9 +148,36 @@ pub fn reconcile(
     handled: &HashSet<String>,
 ) -> Result<Reconciled, SyncError> {
     let me = key.device_id();
-    let remote_hashes: HashSet<String> = remote.iter().map(|e| e.hash.clone()).collect();
+    // Only an intact copy counts as "the mailbox has it": a forged copy reusing a genuine
+    // event's hash must not stop that event being sent.
+    let remote_hashes: HashSet<String> = remote
+        .iter()
+        .filter(|e| nero_log::check_event(e).is_ok())
+        .map(|e| e.hash.clone())
+        .collect();
     let local_hashes: HashSet<String> = local.iter().map(|e| e.hash.clone()).collect();
-    let merged = merge(run, local.iter().cloned().chain(remote))?;
+    // A device that holds the run knows its creation event: any other "creation" of the same run
+    // id (planted by someone who can write to the mailbox) is refused, not a reason to stop.
+    let mut foreign = Vec::new();
+    let remote: Vec<Event> = match local.first() {
+        Some(root) => remote
+            .into_iter()
+            .filter_map(|e| {
+                if e.prev.is_none() && e.hash != root.hash {
+                    foreign.push((
+                        e,
+                        "a second creation of a run this device already holds".into(),
+                    ));
+                    None
+                } else {
+                    Some(e)
+                }
+            })
+            .collect(),
+        None => remote,
+    };
+    let mut merged = merge(run, local.iter().cloned().chain(remote))?;
+    merged.rejected.extend(foreign);
 
     let (mine, others): (Vec<Event>, Vec<Event>) =
         merged.off_branch.into_iter().partition(|e| e.author == me);

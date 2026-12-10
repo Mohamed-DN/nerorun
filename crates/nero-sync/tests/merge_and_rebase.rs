@@ -212,3 +212,99 @@ fn the_mailbox_never_overwrites_and_skips_files_it_cannot_read() {
     assert!(!fetched.events.is_empty());
     assert_eq!(mailbox.runs().unwrap(), [run]);
 }
+
+/// A device that stopped after saving its new history but before remembering which of its
+/// events it had re-applied: syncing again must not record them a second time.
+#[test]
+fn a_sync_interrupted_before_remembering_handled_events_applies_nothing_twice() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    // A and B both pass the same point offline: a fork. B loses it if its event hashes higher,
+    // so try both devices' work until B has to re-apply.
+    a.act(start("freeze"));
+    a.act(pass("freeze"));
+    a.sync(&mailbox, run);
+    b.act(note("freeze", "team notified by phone"));
+    b.act(pass("freeze")); // refused offline (not started on B): stays a note only
+    b.act(start("freeze"));
+    b.act(fail("freeze", "nobody answered"));
+
+    a.act(note("freeze", "checklist done"));
+    // Whichever device lost the fork re-applies its work; interrupt both, three times each.
+    for _ in 0..3 {
+        for d in [&mut a, &mut b] {
+            // Interrupted sync: history saved, `handled` forgotten.
+            let fetched = mailbox.fetch(run).unwrap();
+            let out =
+                nero_sync::reconcile(run, d.chain.clone(), fetched.events, &d.key, &d.handled)
+                    .unwrap();
+            mailbox.publish(run, d.id(), &out.publish).unwrap();
+            d.chain = out.chain;
+        }
+    }
+    settle(&mut [&mut a, &mut b], &mailbox, run);
+    assert_eq!(a.chain, b.chain);
+    let notes = notes(&a);
+    let phone = notes
+        .iter()
+        .filter(|n| *n == "team notified by phone")
+        .count();
+    assert_eq!(phone, 1, "the note was recorded more than once: {notes:#?}");
+    let checklist = notes.iter().filter(|n| *n == "checklist done").count();
+    assert_eq!(
+        checklist, 1,
+        "the note was recorded more than once: {notes:#?}"
+    );
+    let mut conflicts: Vec<_> = notes
+        .iter()
+        .filter(|n| n.starts_with("sync conflict"))
+        .collect();
+    let all = conflicts.len();
+    conflicts.dedup();
+    assert_eq!(
+        all,
+        conflicts.len(),
+        "a conflict was noted more than once: {notes:#?}"
+    );
+}
+
+/// Someone plants a copy of a device's event with the same hash but altered content, before
+/// that device publishes. The device must still send its genuine event, never drop it.
+#[test]
+fn a_forged_copy_in_the_mailbox_does_not_stop_the_genuine_event_being_sent() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    b.act(note("freeze", "team notified by phone"));
+    let genuine = b.chain.last().unwrap().clone();
+    let mut forged = genuine.clone();
+    forged.payload = RunEvent::NoteAdded {
+        step: Some("freeze".into()),
+        text: "nobody was notified".into(),
+    };
+    mailbox.publish(run, a.id(), &[forged]).unwrap();
+
+    b.sync(&mailbox, run);
+    a.sync(&mailbox, run);
+    assert_eq!(notes(&a), ["team notified by phone"]);
+    assert_eq!(a.chain, b.chain);
+}
+
+/// Someone who can write to the mailbox plants a second, validly signed creation of the same run.
+/// A device that already holds the run keeps syncing it and refuses the impostor.
+#[test]
+fn a_planted_second_creation_does_not_block_a_run_already_held() {
+    let (mut a, mut b, run, mailbox, _dir) = pair();
+    let stranger = nero_log::DeviceKey::generate();
+    let mut fake = a.chain[0].clone();
+    // Same run id, signed by the stranger: a valid event, but not this run's creation.
+    let mut log = nero_log::EventLog::new();
+    let RunEvent::RunCreated { .. } = &fake.payload else {
+        panic!()
+    };
+    fake = log.append(&stranger, fake.payload.clone(), at(5)).clone();
+    mailbox.publish(run, stranger.device_id(), &[fake]).unwrap();
+
+    a.act(start("freeze"));
+    let report = a.sync(&mailbox, run);
+    assert_eq!(report.rejected.len(), 1);
+    b.sync(&mailbox, run);
+    assert_eq!(status(&b, "freeze"), "Running");
+}

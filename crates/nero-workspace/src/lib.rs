@@ -187,13 +187,32 @@ impl Workspace {
     /// Syncs every run this device or the mailbox knows: sends what the mailbox lacks, adopts the
     /// merged history, and re-applies this device's own work that lost a fork (see `nero_sync`).
     /// Everything is sent before the local history changes, so no recorded action is ever lost.
-    pub async fn sync(&self, mailbox: &Mailbox) -> Result<Vec<RunSync>, Error> {
+    ///
+    /// One run that cannot be synced (damaged, or disputed by a stranger) is reported in
+    /// [`Synced::failed`] and does not stop the others.
+    pub async fn sync(&self, mailbox: &Mailbox) -> Result<Synced, Error> {
         let key = self.device_key()?;
         let mut ids: std::collections::BTreeSet<RunId> =
             self.run_ids().await?.into_iter().collect();
         ids.extend(mailbox.runs()?);
-        let mut out = Vec::new();
+        let mut out = Synced::default();
         for run in ids {
+            match self.sync_run(mailbox, run, &key).await {
+                Ok(Some(synced)) => out.runs.push(synced),
+                Ok(None) => {}
+                Err(error) => out.failed.push((run, error)),
+            }
+        }
+        Ok(out)
+    }
+
+    async fn sync_run(
+        &self,
+        mailbox: &Mailbox,
+        run: RunId,
+        key: &nero_log::DeviceKey,
+    ) -> Result<Option<RunSync>, Error> {
+        {
             let fetched = mailbox.fetch(run)?;
             let stored = self.store.load(run).await?;
             let local = if stored.is_empty() {
@@ -224,15 +243,21 @@ impl Workspace {
             };
             let mut handled = identity::handled(&self.home, run)?;
             let report =
-                match nero_sync::reconcile(run, local.clone(), fetched.events, &key, &handled) {
+                match nero_sync::reconcile(run, local.clone(), fetched.events, key, &handled) {
                     Ok(report) => report,
                     // Events of a run whose creation has not reached the mailbox yet: wait for it.
                     Err(SyncError::Merge(MergeError::NoCreation(_))) if local.is_empty() => {
-                        continue;
+                        return Ok(None);
                     }
                     Err(source) => return Err(Error::Sync { run, source }),
                 };
             mailbox.publish(run, key.device_id(), &report.publish)?;
+            // Remembered before the history changes: the re-applied events are already in the
+            // mailbox, so a stop after this point loses nothing, and they are not re-applied twice.
+            if !report.handled.is_empty() {
+                handled.extend(report.handled.iter().cloned());
+                identity::remember_handled(&self.home, run, &handled)?;
+            }
             let kept = report.kept;
             if kept < local.len() {
                 let from = kept as u64 + 1;
@@ -247,22 +272,17 @@ impl Workspace {
             if let Some(head) = Head::of(&report.chain) {
                 identity::remember_head(&self.home, run, &head)?;
             }
-            if !report.handled.is_empty() {
-                handled.extend(report.handled.iter().cloned());
-                identity::remember_handled(&self.home, run, &handled)?;
-            }
             let title = match report.chain.first().map(|e| &e.payload) {
                 Some(nero_runbook::RunEvent::RunCreated { runbook, .. }) => runbook.title.clone(),
                 _ => String::new(),
             };
-            out.push(RunSync {
+            Ok(Some(RunSync {
                 run,
                 title,
                 report,
                 unreadable: fetched.unreadable,
-            });
+            }))
         }
-        Ok(out)
     }
 
     fn remember(&self, run: &Run) -> Result<(), Error> {
@@ -271,6 +291,13 @@ impl Workspace {
             None => Ok(()),
         }
     }
+}
+
+/// What one sync did: the runs synced, and the runs that could not be, with the reason.
+#[derive(Debug, Default)]
+pub struct Synced {
+    pub runs: Vec<RunSync>,
+    pub failed: Vec<(RunId, Error)>,
 }
 
 /// What syncing one run did on this device.

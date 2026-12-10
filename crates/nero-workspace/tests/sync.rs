@@ -41,7 +41,7 @@ async fn two_devices_sync_a_run_and_converge_after_working_apart() {
     .await
     .unwrap();
     a.sync(&mailbox).await.unwrap();
-    let received = b.sync(&mailbox).await.unwrap();
+    let received = b.sync(&mailbox).await.unwrap().runs;
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].report.received, 2);
     assert_eq!(received[0].title, "Synthetic database migration (demo)");
@@ -85,7 +85,7 @@ async fn two_devices_sync_a_run_and_converge_after_working_apart() {
     assert!(nero_log::verify(ra.events()).is_ok());
 
     // Nothing left to do, and the head witness accepts the re-based history.
-    let quiet = a.sync(&mailbox).await.unwrap();
+    let quiet = a.sync(&mailbox).await.unwrap().runs;
     assert!(quiet.iter().all(|r| r.report.is_noop()));
     a.record(
         &ka,
@@ -143,7 +143,10 @@ async fn an_interrupted_rebase_recovers_but_a_missing_head_is_still_refused() {
         hash: "0".repeat(64),
     };
     identity::remember_head(&b_home, run, &gone).unwrap();
-    let refused = b.sync(&mailbox).await.unwrap_err();
+    let synced = b.sync(&mailbox).await.unwrap();
+    assert!(synced.runs.is_empty());
+    let (failed, refused) = &synced.failed[0];
+    assert_eq!(*failed, run);
     assert!(
         matches!(refused, nero_workspace::Error::NotWhatWasSeen(_)),
         "{refused:?}"
