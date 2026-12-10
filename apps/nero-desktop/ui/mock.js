@@ -220,7 +220,7 @@
     return {
       run_id: RUN_ID, title: 'Synthetic database migration (demo)', revision: 1, verified: true,
       created_at: iso(T0), created_at_unix: T0, passed, total: leaves.length, counts: passed + ' of ' + leaves.length + ' passed',
-      cancelled, closed, can_close: !cancelled && !closed && leaves.every((r) => r.state === 'passed' || r.state === 'skipped'), focus, steps: rows,
+      cancelled, closed, has_lessons: steps.some((s) => (s.deviations || []).length || s.notes.length), can_close: !cancelled && !closed && leaves.every((r) => r.state === 'passed' || r.state === 'skipped'), focus, steps: rows,
       participants: participants.map((p) => ({ device: p.device, short: short(p.device), role: p.role, you: p.device === me, creator: p.creator })),
       me, me_short: short(me), can_invite: me === OPERATOR && !cancelled, can_cancel: !cancelled,
       variables: VARS.map((v) => ({ id: v.id, label: v.label, value: varOf(v.id), default: v.default, required: v.required, hint: v.hint,
@@ -347,6 +347,7 @@
     cockpit: () => view(),
     start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
     act: (a) => act(a),
+    propose_lessons: () => refuse('The demo keeps no runbook files. In the app the lessons are written into a draft of the runbook and the editor opens on it.'),
     start_child: (a) => {
       const s = byId(a.step);
       if (!s || !actionsFor(s).includes('start_child')) refuse('Step "' + a.step + '" cannot start its run now.');

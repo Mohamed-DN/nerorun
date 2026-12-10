@@ -5,8 +5,10 @@
 //! and the result compared with the head this device saw last (truncation witness).
 
 pub mod identity;
+mod lessons;
 mod library;
 mod linked;
+pub use lessons::{Lesson, Proposal};
 pub use library::Draft;
 pub use linked::child_outcome;
 
@@ -102,6 +104,8 @@ pub enum Error {
     TooLarge { what: String, size: u64, max: u64 },
     #[error("no run with id {0}")]
     NoSuchRun(RunId),
+    #[error("run {0} has no deviations or step notes to bring back to its runbook")]
+    NothingToLearn(RunId),
     #[error("runbook {0} is not in this workspace's library")]
     #[diagnostic(help("add it first: nero library add FILE"))]
     NotInLibrary(nero_core::RunbookId),

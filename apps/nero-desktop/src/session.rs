@@ -286,7 +286,7 @@ impl Session {
     }
 }
 
-fn parse_run(run: &str) -> Result<RunId, String> {
+pub(crate) fn parse_run(run: &str) -> Result<RunId, String> {
     run.trim()
         .parse()
         .map_err(|_| "That run id is not valid. Pick a run from the list.".to_owned())

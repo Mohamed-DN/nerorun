@@ -491,3 +491,28 @@ fn a_deviation_is_recorded_and_a_run_closes_only_when_finished() {
     );
     assert!(report.contains("Closed by"), "{report}");
 }
+
+#[test]
+fn lessons_of_a_run_go_into_a_draft_of_its_runbook() {
+    let env = Env::new();
+    let added = env.ok(&["library", "add", "migration.yaml"]);
+    let id = added.split_whitespace().next().unwrap().to_owned();
+    env.ok(&["library", "publish", &id]);
+    let run = env.ok(&["library", "start", &id]).trim().to_owned();
+    env.ok(&[
+        "deviate",
+        &run,
+        "backup",
+        "--instead",
+        "used pg_basebackup",
+        "--why",
+        "faster",
+    ]);
+    let out = env.ok(&["run", "lessons", &run]);
+    assert!(out.contains("1 lesson"), "{out}");
+    let yaml = std::fs::read_to_string(env.path().join("migration.yaml")).unwrap();
+    assert!(
+        yaml.contains("pg_basebackup") && yaml.contains(&run),
+        "{yaml}"
+    );
+}

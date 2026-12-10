@@ -209,6 +209,11 @@ enum RunCmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Bring what the run learned back to its runbook: its deviations and step notes are written
+    /// into a draft revision of the runbook in the library, each in its step and naming the run.
+    Lessons {
+        run: RunId,
+    },
     /// Write the run's timeline (Markdown) for an incident review or an audit.
     Report {
         run: RunId,
@@ -716,6 +721,23 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                     println!("execution record written to {}", path.display());
                 }
                 None => print!("{text}"),
+            }
+        }
+        RunCmd::Lessons { run } => {
+            let key = identity::load(&home()?)?;
+            let ws = workspace().await?;
+            let proposal = ws.propose_lessons(&key, run).await?;
+            let file = ws.library_file(proposal.runbook)?;
+            match proposal.lessons.len() {
+                0 => println!(
+                    "nothing new: every lesson of this run is already in {}",
+                    file.display()
+                ),
+                n => println!(
+                    "{n} {} written into the draft {}: review it, keep what is right, then publish",
+                    if n == 1 { "lesson" } else { "lessons" },
+                    file.display()
+                ),
             }
         }
         RunCmd::Report { run, output } => {

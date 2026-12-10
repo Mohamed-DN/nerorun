@@ -166,6 +166,22 @@ impl Session {
         Ok(item(&entry.map_err(|e| explain(&e))?))
     }
 
+    /// Writes what a run learned (its deviations and step notes) into a draft revision of its
+    /// runbook, and returns that runbook for the editor.
+    pub async fn propose_lessons(&self, run: &str) -> Result<LibraryItem, String> {
+        let run = crate::session::parse_run(run)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let proposal = ws
+            .propose_lessons(&key, run)
+            .await
+            .map_err(|e| explain(&e))?;
+        let entry = ws
+            .library_entry(proposal.runbook)
+            .map_err(|e| explain(&e))?;
+        Ok(item(&entry))
+    }
+
     /// Starts a run of the published revision.
     pub async fn library_start(&self, id: &str) -> Result<CockpitView, String> {
         let id = parse(id)?;
@@ -215,6 +231,41 @@ mod tests {
     }
 
     const FIXTURE: &str = include_str!("../../../fixtures/synthetic/db-migration.yaml");
+
+    #[tokio::test]
+    async fn a_runs_lessons_open_a_draft_of_its_runbook() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("migration.yaml"), FIXTURE).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let draft = s.library_add(&root.join("migration.yaml")).await.unwrap();
+        s.library_act(&draft.id, "publish", None).await.unwrap();
+        let run = s.library_start(&draft.id).await.unwrap().run_id;
+        assert!(
+            s.propose_lessons(&run).await.is_err(),
+            "nothing learned yet"
+        );
+        let v = s
+            .act(
+                &run,
+                "deviate",
+                Some("backup"),
+                Some("used pg_basebackup"),
+                Some("faster"),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(v.has_lessons);
+        let item = s.propose_lessons(&run).await.unwrap();
+        assert_eq!(item.id, draft.id);
+        assert_eq!(item.stage, Stage::BeingChanged);
+        let editor = s.editor_load(&item.id).await.unwrap();
+        assert!(editor.source.contains("pg_basebackup") && editor.source.contains(&run));
+    }
 
     #[tokio::test]
     async fn the_library_screen_offers_only_what_the_stage_allows() {

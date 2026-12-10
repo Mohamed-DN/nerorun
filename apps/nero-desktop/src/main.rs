@@ -178,6 +178,12 @@ async fn open_run_window(
         .map_err(|e| format!("Cannot open a window for the run: {e}"))
 }
 
+/// Writes a run's deviations and step notes into a draft revision of its runbook.
+#[tauri::command]
+async fn propose_lessons(state: State<'_, AppState>, run: String) -> Result<LibraryItem, String> {
+    state.current()?.propose_lessons(&run).await
+}
+
 #[tauri::command]
 async fn start_child(
     state: State<'_, AppState>,
@@ -494,6 +500,7 @@ fn main() {
             close_point,
             start_child,
             end_child,
+            propose_lessons,
             open_run_window,
             whoami,
             library,

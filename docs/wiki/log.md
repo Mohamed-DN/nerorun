@@ -388,3 +388,17 @@ empty. A skipped final check counts as unfinished. After closing, `decide` refus
 same as after a cancel. The pack has `closed` only for a closed run. In the CLI these are
 `nero deviate` and `nero close`. In the cockpit they are the `deviate` and `close` actions through
 `act`, so no new Tauri command or permission was needed.
+
+## 2026-12-10 Phase 7h (2): lessons back to the runbook
+
+The function is `Workspace::propose_lessons(key, run) -> Proposal{runbook, lessons}`, in
+`crates/nero-workspace/src/lessons.rs`. Every deviation and every step note of the run becomes
+one quoted Markdown line naming the run id, the author's short id and the date. When the runbook
+is `InUse`, a draft is opened first (`OpenDraft`); a `Draft` or `BeingChanged` entry gets the
+lessons added to its current draft. Markdown drafts are edited through
+`RunbookDoc::to_edit`/`apply_edit`, appending to the step's `notes`, so untouched sections keep
+their bytes. YAML drafts get the lesson appended to `instructions`. A line already in the step is
+skipped, so proposing twice changes nothing. Nothing to learn gives `Error::NothingToLearn`. The
+CLI command is `nero run lessons`. The desktop command is `propose_lessons(run) -> LibraryItem`,
+with a new permission. `CockpitView.has_lessons` shows **Propose a runbook change**, which then
+opens the editor on the draft.

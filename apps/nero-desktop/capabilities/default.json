@@ -17,6 +17,7 @@
     "allow-close-point",
     "allow-start-child",
     "allow-end-child",
+    "allow-propose-lessons",
     "allow-open-run-window",
     "allow-whoami",
     "allow-library",

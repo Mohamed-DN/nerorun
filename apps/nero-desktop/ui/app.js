@@ -426,6 +426,12 @@
         h('button', { type: 'button', class: 'btn btn-outline', text: 'Add device', disabled: S.busy, onclick: invite }),
         S.errors.invite ? h('p', { class: 'error', role: 'alert', text: S.errors.invite }) : null));
     }
+    if (view.has_lessons) {
+      box.append(h('div', { class: 'form-stack' },
+        h('p', { class: 'hint', text: 'This run has deviations or notes on its steps. Write them into a draft of the runbook, each in its step and naming this run, so the next run starts from what was learned.' }),
+        h('button', { type: 'button', class: 'btn btn-outline', 'data-fk': 'run:lessons', text: 'Propose a runbook change', disabled: S.busy, onclick: proposeLessons }),
+        S.errors.lessons ? h('p', { class: 'error', role: 'alert', text: S.errors.lessons }) : null));
+    }
     if (view.can_close) {
       box.append(h('div', { class: 'form-stack' },
         h('label', { for: fid('run:close-note'), text: 'Close the run' }),
@@ -1236,6 +1242,24 @@
   const KINDS = [['manual', 'Manual'], ['shell', 'Shell command'], ['sql', 'SQL'], ['gate', 'GO / NO-GO gate'], ['group', 'Group of sub-steps']];
   const RISKS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
   const FIELD_KINDS = [['text', 'Text'], ['number', 'Number'], ['datetime', 'Date and time'], ['choice', 'Choice'], ['checkbox', 'Checkbox'], ['task', 'Item to tick']];
+
+  async function proposeLessons() {
+    if (S.busy) return;
+    S.errors.lessons = null;
+    S.busy = true;
+    render();
+    let item = null;
+    try {
+      item = await call('propose_lessons', { run: S.runId });
+    } catch (e) {
+      S.errors.lessons = e.message;
+    }
+    S.busy = false;
+    if (!item) { render(); return; }
+    await openEditor(item);
+    if (S.screen === 'editor') S.banner = { kind: 'status', text: 'The lessons of this run are in the draft, each in its step. Keep what is right, then publish a new revision.' };
+    render();
+  }
 
   async function openEditor(item) {
     S.busy = true;

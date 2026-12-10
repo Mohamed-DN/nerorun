@@ -130,6 +130,14 @@ done and every final check passed, the run can be closed (**Close the run** in t
 `nero close <run> --note "..."`). Closing records who closed it and when. A run with a failed
 final check stays open, and nothing more can be recorded after a run is closed.
 
+What a run learned can go back to its runbook. **Propose a runbook change** in the run panel
+(or `nero run lessons <run>`) writes every deviation and every note on a step into a draft of
+the runbook in the library. When the runbook is in use, it opens a new draft. Each lesson is a
+quoted line in its step that names the run, for example
+`> **Lesson from run `0193...`**: done differently. Used rsync. Why: no scp on the target`.
+The editor opens on the draft: keep what is right, rewrite the step, delete the rest, and
+publish a new revision. A lesson already in the draft is not added twice.
+
 ## One file or many
 
 A long runbook can keep a group's sub-steps in a file of their own. Name the file in the group's

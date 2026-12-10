@@ -15,6 +15,7 @@ fn main() {
         "close_point",
         "start_child",
         "end_child",
+        "propose_lessons",
         "open_run_window",
         "whoami",
         "library",

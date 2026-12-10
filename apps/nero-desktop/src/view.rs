@@ -26,6 +26,8 @@ pub struct CockpitView {
     pub closed: Option<ClosedRow>,
     /// This device may close the run now: every step passed or was skipped, final checks passed.
     pub can_close: bool,
+    /// The run has deviations or step notes that could go back into its runbook.
+    pub has_lessons: bool,
     /// Index into `steps` the interface should show first.
     pub focus: usize,
     pub steps: Vec<StepRow>,
@@ -392,6 +394,10 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
             note: c.note.clone(),
         }),
         can_close: state.decide(me, Command::Close { note: None }).is_ok(),
+        has_lessons: state
+            .steps
+            .iter()
+            .any(|s| !s.deviations.is_empty() || !s.notes.is_empty()),
         focus: focus_index(&steps),
         steps,
         participants,
