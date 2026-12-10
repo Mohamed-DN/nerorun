@@ -34,6 +34,9 @@ History verified: yes, 17 events, signed by 3 devices.
 
 The signatures prove who recorded each line and when, and that nothing was changed, removed or reordered since. They prove what people declared, not that the work itself happened.
 
+- Checked: every signature, the hash chain, and that each event follows the rules of the runbook (order, gates, roles).
+- Not proven: that two devices are two people. A device is a key; one person may hold several.
+- Not proven: that this is the whole history. Without a checkpoint signed by another device, a copy that stops earlier verifies too.
 - 5 declared by one person.
 - 1 declared only by an AI agent.
 - No outcome is backed by an attached file or a recorded command.

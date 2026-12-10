@@ -87,3 +87,23 @@ fn the_report_says_what_the_record_proves_and_what_it_does_not() {
     assert!(text.contains("1 declared by one person"), "{text}");
     assert!(text.contains("not that the work itself happened"), "{text}");
 }
+
+#[test]
+fn the_proof_statement_names_what_a_verifier_cannot_know() {
+    let a = DeviceKey::generate();
+    let mut run = Run::create(&a, fixture(), at(0));
+    run.execute(&a, start("freeze"), at(2)).unwrap();
+    run.execute(&a, pass("freeze"), at(3)).unwrap();
+    let lines = report::what_it_proves(run.state()).join("\n");
+    for needle in [
+        "signature",
+        "rules of the runbook",
+        "not that the work itself happened",
+        "two devices are two people",
+        "whole history",
+        "1 declared by one person",
+    ] {
+        assert!(lines.contains(needle), "missing `{needle}` in:\n{lines}");
+    }
+    assert!(report::timeline(&run).contains("two devices are two people"));
+}

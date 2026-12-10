@@ -26,6 +26,8 @@ what, in which order, under which rules, from one file, without trusting a serve
 - **Honest about the unknown.** A step that was running when the app closed is shown as "outcome
   unknown" until a person checks; nothing is ever marked passed on its own.
 - **Evidence pack.** One JSON file per run that an auditor re-verifies with `nero pack verify`.
+  See [what a pack proves](#what-a-pack-proves) below: what people declared, not that the work
+  happened.
 - **Timeline for the review.** `nero run report <run>` writes every event in order, with time,
   author, step and the outcome, as Markdown ready for an incident review or an audit.
 - **Desktop cockpit.** Step tree, the current step with its command and actions, and the signed
@@ -38,6 +40,22 @@ what, in which order, under which rules, from one file, without trusting a serve
 - **Editor support.** A JSON Schema (`nero schema`) gives validation and autocomplete for
   runbooks in VS Code and other editors; see [docs/guide/vscode.md](docs/guide/vscode.md).
 - **Your files stay yours.** Runbooks are plain YAML in your folder; the database is a log.
+
+## What a pack proves
+
+`nero pack verify` and `nero run verify` check every signature, the hash chain, and that each event
+follows the runbook's rules (order, gates, roles). That proves who declared what and when, and
+that nothing was changed, removed or reordered since. It does **not** prove:
+
+- that the work happened: a step marked passed is a person's declaration, nothing more, until
+  attached files with their hash (phase 9) or recorded commands (phase 17) back it;
+- that two devices are two people: a device is a key, and one person may hold several;
+- that the file holds the whole history: without a checkpoint signed by another device (phase 18),
+  a copy that stops earlier verifies too.
+
+Every verifier and every report says this in words, with how many outcomes are confirmed by a second
+person, declared by one, or declared only by an AI agent
+([ADR 0011](docs/adr/0011-proof-levels.md)).
 
 ## Try it
 

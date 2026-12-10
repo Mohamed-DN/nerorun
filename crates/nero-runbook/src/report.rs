@@ -259,11 +259,41 @@ pub fn timeline(run: &Run) -> String {
     }
 
     out.push_str("\n## What this record proves\n\n");
-    out.push_str(
+    let mut lines = what_it_proves(s).into_iter();
+    if let Some(first) = lines.next() {
+        let _ = writeln!(out, "{first}\n");
+    }
+    for line in lines {
+        let _ = writeln!(out, "- {line}");
+    }
+    out
+}
+
+/// What a verified history proves and what it cannot, in sentences (ADR 0011): first a summary,
+/// then one line per limit and per proof level found. Used by reports and by every verifier, so
+/// nobody reads more into a green check than there is.
+pub fn what_it_proves(s: &crate::RunState) -> Vec<String> {
+    let mut out = vec![
         "The signatures prove who recorded each line and when, and that nothing was changed, \
          removed or reordered since. They prove what people declared, not that the work itself \
-         happened.\n\n",
-    );
+         happened."
+            .to_owned(),
+        "Checked: every signature, the hash chain, and that each event follows the rules of the \
+         runbook (order, gates, roles)."
+            .to_owned(),
+        "Not proven: that two devices are two people. A device is a key; one person may hold \
+         several."
+            .to_owned(),
+        "Not proven: that this is the whole history. Without a checkpoint signed by another \
+         device, a copy that stops earlier verifies too."
+            .to_owned(),
+    ];
+    let leaves: Vec<_> = s
+        .outline()
+        .into_iter()
+        .map(|o| o.step)
+        .filter(|v| v.def.kind != nero_core::StepKind::Group)
+        .collect();
     let count = |level: crate::Proof| leaves.iter().filter(|v| s.proof(v) == Some(level)).count();
     let levels = [
         (
@@ -276,10 +306,10 @@ pub fn timeline(run: &Run) -> String {
     for (level, words) in levels {
         let n = count(level);
         if n > 0 {
-            let _ = writeln!(out, "- {n} {words}.");
+            out.push(format!("{n} {words}."));
         }
     }
-    out.push_str("- No outcome is backed by an attached file or a recorded command.\n");
+    out.push("No outcome is backed by an attached file or a recorded command.".to_owned());
     out
 }
 

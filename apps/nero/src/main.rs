@@ -353,6 +353,9 @@ async fn main() -> Result<()> {
                 run.id(),
                 run.events().len()
             );
+            for line in report::what_it_proves(run.state()) {
+                println!("  {line}");
+            }
         }
         Cmd::Schema => print!("{}", nero_core::Runbook::authoring_schema()),
         Cmd::Import { file, output } => {
@@ -650,6 +653,9 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 run.events().len(),
                 authors.into_iter().collect::<Vec<_>>().join(", ")
             );
+            for line in report::what_it_proves(run.state()) {
+                println!("  {line}");
+            }
         }
         RunCmd::Export { run, output } => {
             let pack = report::evidence_pack(&workspace().await?.load_run(run).await?);

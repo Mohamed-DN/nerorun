@@ -139,7 +139,10 @@ fn full_run_is_recorded_verified_and_exported() {
     env.nero(&["pack", "verify", "evidence.json"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("evidence verified"));
+        .stdout(predicate::str::contains("evidence verified"))
+        .stdout(predicate::str::contains(
+            "Not proven: that two devices are two people",
+        ));
     let mut forged = pack.clone();
     forged["steps"][3]["state"] = "PASSED".into();
     std::fs::write(env.path().join("forged.json"), forged.to_string()).unwrap();

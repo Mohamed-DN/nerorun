@@ -339,3 +339,13 @@ it sends back. The cockpit has no sync yet, so there is nothing to change there.
 also reads step instructions, variable label, default and hint, and the runbook's open points.
 `secrets.md` no longer promises that secrets "never" reach a signature: it describes a scan of every
 signed text.
+
+## 2026-12-10 Phase 7r3: what a pack proves, said everywhere
+
+`report::what_it_proves(&RunState)` builds the statement from ADR 0011 for the timeline, `nero run
+verify` and `nero pack verify`. It covers what was checked (signatures, chain, rules) and what was
+not proven: that the work happened, that two devices are two people, and that the history is whole
+(no signed checkpoint). Then come the proof-level counts. The golden timelines were rewritten with
+`NERO_WRITE_TIMELINES=1`, so only the wording changed and the events did not. The README has a
+section "What a pack proves". Phase 18 (signed checkpoints) moved up next to 9 (attachments), ahead
+of live P2P sync and the canvas.
