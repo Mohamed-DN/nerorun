@@ -113,3 +113,21 @@ fn a_runbook_written_back_as_yaml_reads_the_same() {
         assert_eq!(Runbook::from_yaml(&yaml).unwrap(), rb, "{name}");
     }
 }
+
+#[test]
+fn a_block_marked_note_is_never_the_command() {
+    let text = "---\nid: 0193a5f0-0000-7000-8000-0000000000cc\ntitle: t\nrevision: 1\n---\n\n## Check {#check}\n\n```sql note\nSELECT 1 FROM dual;\n```\n\nRead it.\n\n## Run {#run}\n\n```sql note\n-- an example\n```\n\n```sh\necho real\n```\n";
+    let doc = nero_core::RunbookDoc::parse(text).unwrap();
+    let rb = doc.runbook().unwrap();
+    assert_eq!(rb.steps[0].command, None);
+    assert_eq!(rb.steps[1].command.as_deref(), Some("echo real"));
+    let edit = doc.to_edit();
+    assert!(
+        edit.steps[0]
+            .notes
+            .contains("```sql note\nSELECT 1 FROM dual;\n```"),
+        "{}",
+        edit.steps[0].notes
+    );
+    assert_eq!(doc.render(), text, "kept byte for byte");
+}

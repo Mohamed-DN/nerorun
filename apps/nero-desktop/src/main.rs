@@ -158,6 +158,44 @@ async fn library_open_file(
     session.library_add(&file).await.map(Some)
 }
 
+/// Asks for a runbook written as plain text, then where to save it as Markdown, imports it and adds
+/// it as a draft. `None` when the person cancelled either dialog.
+#[tauri::command]
+async fn library_import(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<LibraryItem>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let session = state.current()?;
+    let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
+    let Some(source) = picked(
+        app.dialog()
+            .file()
+            .set_directory(&root)
+            .set_title("Import a runbook written as text")
+            .add_filter("Text", &["txt", "text", "md"])
+            .blocking_pick_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    let name = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("imported")
+        .to_owned();
+    let Some(target) = picked(
+        runbook_dialog(&app, &root)
+            .set_title("Save the imported runbook")
+            .set_file_name(format!("{name}.md"))
+            .blocking_save_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    session.library_import(&source, &target).await.map(Some)
+}
+
 /// Asks where to save a new runbook with the system's Save dialog, writes it from the template and
 /// adds it as a draft. `None` when the person cancelled.
 #[tauri::command]
@@ -355,6 +393,7 @@ fn main() {
             editor_save,
             editor_save_source,
             editor_preview,
+            library_import,
             editor_add_image
         ])
         .run(tauri::generate_context!())

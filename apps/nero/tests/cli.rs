@@ -414,3 +414,28 @@ fn the_library_takes_a_runbook_from_draft_to_runs_to_retired() {
     assert!(new.contains("Restart the demo service"), "{new}");
     env.ok(&["validate", "drafts/restart.md"]);
 }
+
+#[test]
+fn a_plain_text_runbook_is_imported_as_markdown() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("procedure.txt"),
+        include_str!("../../../fixtures/synthetic/plain-migration.txt"),
+    )
+    .unwrap();
+    let out = env.ok(&["import", "procedure.txt", "-o", "procedure.md"]);
+    assert!(out.contains("5 parts, 9 steps"), "{out}");
+    env.ok(&["validate", "procedure.md"]);
+    let refused = env
+        .nero(&["import", "procedure.txt", "-o", "procedure.md"])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("already exists"),
+        "an import never overwrites a file"
+    );
+}

@@ -21,6 +21,7 @@ fn main() {
         "editor_save",
         "editor_save_source",
         "editor_preview",
+        "library_import",
         "editor_add_image",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app))

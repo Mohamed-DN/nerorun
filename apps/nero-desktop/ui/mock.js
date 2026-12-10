@@ -288,6 +288,7 @@
     },
     library_open_file: () => refuse('Choosing a file needs the desktop app. This browser preview shows demo data only.'),
     choose_workspace: () => refuse('Choosing a folder needs the desktop app.'),
+    library_import: () => refuse('Importing a text file needs the desktop app: it asks for the file, then where to save the Markdown runbook.'),
     library_open_in_editor: () => refuse('Opening the file needs the desktop app.'),
     library_act: (a) => {
       const e = library.find((x) => x.id === a.runbook) || refuse('No such runbook.');

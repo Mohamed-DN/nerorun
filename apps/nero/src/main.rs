@@ -80,6 +80,13 @@ enum Cmd {
     Validate { file: PathBuf },
     /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
     Schema,
+    /// Turn a runbook written as plain text (parts between `====` lines, numbered sections between
+    /// `----` lines) into a Markdown runbook to review and edit.
+    Import {
+        file: PathBuf,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Write a runbook in the other format: YAML to Markdown, Markdown to YAML.
     Convert {
         file: PathBuf,
@@ -291,6 +298,27 @@ async fn main() -> Result<()> {
             );
         }
         Cmd::Schema => print!("{}", nero_core::Runbook::authoring_schema()),
+        Cmd::Import { file, output } => {
+            if output.exists() {
+                miette::bail!(
+                    "{} already exists: an import never overwrites a file",
+                    output.display()
+                );
+            }
+            let text = std::fs::read_to_string(&file).into_diagnostic()?;
+            let imported = nero_core::import::plain_text(&text, nero_core::RunbookId::new())
+                .into_diagnostic()?;
+            std::fs::write(&output, &imported.markdown).into_diagnostic()?;
+            let r = imported.report;
+            println!(
+                "{} parts, {} steps, {} code blocks, {} checklists: written to {}. Review kinds, risks and order before publishing.",
+                r.parts,
+                r.steps,
+                r.code_blocks,
+                r.checklists,
+                output.display()
+            );
+        }
         Cmd::Convert { file, output } => {
             let runbook = nero_workspace::read_runbook(&file)?;
             let text = if nero_workspace::is_markdown(&file) {

@@ -525,6 +525,14 @@
     });
   }
 
+  function importText() {
+    libraryCall('library_import', {}, (item) => {
+      if (!item) return;
+      S.banner = { kind: 'status', text: 'Imported "' + item.title + '" into ' + item.file + '. Check the kinds, risks and order of the steps, then publish it.' };
+      openEditor(item);
+    });
+  }
+
   function chooseFolder() {
     libraryCall('choose_workspace', {}, async (identity) => {
       if (!identity) return;
@@ -607,6 +615,7 @@
       h('p', { class: 'hint', text: 'You pick the folder and file name in the next window. The file starts with three example steps to change.' }));
     const other = h('div', { class: 'lib-other' },
       h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a file you already have', onclick: addFile }),
+      h('button', { type: 'button', class: 'btn btn-outline', text: 'Import a runbook written as text', title: 'Parts between ==== lines and numbered sections between ---- lines become groups and steps', onclick: importText }),
       h('button', { type: 'button', class: 'btn btn-quiet', text: 'Open another workspace folder', onclick: chooseFolder }));
     return h('section', { class: 'library', 'aria-labelledby': 'library-h' },
       h('div', { class: 'lib-top' },

@@ -159,3 +159,14 @@ Desktop: editor_preview inlines pictures from the runbook's folder as data: URLs
 allows img-src data:), rejecting absolute paths and `..`, other types, > 5 MB; editor_add_image
 copies a picked picture into assets/ (same bytes reuse the name, different bytes get -2, -3...).
 The page sets innerHTML only from that renderer. Layout per section moved to 7d2b (design).
+
+## [2026-12-10] ingest | Phase 7f, part 1: importing plain-text runbooks
+nero_core::import::plain_text parses `====` parts and `----` numbered sections (nesting from the
+numbering), classifies paragraphs (sql / sh / ini parameter files by the first line, checklists,
+`RISULTATO ATTESO`), and builds an EditDoc rendered through apply_edit, so the output is exactly
+the editor's canonical Markdown. Markdown format gained the `note` fence marker: a ```lang note
+block is documentation, never the command (needed for groups, gates and manual steps holding
+code). CLI `nero import -o` (never overwrites), desktop "Import a runbook written as text".
+Fixture: fixtures/synthetic/plain-migration.txt, a synthetic copy of the user's real migration
+runbook (the real one is not committed). Lesson: compute positions on the original string, not
+on an uppercased copy (lengths can differ outside ASCII).

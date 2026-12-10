@@ -106,6 +106,22 @@ impl Session {
         Ok(item(&ws.library_add(&key, file).map_err(|e| explain(&e))?))
     }
 
+    /// Imports a runbook written as plain text: writes it as Markdown to `target` (where the Save
+    /// dialog said) and adds it as a draft to review in the editor.
+    pub async fn library_import(
+        &self,
+        source: &Path,
+        target: &Path,
+    ) -> Result<LibraryItem, String> {
+        let text = std::fs::read_to_string(source)
+            .map_err(|e| format!("Cannot read {}: {e}", source.display()))?;
+        let imported = nero_core::import::plain_text(&text, nero_core::RunbookId::new())
+            .map_err(|e| e.to_string())?;
+        std::fs::write(target, &imported.markdown)
+            .map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+        self.library_add(target).await
+    }
+
     /// Writes a new runbook from the template where the Save dialog said, and adds it.
     pub async fn library_new(&self, file: &Path, title: &str) -> Result<LibraryItem, String> {
         let title = title.trim();
@@ -172,6 +188,31 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_text_runbook_is_imported_as_a_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).unwrap();
+        let source = dir.path().join("procedure.txt");
+        std::fs::write(
+            &source,
+            include_str!("../../../fixtures/synthetic/plain-migration.txt"),
+        )
+        .unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let item = s
+            .library_import(&source, &root.join("procedure.md"))
+            .await
+            .unwrap();
+        assert_eq!(item.stage_label, "In preparation");
+        assert!(item.title.starts_with("DEMO LEDGER"), "{}", item.title);
+        let view = s.editor_load(&item.id).await.unwrap();
+        assert!(view.problems.is_empty(), "{:?}", view.problems);
+        assert_eq!(view.doc.unwrap().steps.len(), 14);
+    }
 
     const FIXTURE: &str = include_str!("../../../fixtures/synthetic/db-migration.yaml");
 

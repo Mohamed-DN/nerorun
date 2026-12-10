@@ -228,8 +228,14 @@ impl RunbookDoc {
                     Some((m, l, rest)) if m == *marker && l >= *len && rest.is_empty() => {
                         if let Some(p) = &mut step {
                             // The first ```nero block and the first other block are the step's
-                            // fields and command; any further block is part of its notes.
+                            // fields and command; any further block is part of its notes, and so
+                            // is a block marked `note` (```` ```sql note ````), wherever it is.
                             let is_fields = info == "nero";
+                            if !is_fields && info.split_whitespace().any(|w| w == "note") {
+                                p.notes.push_str(fence_raw);
+                                open = None;
+                                continue;
+                            }
                             let taken = p.blocks.iter().any(|b| (b.info == "nero") == is_fields);
                             if taken {
                                 p.notes.push_str(fence_raw);

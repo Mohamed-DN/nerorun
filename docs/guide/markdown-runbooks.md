@@ -49,6 +49,9 @@ Notes for the operator, also documentation.
   `expected`, `rollback`). Without the block the step is `kind: manual`, risk low.
 - **The command** is the first other code block in the step's section. Write examples elsewhere
   (in the introduction, or after the command).
+- **A block marked `note`** (```` ```sql note ````) is always documentation, never the command:
+  use it for code the operator reads but that is not the step's command, even in a step that has
+  no command at all.
 
 ## What NERORUN keeps
 

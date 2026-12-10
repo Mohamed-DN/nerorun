@@ -5,6 +5,7 @@
 //! code can run unchanged inside deterministic simulations.
 
 pub mod ids;
+pub mod import;
 pub mod markdown;
 pub mod redact;
 pub mod runbook;

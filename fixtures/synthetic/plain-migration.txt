@@ -1,0 +1,163 @@
+======================================================================
+                  DEMO LEDGER PRODUCTION MIGRATION
+                  SOURCE DB 11g --> TARGET DB 19c
+======================================================================
+
+VERSION: 0.3
+STATUS: SYNTHETIC EXAMPLE
+
+PRE-MIGRATION: 15/01/2027
+MIGRATION:     16/01/2027
+
+======================================================================
+INDEX — INDICE GENERALE
+======================================================================
+
+00. CONFIGURAZIONE
+    00.01 Parametri migrazione
+A. PRE-MIGRATION
+    A01 Baseline sorgente
+    A02 Profili
+B. MIGRAZIONE
+    B01 Drop schemi target
+    B02 Export
+H. GO-LIVE
+    H01 GO / NO-GO
+
+======================================================================
+00 — CONFIGURAZIONE E PERIMETRO
+======================================================================
+
+----------------------------------------------------------------------
+00.01 — PARAMETRI MIGRAZIONE
+----------------------------------------------------------------------
+
+SCHEMI DA MIGRARE: 3
+UTENZE DA BLOCCARE: 4
+
+export MIG_DIR=/mnt/demo/migrazione/PROD
+mkdir -p "$MIG_DIR"/{scripts,logs}
+
+Verificare:
+
+- Mount condiviso.
+- Spazio disponibile.
+
+======================================================================
+PART A — PRE-MIGRATION — 15/01/2027
+======================================================================
+
+----------------------------------------------------------------------
+A01 — BASELINE SORGENTE
+----------------------------------------------------------------------
+
+cd "$MIG_DIR"
+
+sqlplus / as sysdba
+
+SELECT name,
+       open_mode,
+       log_mode
+FROM v$database;
+
+SHOW PARAMETER job_queue_processes
+
+RISULTATO ATTESO: open_mode READ WRITE
+
+----------------------------------------------------------------------
+A02 — PROFILI
+----------------------------------------------------------------------
+
+Prerequisiti:
+
+Approvazione security.
+Account ancora bloccati.
+
+----------------------------------------------------------------------
+A02.01 — BASELINE PROFILI
+----------------------------------------------------------------------
+
+SELECT profile,
+       resource_name,
+       limit
+FROM dba_profiles
+ORDER BY profile;
+
+----------------------------------------------------------------------
+A02.02 — CREAZIONE PROFILO APPLICATIVO
+----------------------------------------------------------------------
+
+CREATE PROFILE DEMO_APP_PROFILE
+LIMIT
+    PASSWORD_LIFE_TIME UNLIMITED;
+
+Non modificare DEFAULT globalmente.
+
+----------------------------------------------------------------------
+A03 — CHECKLIST PRE-MIGRATION
+----------------------------------------------------------------------
+
+[ ] Baseline acquisita.
+[ ] Profili verificati.
+
+======================================================================
+PART B — MIGRAZIONE — 16/01/2027
+======================================================================
+
+----------------------------------------------------------------------
+B01 — DROP SCHEMI TARGET
+----------------------------------------------------------------------
+
+OPERAZIONE DISTRUTTIVA.
+
+DROP USER "DEMO_A" CASCADE;
+DROP USER "DEMO_B" CASCADE;
+
+DDL esegue commit impliciti.
+
+----------------------------------------------------------------------
+B02 — EXPORT
+----------------------------------------------------------------------
+
+FILE:
+
+$MIG_DIR/scripts/EXP_MAIN.par
+
+CONTENUTO:
+
+SCHEMAS=DEMO_A,DEMO_B,DEMO_C
+DIRECTORY=DEMO_DIR
+DUMPFILE=<MAIN_DUMP_PATTERN>
+PARALLEL=8
+
+ESECUZIONE:
+
+expdp DEMO_MGR PARFILE="$MIG_DIR/scripts/EXP_MAIN.par"
+
+RISULTATO ATTESO:
+
+ALL EXPORTS COMPLETED
+
+======================================================================
+PART H — GO-LIVE
+======================================================================
+
+----------------------------------------------------------------------
+H01 — GO / NO-GO
+----------------------------------------------------------------------
+
+[ ] Export validato.
+[ ] Approvazione cliente.
+
+======================================================================
+PART J — EXECUTION RECORD
+======================================================================
+
+Export start:
+Export end:
+
+FINAL STATUS:
+
+======================================================================
+                     END OF MIGRATION RUNBOOK
+======================================================================
