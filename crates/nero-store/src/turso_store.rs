@@ -63,6 +63,29 @@ impl TursoStore {
             .unwrap_or(0);
         Ok(u64::try_from(max).unwrap_or(0))
     }
+
+    /// The last seq of `run` and the body stored there (0 and `None` for an empty run).
+    async fn last_event(&self, run: RunId) -> Result<(u64, Option<String>)> {
+        let mut rows = self
+            .conn
+            .query(
+                "SELECT seq, body FROM events WHERE run = ?1 ORDER BY seq DESC LIMIT 1",
+                (run.to_string(),),
+            )
+            .await
+            .map_err(db)?;
+        let Some(row) = rows.next().await.map_err(db)? else {
+            return Ok((0, None));
+        };
+        let seq = row
+            .get_value(0)
+            .ok()
+            .and_then(|v| v.as_integer().copied())
+            .and_then(|s| u64::try_from(s).ok())
+            .unwrap_or(0);
+        let body = row.get_value(1).map_err(db)?;
+        Ok((seq, body.as_text().map(ToOwned::to_owned)))
+    }
 }
 
 impl Store for TursoStore {
@@ -110,9 +133,9 @@ impl Store for TursoStore {
         &self,
         run: RunId,
         from: u64,
+        based_on: &str,
         events: &[SignedEvent<P>],
     ) -> Result<()> {
-        crate::check_replacement(self.last_seq(run).await?, from, events)?;
         let bodies = events
             .iter()
             .map(|e| {
@@ -125,21 +148,27 @@ impl Store for TursoStore {
         let first = i64::try_from(from).map_err(|e| StoreError::Db(e.to_string()))?;
         self.conn.execute("BEGIN IMMEDIATE", ()).await.map_err(db)?;
         let written = async {
+            // Checked inside the transaction: no other writer can slip an event in between.
+            let (last, body) = self.last_event(run).await?;
+            crate::check_base(body.as_deref(), based_on)?;
+            crate::check_replacement(last, from, events)?;
             self.conn
                 .execute(
                     "DELETE FROM events WHERE run = ?1 AND seq >= ?2",
                     (run.to_string(), first),
                 )
-                .await?;
+                .await
+                .map_err(db)?;
             for (seq, body) in bodies {
                 self.conn
                     .execute(
                         "INSERT INTO events (run, seq, body) VALUES (?1, ?2, ?3)",
                         (run.to_string(), seq, body),
                     )
-                    .await?;
+                    .await
+                    .map_err(db)?;
             }
-            Ok::<_, turso::Error>(())
+            Ok::<_, StoreError>(())
         }
         .await;
         match written {
@@ -151,7 +180,7 @@ impl Store for TursoStore {
                 .map_err(db),
             Err(e) => {
                 let _ = self.conn.execute("ROLLBACK", ()).await;
-                Err(db(e))
+                Err(e)
             }
         }
     }

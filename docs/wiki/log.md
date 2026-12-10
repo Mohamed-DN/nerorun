@@ -315,3 +315,15 @@ command the page calls agree.
 
 Left for 7g2: record each part's path and hash in the run, open parts in editor tabs, and open the
 child run in its own window (today it opens in the same window, with "Back to that run").
+
+## 2026-12-10 Phase 7r1: no lost events under concurrent writes
+
+The outside review was right. Sync computed the merge from the stored history, then
+`replace_from` deleted `seq >= from` with only a sequence check, and that check ran outside the
+transaction. An event the CLI or cockpit recorded meanwhile, at `seq = local.len() + 1`, was
+deleted. `Store::replace_from` now takes `based_on`, the hash of the last event the merge was
+computed from. Inside the `BEGIN IMMEDIATE` transaction (Turso) or under the lock (memory), the
+last stored body must still have that hash, otherwise `StoreError::Moved` is returned and nothing
+changes. `Workspace::sync` merges a run again, up to three times, on `Moved` or `OutOfSequence`
+(the append path, when the concurrent event took the next seq). Contract test:
+`replace_refuses_a_moved_head`.

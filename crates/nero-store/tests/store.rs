@@ -71,16 +71,49 @@ async fn replace_tail(store: &impl Store) {
     }
     let new = events(5);
     // A hole or a mis-numbered replacement is refused and changes nothing.
-    assert!(store.replace_from(run, 6, &new[5..]).await.is_err());
-    assert!(store.replace_from(run, 3, &new[3..]).await.is_err());
+    assert!(
+        store
+            .replace_from(run, 6, &old[3].hash, &new[5..])
+            .await
+            .is_err()
+    );
+    assert!(
+        store
+            .replace_from(run, 3, &old[3].hash, &new[3..])
+            .await
+            .is_err()
+    );
     let loaded: Vec<SignedEvent<String>> = store.load(run).await.unwrap();
     assert_eq!(loaded, old);
-    store.replace_from(run, 3, &new[2..]).await.unwrap();
+    store
+        .replace_from(run, 3, &old[3].hash, &new[2..])
+        .await
+        .unwrap();
     let loaded: Vec<SignedEvent<String>> = store.load(run).await.unwrap();
     assert_eq!(&loaded[..2], &old[..2]);
     assert_eq!(&loaded[2..], &new[2..]);
     // Appending continues after the replacement.
     assert!(store.append(run, &old[3]).await.is_err());
+}
+
+/// A replacement computed from a history that has grown since (another process recorded an event
+/// in between) is refused and drops nothing.
+async fn replace_refuses_a_moved_head(store: &impl Store) {
+    let run = RunId::new();
+    let old = events(5);
+    for e in &old[..4] {
+        store.append(run, e).await.unwrap();
+    }
+    let seen = old[3].hash.clone();
+    // Written by someone else after `seen` was read.
+    store.append(run, &old[4]).await.unwrap();
+    let new = events(5);
+    assert!(matches!(
+        store.replace_from(run, 3, &seen, &new[2..4]).await,
+        Err(StoreError::Moved { .. })
+    ));
+    let loaded: Vec<SignedEvent<String>> = store.load(run).await.unwrap();
+    assert_eq!(loaded, old);
 }
 
 #[tokio::test]
@@ -90,6 +123,7 @@ async fn memory_store_contract() {
     append_only(&s).await;
     unknown_run_is_empty(&s).await;
     replace_tail(&s).await;
+    replace_refuses_a_moved_head(&s).await;
 }
 
 #[tokio::test]
@@ -100,6 +134,7 @@ async fn turso_store_contract() {
     append_only(&s).await;
     unknown_run_is_empty(&s).await;
     replace_tail(&s).await;
+    replace_refuses_a_moved_head(&s).await;
 }
 
 #[tokio::test]

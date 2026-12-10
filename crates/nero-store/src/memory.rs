@@ -47,6 +47,7 @@ impl Store for MemoryStore {
         &self,
         run: RunId,
         from: u64,
+        based_on: &str,
         events: &[SignedEvent<P>],
     ) -> Result<()> {
         let bodies = events
@@ -55,6 +56,7 @@ impl Store for MemoryStore {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut runs = self.runs.lock().expect("store lock");
         let log = runs.entry(run).or_default();
+        crate::check_base(log.last().map(String::as_str), based_on)?;
         crate::check_replacement(log.len() as u64, from, events)?;
         log.truncate(usize::try_from(from - 1).unwrap_or(usize::MAX));
         log.extend(bodies);

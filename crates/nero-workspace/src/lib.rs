@@ -356,7 +356,19 @@ impl Workspace {
         ids.extend(mailbox.runs()?);
         let mut out = Synced::default();
         for run in ids {
-            match self.sync_run(mailbox, run, &key).await {
+            // Another process (the CLI, the cockpit) may record an event while this run is being
+            // merged; the store then refuses the write and the merge is done again with it.
+            let mut tries = 0;
+            let result = loop {
+                tries += 1;
+                match self.sync_run(mailbox, run, &key).await {
+                    Err(Error::Store(
+                        StoreError::Moved { .. } | StoreError::OutOfSequence { .. },
+                    )) if tries < 3 => {}
+                    other => break other,
+                }
+            };
+            match result {
                 Ok(Some(synced)) => out.runs.push(synced),
                 Ok(None) => {}
                 Err(error) => out.failed.push((run, error)),
@@ -474,7 +486,12 @@ impl Workspace {
             if kept < local.len() {
                 let from = kept as u64 + 1;
                 self.store
-                    .replace_from(run, from, &report.chain[kept..])
+                    .replace_from(
+                        run,
+                        from,
+                        &local[local.len() - 1].hash,
+                        &report.chain[kept..],
+                    )
                     .await?;
             } else {
                 for event in &report.chain[kept..] {
