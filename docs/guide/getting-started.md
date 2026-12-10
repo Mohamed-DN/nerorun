@@ -18,6 +18,12 @@ cargo build --release -p nero
 
 ## A run, step by step
 
+Your device's signing key goes into the operating system's credential store (Windows Credential
+Manager, macOS Keychain, Linux Secret Service); only its entry name is written to disk. On a server
+or in CI without one, `NERO_KEY_STORE=file` keeps it in a file instead (anyone who can read it can
+sign as you). `nero key where` says where it is; `nero key migrate` moves an older key file into the
+store. Running from this repository with cargo uses files, so tests never touch your real store.
+
 ```sh
 nero init                                  # creates your device identity and .nero/
 nero validate fixtures/synthetic/db-migration.yaml

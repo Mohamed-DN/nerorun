@@ -1,0 +1,4 @@
+# Tests and `cargo run` from this repository keep device keys in files inside their temporary homes,
+# never in the developer's real credential store. Installed binaries use the credential store.
+[env]
+NERO_KEY_STORE = "file"

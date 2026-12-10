@@ -24,11 +24,22 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+enum KeyCmd {
+    /// Say where the key is: the operating system's credential store or a file
+    Where,
+    /// Move a key file into the credential store, then delete the file
+    Migrate,
+}
+
+#[derive(Debug, Subcommand)]
 enum Cmd {
     /// Create this device's identity and a `.nero/` workspace folder here.
     Init,
     /// Print this device's full identity, to be invited into someone else's run.
     Whoami,
+    /// Where this device's key is kept, and moving it into the credential store
+    #[command(subcommand)]
+    Key(KeyCmd),
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
     /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
@@ -188,6 +199,26 @@ async fn main() -> Result<()> {
             );
         }
         Cmd::Whoami => println!("{}", identity::load(&home()?)?.device_id()),
+        Cmd::Key(KeyCmd::Where) => {
+            let home = home()?;
+            match identity::storage(&home) {
+                identity::Storage::Os => println!(
+                    "credential store (entry named in {})",
+                    home.join("device.keyref").display()
+                ),
+                identity::Storage::File => {
+                    println!("file {}", home.join("device.key").display());
+                    eprintln!(
+                        "warning: anyone who can read this file can sign as this device; `nero key migrate` moves it into the credential store"
+                    );
+                }
+                identity::Storage::None => println!("no key yet: run `nero init`"),
+            }
+        }
+        Cmd::Key(KeyCmd::Migrate) => {
+            identity::migrate(&home()?)?;
+            println!("the key is in the credential store; the key file was deleted");
+        }
         Cmd::Pack(PackCmd::Verify { file }) => {
             let text = std::fs::read_to_string(&file)
                 .into_diagnostic()

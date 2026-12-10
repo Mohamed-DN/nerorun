@@ -31,6 +31,16 @@ pub enum Error {
     #[error("no device identity")]
     #[diagnostic(help("run `nero init` to create this device's identity"))]
     NoIdentity,
+    #[error("the device key named {0} is not in this computer's credential store")]
+    #[diagnostic(help(
+        "it was removed or this home was copied from another computer; restore it there, or point NERO_HOME at the right home. A new key was not created"
+    ))]
+    KeyMissing(String),
+    #[error("the credential store refused: {0}")]
+    #[diagnostic(help(
+        "on a server or in CI without a credential store, set NERO_KEY_STORE=file to keep the key in a file (anyone who can read it can sign as this device)"
+    ))]
+    KeyStore(String),
     #[error("device key at {} is damaged", .0.display())]
     #[diagnostic(help("restore the file from a backup; it was not replaced"))]
     DamagedKey(PathBuf),

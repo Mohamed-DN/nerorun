@@ -127,7 +127,8 @@ summary and requires it to match the pack exactly.
   .nero/nero.db            Turso database: one append-only `events` table, keyed by (run, seq),
                            each signed event stored as readable JSON
 <device home>/             $NERO_HOME, or the OS data folder (dev.nerorun.nerorun)
-  device.key               ed25519 signing key (0600 on unix, written atomically)
+  device.keyref            name of the key's entry in the OS credential store (the key is not on disk)
+  device.key               only with NERO_KEY_STORE=file (servers, CI): ed25519 key, 0600, atomic
   heads/<run>.json         the newest {seq, hash} this device has seen per run
   synced/<run>.json        this device's own events it already re-applied after a fork
 <mailbox folder>/          shared by your devices (cloud drive, share, USB stick)

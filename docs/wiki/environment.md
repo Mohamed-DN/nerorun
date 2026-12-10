@@ -20,3 +20,5 @@
 - The desktop crate needs `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev
   libayatana-appindicator3-dev` to build tests on Linux.
 - Two-device test: `scripts/lab-sync-test.sh` steps b0, a1, b1, a2, b2, check.
+- `.cargo/config.toml` sets `NERO_KEY_STORE=file`: tests and `cargo run` never write to the real
+  credential store. Installed binaries default to the credential store.

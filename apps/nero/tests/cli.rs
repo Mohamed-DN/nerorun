@@ -305,3 +305,18 @@ fn revoke_withdraws_a_device_given_by_its_short_id() {
     let md = env.ok(&["run", "report", run]);
     assert!(md.contains("revoked ab12cd34 (laptop stolen)"), "{md}");
 }
+
+#[test]
+fn key_where_says_the_test_key_is_a_file_and_warns() {
+    let env = Env::new();
+    let out = env
+        .nero(&["key", "where"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stdout.starts_with("file "), "{stdout}");
+    assert!(stderr.contains("nero key migrate"), "{stderr}");
+}
