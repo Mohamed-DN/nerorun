@@ -63,6 +63,8 @@ struct Front {
     agent_max_risk: Option<Risk>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     variables: Vec<crate::VariableDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    open_points: Vec<String>,
 }
 
 /// A step's fields, in its ```nero block. Defaults as in YAML, except `kind` (manual).
@@ -358,6 +360,7 @@ impl RunbookDoc {
             revision: self.front.revision,
             agent_max_risk: self.front.agent_max_risk,
             variables: self.front.variables.clone(),
+            open_points: self.front.open_points.clone(),
             steps: nest(&steps, &mut 0, 2),
         })
     }
@@ -382,6 +385,7 @@ impl RunbookDoc {
             revision: runbook.revision,
             agent_max_risk: runbook.agent_max_risk,
             variables: runbook.variables.clone(),
+            open_points: runbook.open_points.clone(),
         };
         let yaml = serde_norway::to_string(&front).expect("front matter serializes");
         let mut text = format!("---\n{yaml}---\n");
@@ -679,6 +683,7 @@ impl RunbookDoc {
             agent_max_risk: edit.agent_max_risk,
             // The editor does not change variables yet: they stay as the file has them.
             variables: self.front.variables.clone(),
+            open_points: self.front.open_points.clone(),
         };
         // Rewritten parts follow the line endings the file already uses.
         let crlf = self.front_raw.contains("\r\n");

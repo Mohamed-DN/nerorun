@@ -59,3 +59,9 @@ fn the_cockpit_label_of_a_date_reads_naturally() {
     let day: jiff::civil::Date = "2026-12-05".parse().unwrap();
     assert_eq!(day.strftime("%a %-d %b %Y").to_string(), "Sat 5 Dec 2026");
 }
+
+#[test]
+fn an_empty_open_point_is_refused() {
+    let src = "id: 0193a5f0-0000-7000-8000-0000000000e2\ntitle: t\nrevision: 1\nopen_points: ['  ']\nsteps:\n  - {id: a, title: A, kind: manual}\n";
+    assert!(Runbook::from_yaml(src).is_err());
+}

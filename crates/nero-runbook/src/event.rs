@@ -76,6 +76,17 @@ pub enum Command {
         name: String,
         value: String,
     },
+    /// Raises an open point: a question or loose end to settle, optionally about a step. It gets
+    /// the next number.
+    OpenPoint {
+        text: String,
+        step: Option<StepId>,
+    },
+    /// Closes an open point, saying how it was settled.
+    ClosePoint {
+        number: u32,
+        note: String,
+    },
 }
 
 impl Command {
@@ -125,6 +136,14 @@ impl Command {
                 name,
                 value: clean(value),
             },
+            Command::OpenPoint { text, step } => Command::OpenPoint {
+                text: clean(text),
+                step,
+            },
+            Command::ClosePoint { number, note } => Command::ClosePoint {
+                number,
+                note: clean(note),
+            },
             other @ (Command::Start { .. }
             | Command::Retry { .. }
             | Command::AddParticipant { .. }) => other,
@@ -141,6 +160,8 @@ impl Command {
             Command::Note { text, .. } => Some(text),
             Command::Gate { rationale, .. } => Some(rationale),
             Command::SetVariable { value, .. } => Some(value),
+            Command::OpenPoint { text, .. } => Some(text),
+            Command::ClosePoint { note, .. } => Some(note),
             Command::Start { .. } | Command::Retry { .. } | Command::AddParticipant { .. } => None,
         }
     }
@@ -215,6 +236,16 @@ pub enum RunEvent {
         name: String,
         value: String,
     },
+    PointOpened {
+        number: u32,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<StepId>,
+    },
+    PointClosed {
+        number: u32,
+        note: String,
+    },
 }
 
 impl RunEvent {
@@ -232,7 +263,9 @@ impl RunEvent {
             | RunEvent::RunCancelled { .. }
             | RunEvent::ParticipantAdded { .. }
             | RunEvent::ParticipantRevoked { .. }
-            | RunEvent::VariableSet { .. } => None,
+            | RunEvent::VariableSet { .. }
+            | RunEvent::PointClosed { .. } => None,
+            RunEvent::PointOpened { step, .. } => step.as_ref(),
         }
     }
 
@@ -276,6 +309,12 @@ impl RunEvent {
                 format!("reset {name} to the runbook's default")
             }
             RunEvent::VariableSet { name, value } => format!("set {name} to `{value}`"),
+            RunEvent::PointOpened { number, text, .. } => {
+                format!("raised open point {number}: {text}")
+            }
+            RunEvent::PointClosed { number, note } => {
+                format!("closed open point {number} ({note})")
+            }
         }
     }
 
@@ -317,6 +356,8 @@ impl RunEvent {
                 Command::RevokeParticipant { device, reason }
             }
             RunEvent::VariableSet { name, value } => Command::SetVariable { name, value },
+            RunEvent::PointOpened { text, step, .. } => Command::OpenPoint { text, step },
+            RunEvent::PointClosed { number, note } => Command::ClosePoint { number, note },
         })
     }
 }

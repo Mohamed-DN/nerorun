@@ -12,6 +12,12 @@ pub enum RunError {
     RunbookHashMismatch,
     #[error("step `{0}` does not exist in this runbook")]
     UnknownStep(StepId),
+    #[error("there is no open point {0}")]
+    UnknownPoint(u32),
+    #[error("open point {0} is already closed")]
+    PointAlreadyClosed(u32),
+    #[error("an open point needs some text")]
+    EmptyPoint,
     #[error("the runbook declares no variable `{0}`")]
     UnknownVariable(String),
     #[error("step `{step}` needs a value for `{name}` first")]

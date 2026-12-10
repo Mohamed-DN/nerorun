@@ -137,6 +137,10 @@ pub struct Runbook {
     /// expected results, rollbacks and instructions, and filled during the run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variables: Vec<crate::VariableDef>,
+    /// Questions and loose ends known when the runbook is written, to be settled before or during
+    /// the change. In a run they are numbered from 1 and closed with who and when.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_points: Vec<String>,
     /// The steps, in the order they are shown.
     pub steps: Vec<StepDef>,
 }
@@ -163,6 +167,8 @@ pub enum DefinitionError {
     UnknownVariable { step: StepId, name: String },
     #[error("variable `{name}`: {reason}")]
     BadVariable { name: String, reason: String },
+    #[error("open point {0} is empty")]
+    EmptyOpenPoint(usize),
     #[error("step `{0}` has a planned date, but only groups have one (use `kind: group`)")]
     PlannedNotAGroup(StepId),
     #[error("group `{0}` has no steps")]
@@ -293,6 +299,9 @@ impl Runbook {
     }
 
     fn check_variables(&self) -> Result<(), DefinitionError> {
+        if let Some(i) = self.open_points.iter().position(|p| p.trim().is_empty()) {
+            return Err(DefinitionError::EmptyOpenPoint(i + 1));
+        }
         let mut seen = std::collections::HashSet::new();
         for v in &self.variables {
             let bad = |reason: &str| DefinitionError::BadVariable {

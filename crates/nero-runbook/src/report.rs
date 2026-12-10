@@ -484,6 +484,21 @@ pub fn execution_record(run: &Run) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
+    if !s.open_points.is_empty() {
+        out.push_str("\n## Open points\n\n| # | Point | State |\n|---|---|---|\n");
+        for p in &s.open_points {
+            let state = match &p.closed {
+                Some(c) => format!(
+                    "Closed by {} at {}: {}",
+                    c.by.short(),
+                    time(c.at),
+                    cell(&c.note)
+                ),
+                None => "Open".to_owned(),
+            };
+            let _ = writeln!(out, "| {} | {} | {state} |", p.number, cell(&p.text));
+        }
+    }
     if !s.variables.is_empty() {
         out.push_str("\n## Variables\n\n| Variable | Value | Set by |\n|---|---|---|\n");
         for v in &s.variables {

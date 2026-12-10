@@ -38,6 +38,28 @@ pub struct CockpitView {
     pub variables: Vec<VariableRow>,
     /// This device may set variables now (an operator, the run not cancelled).
     pub can_set_variables: bool,
+    /// Open points: the runbook's, then those raised during the run.
+    pub points: Vec<PointRow>,
+    /// This device may raise open points now.
+    pub can_raise_points: bool,
+    /// This device may close open points now (operators, not agents).
+    pub can_close_points: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PointRow {
+    pub number: u32,
+    pub text: String,
+    /// Outline number and title of the step it is about.
+    pub step: Option<String>,
+    pub step_id: Option<String>,
+    /// "the runbook" or who raised it.
+    pub raised_by: String,
+    pub raised_at: Option<String>,
+    pub closed: bool,
+    pub closed_by: Option<String>,
+    pub closed_at: Option<String>,
+    pub closed_note: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -267,9 +289,48 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
             .is_ok()
     });
 
+    let points = state
+        .open_points
+        .iter()
+        .map(|p| {
+            let step = p
+                .step
+                .as_ref()
+                .and_then(|id| steps.iter().find(|s| s.id == id.as_str()));
+            PointRow {
+                number: p.number,
+                text: p.text.clone(),
+                step: step.map(|s| format!("{} {}", s.outline, s.title)),
+                step_id: p.step.as_ref().map(|s| s.to_string()),
+                raised_by: p
+                    .opened_by
+                    .map_or_else(|| "the runbook".to_owned(), |d| who(state, d, me)),
+                raised_at: p.opened_at.map(|t| t.to_string()),
+                closed: p.closed.is_some(),
+                closed_by: p.closed.as_ref().map(|c| who(state, c.by, me)),
+                closed_at: p.closed.as_ref().map(|c| c.at.to_string()),
+                closed_note: p.closed.as_ref().map(|c| c.note.clone()),
+            }
+        })
+        .collect();
+    let can_raise_points = state
+        .decide(
+            me,
+            Command::OpenPoint {
+                text: "x".into(),
+                step: None,
+            },
+        )
+        .is_ok();
+    // Asked of the engine with a point that may not exist: only the agent rule matters here.
+    let can_close_points = can_raise_points && !state.agents.contains(&me);
+
     CockpitView {
         variables,
         can_set_variables,
+        points,
+        can_raise_points,
+        can_close_points,
         run_id: state.run.to_string(),
         title: state.title.clone(),
         revision: state.revision,
@@ -862,6 +923,12 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
             (format!("Reset {name} to its default"), None)
         }
         RunEvent::VariableSet { name, value } => (format!("Set {name}"), non_empty(value)),
+        RunEvent::PointOpened { number, text, .. } => {
+            (format!("Raised open point {number}"), non_empty(text))
+        }
+        RunEvent::PointClosed { number, note } => {
+            (format!("Closed open point {number}"), non_empty(note))
+        }
     }
 }
 

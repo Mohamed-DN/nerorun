@@ -121,6 +121,26 @@ async fn set_variable(
 }
 
 #[tauri::command]
+async fn open_point(
+    state: State<'_, AppState>,
+    run: String,
+    text: String,
+    step: Option<String>,
+) -> Result<CockpitView, String> {
+    state.current()?.open_point(&run, &text, step).await
+}
+
+#[tauri::command]
+async fn close_point(
+    state: State<'_, AppState>,
+    run: String,
+    number: u32,
+    note: String,
+) -> Result<CockpitView, String> {
+    state.current()?.close_point(&run, number, &note).await
+}
+
+#[tauri::command]
 async fn write_record(state: State<'_, AppState>, run: String) -> Result<String, String> {
     state.current()?.write_record(&run).await
 }
@@ -400,6 +420,8 @@ fn main() {
             export_pack,
             write_record,
             set_variable,
+            open_point,
+            close_point,
             whoami,
             library,
             library_open_file,

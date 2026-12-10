@@ -125,6 +125,28 @@ pub struct VariableValue {
     pub at: Timestamp,
 }
 
+/// A question or loose end to settle before or during the change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OpenPoint {
+    /// 1, 2, 3... in the order raised: the runbook's points first.
+    pub number: u32,
+    pub text: String,
+    /// The step it is about, if any.
+    pub step: Option<StepId>,
+    /// Who raised it during the run, and when; `None` for the runbook's own points.
+    pub opened_by: Option<DeviceId>,
+    pub opened_at: Option<Timestamp>,
+    pub closed: Option<PointClosure>,
+}
+
+/// How and by whom an open point was settled.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PointClosure {
+    pub note: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
+}
+
 /// The derived state of one run. Rebuilt from events; never stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunState {
@@ -151,6 +173,8 @@ pub struct RunState {
     /// Values given during the run, by variable name (an empty value was removed: the default
     /// applies again).
     pub variable_values: std::collections::BTreeMap<String, VariableValue>,
+    /// The runbook's open points, then those raised during the run.
+    pub open_points: Vec<OpenPoint>,
     /// Position of each step in `steps`, and the positions of each group's direct sub-steps.
     /// Built once from the runbook; `steps` never changes order.
     #[serde(skip)]
@@ -228,6 +252,19 @@ impl RunState {
             cancelled: None,
             variables: runbook.variables.clone(),
             variable_values: std::collections::BTreeMap::new(),
+            open_points: runbook
+                .open_points
+                .iter()
+                .zip(1..)
+                .map(|(text, number)| OpenPoint {
+                    number,
+                    text: text.trim().to_owned(),
+                    step: None,
+                    opened_by: None,
+                    opened_at: None,
+                    closed: None,
+                })
+                .collect(),
             index: HashMap::new(),
             children: HashMap::new(),
         }
@@ -422,6 +459,14 @@ impl RunState {
         self.variable_values.get(name)
     }
 
+    /// How many open points are not closed yet.
+    pub fn points_open(&self) -> usize {
+        self.open_points
+            .iter()
+            .filter(|p| p.closed.is_none())
+            .count()
+    }
+
     /// The first required variable `step` uses that has no value yet.
     fn missing_variable(&self, step: &StepView) -> Option<String> {
         step.def
@@ -554,6 +599,32 @@ impl RunState {
                         .ok_or_else(|| RunError::UnknownStep(id.clone()))?;
                 }
                 RunEvent::NoteAdded { step, text }
+            }
+            Command::OpenPoint { text, step } => {
+                if let Some(id) = &step {
+                    self.step(id)
+                        .ok_or_else(|| RunError::UnknownStep(id.clone()))?;
+                }
+                let text = text.trim().to_owned();
+                if text.is_empty() {
+                    return Err(RunError::EmptyPoint);
+                }
+                let number = self.open_points.last().map_or(1, |p| p.number + 1);
+                RunEvent::PointOpened { number, text, step }
+            }
+            Command::ClosePoint { number, note } => {
+                let point = self
+                    .open_points
+                    .iter()
+                    .find(|p| p.number == number)
+                    .ok_or(RunError::UnknownPoint(number))?;
+                if point.closed.is_some() {
+                    return Err(RunError::PointAlreadyClosed(number));
+                }
+                RunEvent::PointClosed {
+                    number,
+                    note: note.trim().to_owned(),
+                }
             }
             Command::Gate {
                 step,
@@ -710,8 +781,9 @@ impl RunState {
                 )),
                 None => Err(RunError::UnknownStep(step.clone())),
             },
-            Command::Note { .. } => Ok(()),
+            Command::Note { .. } | Command::OpenPoint { .. } => Ok(()),
             Command::SetVariable { .. } => deny("set variables"),
+            Command::ClosePoint { .. } => deny("close open points"),
             Command::Gate { .. } => deny("decide gates"),
             Command::Skip { .. } => deny("skip steps"),
             Command::Cancel { .. } => deny("cancel runs"),
@@ -798,6 +870,28 @@ impl RunState {
                 let s = self.step_mut(step)?;
                 transition(s, Transition::Retry)?;
                 s.attempts.push(Attempt::new(*attempt));
+            }
+            RunEvent::PointOpened { number, text, step } => {
+                self.open_points.push(OpenPoint {
+                    number: *number,
+                    text: text.clone(),
+                    step: step.clone(),
+                    opened_by: Some(by),
+                    opened_at: Some(at),
+                    closed: None,
+                });
+            }
+            RunEvent::PointClosed { number, note } => {
+                let point = self
+                    .open_points
+                    .iter_mut()
+                    .find(|p| p.number == *number)
+                    .ok_or(RunError::UnknownPoint(*number))?;
+                point.closed = Some(PointClosure {
+                    note: note.clone(),
+                    by,
+                    at,
+                });
             }
             RunEvent::VariableSet { name, value } => {
                 if value.is_empty() {

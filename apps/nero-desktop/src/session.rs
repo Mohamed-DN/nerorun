@@ -169,6 +169,38 @@ impl Session {
         .await
     }
 
+    pub async fn open_point(
+        &self,
+        run: &str,
+        text: &str,
+        step: Option<String>,
+    ) -> Result<CockpitView, String> {
+        self.record(
+            run,
+            Command::OpenPoint {
+                text: text.to_owned(),
+                step: step.filter(|s| !s.is_empty()).map(Into::into),
+            },
+        )
+        .await
+    }
+
+    pub async fn close_point(
+        &self,
+        run: &str,
+        number: u32,
+        note: &str,
+    ) -> Result<CockpitView, String> {
+        self.record(
+            run,
+            Command::ClosePoint {
+                number,
+                note: note.to_owned(),
+            },
+        )
+        .await
+    }
+
     pub async fn invite(
         &self,
         run: &str,
@@ -368,6 +400,11 @@ fn explain_refusal(e: &RunError) -> String {
             "Step \"{step}\" uses {name}, which has no value yet. Fill it in, then start the step."
         ),
         RunError::UnknownVariable(name) => format!("This runbook has no variable {name}."),
+        RunError::UnknownPoint(n) => format!("There is no open point {n}."),
+        RunError::PointAlreadyClosed(n) => {
+            format!("Open point {n} was already closed, perhaps on another device.")
+        }
+        RunError::EmptyPoint => "Write what the open point is about.".to_owned(),
         RunError::AgentNotAllowed { action } => {
             format!("AI agents may not {action}. A person has to do this.")
         }

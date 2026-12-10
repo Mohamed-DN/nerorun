@@ -170,6 +170,10 @@
     { id: 'CHANGE_TICKET', label: 'Change ticket', default: null, required: true, hint: 'From the change calendar' },
   ];
   const varValues = {}; // name -> { value, by, at }
+  const points = [
+    { number: 1, text: 'Confirm the size of the archive tablespace with the DBA', step: null, by: null, at: null, closed: null },
+    { number: 2, text: 'Agree the latest time for a rollback', step: null, by: null, at: null, closed: null },
+  ];
   const varOf = (name) => (varValues[name] ? varValues[name].value : (VARS.find((v) => v.id === name) || {}).default || null);
   const usedIn = (d) => {
     const out = [];
@@ -212,6 +216,13 @@
         set_by: varValues[v.id] ? (varValues[v.id].by === me ? 'you' : short(varValues[v.id].by)) : null, set_at: varValues[v.id] ? iso(varValues[v.id].at) : null,
         used_by: rows.filter((r) => r.variables_used.includes(v.id)).map((r) => r.outline) })),
       can_set_variables: !cancelled,
+      can_raise_points: !cancelled, can_close_points: !cancelled,
+      points: points.map((p) => {
+        const st = p.step ? rows.find((r) => r.id === p.step) : null;
+        return { number: p.number, text: p.text, step: st ? st.outline + ' ' + st.title : null, step_id: p.step,
+          raised_by: p.by ? (p.by === me ? 'you' : short(p.by)) : 'the runbook', raised_at: p.at ? iso(p.at) : null,
+          closed: !!p.closed, closed_by: p.closed ? 'you' : null, closed_at: p.closed ? iso(p.closed.at) : null, closed_note: p.closed ? p.closed.note : null };
+      }),
       history_summary: history.length + ' entries from ' + authors.size + ' ' + (authors.size === 1 ? 'device' : 'devices') + '.',
       history: history.slice().reverse().map((h) => ({ seq: h.seq, text: h.text, detail: h.detail, at: h.at, at_unix: h.at_unix, author: short(h.device), role: roleOf(h.device), you: h.device === me, hash: h.hash })),
     };
@@ -299,6 +310,23 @@
     cockpit: () => view(),
     start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
     act: (a) => act(a),
+    open_point: (a) => {
+      if (cancelled) refuse('This run was cancelled. Nothing more can be recorded.');
+      const text = String(a.text || '').trim();
+      if (!text) refuse('Write what the open point is about.');
+      const number = points.length + 1;
+      points.push({ number, text, step: a.step || null, by: me, at: Math.floor(Date.now() / 1000), closed: null });
+      log('Raised open point ' + number, text);
+      return view();
+    },
+    close_point: (a) => {
+      const p = points.find((x) => x.number === a.number);
+      if (!p) refuse('There is no open point ' + a.number + '.');
+      if (p.closed) refuse('Open point ' + a.number + ' was already closed, perhaps on another device.');
+      p.closed = { note: String(a.note || '').trim(), by: me, at: Math.floor(Date.now() / 1000) };
+      log('Closed open point ' + a.number, p.closed.note);
+      return view();
+    },
     set_variable: (a) => {
       if (cancelled) refuse('This run was cancelled. Nothing more can be recorded.');
       if (!VARS.some((v) => v.id === a.name)) refuse('This runbook has no variable ' + a.name + '.');

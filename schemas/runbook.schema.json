@@ -19,6 +19,13 @@
       "description": "UUID that identifies this runbook across all its revisions. Keep it when you edit the file.",
       "$ref": "#/$defs/RunbookId"
     },
+    "open_points": {
+      "description": "Questions and loose ends known when the runbook is written, to be settled before or during\nthe change. In a run they are numbered from 1 and closed with who and when.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "revision": {
       "description": "Revision number; raise it when you change the steps so older runs stay tied to what they ran.",
       "type": "integer",

@@ -118,6 +118,19 @@ enum Cmd {
     /// Give a runbook variable its value in a run: `nero set <run> MIG_DIR=/u01/mig`. An empty
     /// value (`MIG_DIR=`) goes back to the runbook's default.
     Set { run: RunId, assignment: String },
+    /// Raise an open point in a run: a question or loose end to settle.
+    Point {
+        run: RunId,
+        text: String,
+        #[arg(long)]
+        step: Option<String>,
+    },
+    /// Close an open point, saying how it was settled: `nero close-point <run> 2 "agreed: 23:00"`.
+    ClosePoint {
+        run: RunId,
+        number: u32,
+        note: String,
+    },
     /// Exchange runs with your other devices through a shared folder (cloud drive, network
     /// share, USB stick). Remembers the folder; NERO_MAILBOX also sets it.
     Sync { mailbox: Option<PathBuf> },
@@ -432,6 +445,21 @@ async fn main() -> Result<()> {
             )
             .await?;
             println!("note recorded");
+        }
+        Cmd::Point { run, text, step } => {
+            record(
+                run,
+                Command::OpenPoint {
+                    text,
+                    step: step.map(Into::into),
+                },
+            )
+            .await?;
+            println!("open point raised");
+        }
+        Cmd::ClosePoint { run, number, note } => {
+            record(run, Command::ClosePoint { number, note }).await?;
+            println!("open point {number} closed");
         }
         Cmd::Set { run, assignment } => {
             let Some((name, value)) = assignment.split_once('=') else {

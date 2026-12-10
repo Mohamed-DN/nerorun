@@ -240,3 +240,15 @@ the day of the device showing them. The editor has a date input on groups. The e
 writes "(planned for ...)" after the group title. It is informational only: a date that gates a
 start would need clocks that agree across devices, which we do not assume. Still open in 7f: (8)
 open points, (9) flow map.
+
+## 2026-12-10 Phase 7f (8): open points
+
+The runbook gets `open_points: [text]`, kept out of JSON when empty so the hash does not change;
+an empty point is refused. The run gets two signed events. `PointOpened {number, text, step?}`
+takes the next number, computed in decide, so replay through as_command gives the same number.
+`PointClosed {number, note}` records the note; who and when come from the envelope. Closing an
+unknown point or closing a point twice is refused. Agents may open points but not close them.
+`RunState.open_points` starts from the runbook's points (`opened_by: None`). The desktop shows
+them in a collapsible **Open points** in the rail, with Raise, "About step N" and an inline close
+note. CLI: `nero point` and `nero close-point`. The execution record has an Open points table.
+Still open in 7f: (9) flow map.

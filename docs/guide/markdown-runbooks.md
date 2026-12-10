@@ -100,6 +100,22 @@ expdp DIRECTORY={{MIG_DIR}} DUMPFILE={{DUMP_PATTERN}}
 - Secrets are removed from values as from notes. The execution record ends with every variable,
   its value and who set it.
 
+## Open points
+
+Questions and loose ends to settle before or during the change go in the front matter:
+
+```yaml
+open_points:
+  - Confirm the size of the archive tablespace with the DBA
+  - Agree the latest time for a rollback
+```
+
+In a run they are numbered from 1, and anyone in the run can raise more, optionally about a
+step (in the cockpit under **Open points** above the steps, or `nero point <run> "text" --step
+id`). A point is closed with a sentence on how it was settled (`nero close-point <run> 2 "agreed:
+23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
+close them. The execution record lists every point with its state.
+
 ## Days of work
 
 A long change often spans days: the day before (exports, checks) and migration day. Make each day

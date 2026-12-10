@@ -483,6 +483,93 @@
       open ? h('div', { class: 'vars-list' }, vars.map((v) => variableRow(view, v, { showUse: true }))) : null);
   }
 
+  // ---- open points ---------------------------------------------------------------------------
+  async function pointCall(cmd, args, key) {
+    if (S.busy || !S.view) return false;
+    S.errors[key] = null;
+    S.busy = true;
+    try {
+      S.view = await call(cmd, Object.assign({ run: S.runId }, args));
+      S.busy = false;
+      return true;
+    } catch (e) {
+      S.errors[key] = e.message;
+      S.busy = false;
+      render({ keepFocus: key });
+      return false;
+    }
+  }
+  function pointRow(view, p) {
+    const key = 'point:' + p.number;
+    const closing = S.fields[key + ':closing'] === '1';
+    const save = async () => {
+      const note = (S.fields[key] || '').trim();
+      if (!note) { S.errors[key] = 'Say how it was settled.'; render({ keepFocus: key }); return; }
+      if (await pointCall('close_point', { number: p.number, note }, key)) {
+        delete S.fields[key]; delete S.fields[key + ':closing'];
+        render({ keepFocus: 'run:points' });
+      }
+    };
+    const meta = [];
+    if (p.step) meta.push('About step ' + p.step + '.');
+    meta.push(p.raised_at ? 'Raised by ' + p.raised_by + ', ' + fmtWhen(p.raised_at) + '.' : 'From the runbook.');
+    return h('li', { class: 'point' + (p.closed ? ' is-closed' : '') },
+      h('span', { class: 'point-num', 'aria-hidden': 'true', text: p.closed ? '✓' : String(p.number) }),
+      h('div', { class: 'point-body' },
+        h('p', { class: 'point-text' }, h('span', { class: 'sr-only', text: (p.closed ? 'Closed point ' : 'Open point ') + p.number + ': ' }), p.text),
+        p.closed
+          ? h('p', { class: 'point-meta', text: 'Closed by ' + p.closed_by + ', ' + fmtWhen(p.closed_at) + ': ' + p.closed_note })
+          : h('p', { class: 'point-meta', text: meta.join(' ') }),
+        !p.closed && view.can_close_points && !closing
+          ? h('button', { type: 'button', class: 'btn btn-quiet btn-small', 'data-fk': key + ':close', text: 'Close this point',
+            onclick: () => { S.fields[key + ':closing'] = '1'; render({ keepFocus: key }); } })
+          : null,
+        closing ? h('div', { class: 'point-close' },
+          h('label', { class: 'sr-only', for: 'pc-' + p.number, text: 'How was point ' + p.number + ' settled?' }),
+          h('input', { type: 'text', id: 'pc-' + p.number, 'data-fk': key, value: S.fields[key] || '', placeholder: 'How was it settled?', maxlength: '500',
+            oninput: (e) => { S.fields[key] = e.target.value; },
+            onkeydown: (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); save(); }
+              if (e.key === 'Escape') { delete S.fields[key + ':closing']; S.errors[key] = null; render({ keepFocus: key + ':close' }); }
+            } }),
+          h('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Close', onclick: save })) : null,
+        S.errors[key] ? h('p', { class: 'error', role: 'alert', text: S.errors[key] }) : null));
+  }
+  function renderRunPoints(view, step) {
+    const points = view.points || [];
+    if (!points.length && !view.can_raise_points) return null;
+    const openCount = points.filter((p) => !p.closed).length;
+    const open = S.fields['run:points-open'] !== undefined ? S.fields['run:points-open'] === '1' : openCount > 0;
+    const toggle = h('button', { type: 'button', class: 'vars-toggle', 'data-fk': 'run:points', 'aria-expanded': String(open),
+      onclick: () => { S.fields['run:points-open'] = open ? '0' : '1'; render({ keepFocus: 'run:points' }); } },
+      h('span', { class: 'twisty' + (open ? ' open' : '') }, chevron('right')),
+      h('span', { text: 'Open points' }),
+      h('span', { class: 'vars-count' + (openCount ? ' needed' : ''), text: points.length ? (openCount ? openCount + ' open' : 'all closed') : 'none' }));
+    const addKey = 'point:new';
+    const add = async () => {
+      const text = (S.fields[addKey] || '').trim();
+      if (!text) { S.errors[addKey] = 'Write what the point is about.'; render({ keepFocus: addKey }); return; }
+      const about = S.fields[addKey + ':step'] === '1' && step ? step.id : null;
+      if (await pointCall('open_point', { text, step: about }, addKey)) {
+        delete S.fields[addKey]; delete S.fields[addKey + ':step'];
+        render({ keepFocus: addKey });
+      }
+    };
+    return h('section', { class: 'run-vars run-points', 'aria-label': 'Open points' }, toggle,
+      open ? h('div', { class: 'vars-list' },
+        points.length ? h('ol', { class: 'points' }, points.map((p) => pointRow(view, p))) : h('p', { class: 'hint', text: 'No open points. Raise one when something needs settling.' }),
+        view.can_raise_points ? h('div', { class: 'point-add' },
+          h('label', { class: 'sr-only', for: 'point-new', text: 'Raise an open point' }),
+          h('input', { type: 'text', id: 'point-new', 'data-fk': addKey, value: S.fields[addKey] || '', placeholder: 'Raise a point: a question, a loose end', maxlength: '500',
+            oninput: (e) => { S.fields[addKey] = e.target.value; },
+            onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } } }),
+          step ? h('label', { class: 'point-about' },
+            h('input', { type: 'checkbox', checked: S.fields[addKey + ':step'] === '1', onchange: (e) => { S.fields[addKey + ':step'] = e.target.checked ? '1' : '0'; } }),
+            ' About step ' + (step.outline || step.number)) : null,
+          h('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Raise', onclick: add }),
+          S.errors[addKey] ? h('p', { class: 'error', role: 'alert', text: S.errors[addKey] }) : null) : null) : null);
+  }
+
   // "today", "tomorrow", "in 3 days", "2 days ago", from a YYYY-MM-DD date and this device's day.
   function dayWords(iso) {
     if (!iso) return '';
@@ -1643,7 +1730,7 @@
       const rail = h('section', { class: 'rail-col', 'aria-labelledby': 'steps-h' },
         h('h2', { class: 'sub', id: 'steps-h', text: 'Steps' }),
         h('p', { class: 'muted', text: view.counts + '. Started ' + fmtWhen(view.created_at) + '.' }),
-        renderRunVariables(view), renderRail(view, step, o.animate), renderPeople(view));
+        renderRunVariables(view), renderRunPoints(view, step), renderRail(view, step, o.animate), renderPeople(view));
       const hist = renderHistory(view);
       content.append(...arrangePanes(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
       content.classList.add('run-layout');
