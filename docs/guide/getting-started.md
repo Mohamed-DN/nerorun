@@ -206,7 +206,10 @@ On a wide window the three columns (steps, current step, signed history) scroll 
 long runbook never pushes the step you are working on out of sight. Drag the line between two columns
 to make one wider (or focus it and use the arrow keys; double-click puts it back). The arrow at the
 top of a side column hides it behind a slim strip, and Ctrl+[ and Ctrl+] hide or show the steps and
-the history. F6 moves between the columns. Widths and hidden columns stay on this device.
+the history. F6 moves between the columns. **Layout** (top right) puts the history on the left and the steps on
+the right, or stacks the steps over the history in one column on either side (drag the line between
+them to share the height), or shows only the current step. Widths, sides and hidden columns stay on
+this device.
 
 A step shows its **instructions** (the text of its section in a Markdown runbook) with a Copy button
 on every code block, and the values the runbook asks for: sizes, times, choices and the items of its

@@ -529,8 +529,7 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
 .pane-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; color: inherit;
   cursor: pointer; border-radius: 8px; padding: 6px; opacity: 0.7; }
 .pane-toggle:hover, .pane-toggle:focus-visible { opacity: 1; background: var(--surface); }
-.pane-hide { float: right; margin: 2px 0 0 8px; }
-.hist-col > .pane-hide { float: left; margin: 2px 8px 0 0; }
+
 .splitter, .pane-strip { display: none; }
 @media (min-width: 1100px) {
   .content.run-layout { gap: 0; }
@@ -543,10 +542,36 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
   .pane-strip { display: flex; flex: 0 0 40px; align-self: stretch; justify-content: center; }
   .pane-strip .pane-toggle { flex-direction: column; align-self: flex-start; padding: 10px 6px; }
   .pane-strip-label { writing-mode: vertical-rl; font-size: 13px; letter-spacing: 0.02em; }
-  .pane-strip-rail { margin-right: 16px; }
-  .pane-strip-hist { margin-left: 16px; }
-  .pane-strip-rail .pane-strip-label { transform: rotate(180deg); }
 }
-@media (max-width: 1099px) { .pane-hide { display: none; } .content > .rail-col, .content > .hist-col { flex-basis: auto !important; } }
+@media (max-width: 1099px) { .pane-hide { display: none; } .content .rail-col, .content .hist-col { flex-basis: auto !important; flex-grow: 1 !important; } }
 body.resizing { cursor: col-resize; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .splitter::after { transition: none; } }
+
+/* Layout: sides swapped, steps and history stacked, the Layout menu */
+.pane-hide-right { float: right; margin: 2px 0 0 8px; }
+.pane-hide-left { float: left; margin: 2px 8px 0 0; }
+.pane-hide-down { float: right; margin: 2px 0 0 8px; }
+.content .hist-col > .pane-hide.pane-hide-right { float: right; margin: 2px 0 0 8px; }
+.pane-strip-left { margin-right: 16px; }
+.pane-strip-right { margin-left: 16px; }
+.pane-strip-left .pane-strip-label { transform: rotate(180deg); }
+.side-stack { display: contents; }
+.hsplitter, .pane-bar { display: none; }
+@media (min-width: 1100px) {
+  .content.run-layout > .side-stack { display: flex; flex-direction: column; flex: 0 0 auto; align-self: stretch; min-height: 0; max-height: 100%; min-width: 0; }
+  .side-stack > .rail-col, .side-stack > .hist-col { flex: 1 1 0; min-height: 80px; max-width: none; min-width: 0; overflow-y: auto;
+    overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 10px 16px; }
+  .hsplitter { display: block; flex: 0 0 14px; cursor: row-resize; position: relative; touch-action: none; outline: none; }
+  .hsplitter::after { content: ""; position: absolute; left: 10px; right: 10px; top: 6px; height: 2px; border-radius: 2px; background: currentColor; opacity: 0.12; transition: opacity 120ms; }
+  .hsplitter:hover::after, .hsplitter.dragging::after { opacity: 0.3; }
+  .hsplitter:focus-visible::after { opacity: 0.6; }
+  .pane-bar { display: flex; flex-direction: row; gap: 8px; align-self: stretch; justify-content: flex-start; margin: 8px 0 24px; padding: 8px 10px; }
+}
+body.resizing-rows { cursor: row-resize; user-select: none; }
+.layout-menu { position: fixed; z-index: 50; min-width: 260px; display: grid; padding: 6px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--line, rgba(127,127,127,.3)); box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.layout-menu hr { border: 0; border-top: 1px solid var(--line, rgba(127,127,127,.3)); margin: 4px 2px; width: auto; }
+.layout-item { font: inherit; text-align: left; border: 0; background: none; color: inherit; padding: 8px 10px 8px 30px; border-radius: 8px; cursor: pointer; position: relative; }
+.layout-item:hover, .layout-item:focus-visible { background: var(--bg, rgba(127,127,127,.12)); outline: none; }
+.layout-item.on::before { content: ""; position: absolute; left: 11px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent, currentColor); }
+@media (prefers-reduced-motion: reduce) { .hsplitter::after { transition: none; } }
