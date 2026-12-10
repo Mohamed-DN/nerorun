@@ -1179,7 +1179,16 @@
     renderHeader();
     renderBanner();
     const content = $('content');
+    // The three run columns scroll on their own; a re-render keeps where each one was (the middle
+    // one goes back to the top when another step is shown).
+    const scrolled = {};
+    for (const c of ['rail-col', 'main-col', 'hist-col']) {
+      const el = content.querySelector('.' + c);
+      if (el) scrolled[c] = el.scrollTop;
+    }
     content.replaceChildren();
+    content.classList.remove('run-layout');
+    document.querySelector('.app').classList.remove('fit');
     if (S.screen === 'editor' && S.editor) {
       content.append(renderEditor());
     } else if (onLibrary()) {
@@ -1194,6 +1203,13 @@
         h('p', { class: 'muted', text: view.counts + '. Started ' + fmtWhen(view.created_at) + '.' }),
         renderRail(view, step, o.animate), renderPeople(view));
       content.append(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), renderHistory(view));
+      content.classList.add('run-layout');
+      document.querySelector('.app').classList.add('fit');
+      if (step && S.mainShows !== step.id) { delete scrolled['main-col']; S.mainShows = step.id; }
+      for (const [c, top] of Object.entries(scrolled)) {
+        const el = content.querySelector('.' + c);
+        if (el) el.scrollTop = top;
+      }
     }
 
     // Put the keyboard focus back where it was after the screen was rebuilt.

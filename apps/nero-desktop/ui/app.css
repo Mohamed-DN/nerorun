@@ -487,3 +487,16 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
 .twisty svg { transition: transform 120ms ease; }
 .rail-tools { display: flex; gap: 6px; margin-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .twisty svg { transition: none; } }
+
+/* A run fills the window and its three columns scroll on their own (wide windows only: narrow
+   ones stack the columns and the page scrolls as a whole). */
+@media (min-width: 1100px) {
+  .app.fit { height: 100vh; min-height: 0; overflow: hidden; }
+  .content.run-layout { flex-wrap: nowrap; min-height: 0; padding-bottom: 0; overflow: hidden; }
+  .content.run-layout > .rail-col,
+  .content.run-layout > .main-col,
+  .content.run-layout > .hist-col { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+  .content.run-layout > .rail-col,
+  .content.run-layout > .hist-col { padding: 0 10px 40px; scrollbar-gutter: stable; }
+  .content.run-layout > .main-col { margin-bottom: 24px; max-height: calc(100% - 24px); }
+}

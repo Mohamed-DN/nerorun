@@ -193,6 +193,8 @@ Groups open and close like a tree: the arrow beside a group, or Right and Left o
 and Down move between the steps shown). Until you choose, a group is open when it holds the step on
 screen or a running step, so a long runbook starts short and follows the work. **Open all** and
 **Close all** sit above the steps.
+On a wide window the three columns (steps, current step, signed history) scroll on their own, so a
+long runbook never pushes the step you are working on out of sight.
 
 **Colours** (top right) switches between Film (light), Night (dark), High contrast or the system
 setting, and lets you pick the proof colour (passed, verified) and the attention colour (running,
