@@ -142,3 +142,12 @@ blocks (step + deeper sub-steps), step cards in two columns, arrows/indent/outde
 delete, dependencies as checkboxes, typed values editor, autosave (900 ms), undo/redo snapshots,
 source view with Ctrl+E, problems box. Checked in the browser demo: add, group, sub-step, move,
 outdent, undo/redo, read-only view.
+
+## [2026-12-10] ingest | Phase 8: secret redaction before signing
+nero_core::redact: regex patterns (private keys, age keys, cloud/service tokens, JWT, URL
+passwords, key=value assignments); `redact` replaces only the secret (capture group `secret`)
+with `[secret removed: kind]`, idempotent on its own markers. `Command::redacted` runs in
+`Run::execute` before decide, so replay needs nothing. Runbooks with secrets are refused (not
+cleaned) by the lifecycle (`check_content`, covers submit and publish), by `Workspace::start_run`,
+and flagged in the editor (whole text scanned when the runbook is not valid yet). Lesson: test
+secrets are assembled from pieces at run time so no secret-shaped literal is committed.

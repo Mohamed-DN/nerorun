@@ -125,6 +125,12 @@ pub enum LifecycleError {
     ReviewNotComplete,
     #[error("say why")]
     NoReason,
+    #[error("{} holds what looks like a secret ({kind}) in its {part}; take it out (use a placeholder or a vault reference) before it is signed", step.as_deref().map_or("the runbook".to_owned(), |s| format!("step `{s}`")))]
+    SecretInRunbook {
+        step: Option<String>,
+        part: &'static str,
+        kind: &'static str,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -299,6 +305,15 @@ impl Lifecycle {
     }
 
     fn check_content(&self, runbook: &Runbook) -> Result<(), LifecycleError> {
+        // A published runbook is signed and copied into every run: a secret in it would be kept for
+        // ever. It is refused, not cleaned, so its author decides how to take the secret out.
+        if let Some(found) = nero_core::redact::scan_runbook(runbook).into_iter().next() {
+            return Err(LifecycleError::SecretInRunbook {
+                step: found.step.map(|s| s.to_string()),
+                part: found.part,
+                kind: found.kind,
+            });
+        }
         if runbook.id != self.runbook {
             return Err(LifecycleError::WrongRunbook {
                 expected: self.runbook,

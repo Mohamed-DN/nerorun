@@ -34,6 +34,15 @@ pub const MAX_NOTE: usize = 64 * 1024;
 
 #[derive(Debug, Error, Diagnostic)]
 pub enum Error {
+    #[error("{} holds what looks like a secret ({kind}) in its {part}", step.as_deref().map_or("the runbook".to_owned(), |s| format!("step `{s}`")))]
+    #[diagnostic(help(
+        "take it out (use a placeholder or a vault reference): a run keeps its runbook for ever"
+    ))]
+    SecretInRunbook {
+        step: Option<String>,
+        part: &'static str,
+        kind: &'static str,
+    },
     #[error("no NERORUN workspace in {}", .0.display())]
     #[diagnostic(help("run `nero init` in this folder first"))]
     NoWorkspace(PathBuf),
@@ -245,6 +254,14 @@ impl Workspace {
 
     /// Starts a new run of `runbook`, signed by `key`.
     pub async fn start_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
+        // The runbook is copied into the run's first signed event: a secret in it is refused.
+        if let Some(found) = nero_core::redact::scan_runbook(&runbook).into_iter().next() {
+            return Err(Error::SecretInRunbook {
+                step: found.step.map(|s| s.to_string()),
+                part: found.part,
+                kind: found.kind,
+            });
+        }
         let recipient = identity::mailbox_key(&self.home)?.recipient();
         let run = Run::create_with_recipient(key, runbook, Some(recipient), jiff::Timestamp::now());
         self.store.append(run.id(), &run.events()[0]).await?;

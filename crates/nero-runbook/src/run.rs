@@ -64,7 +64,8 @@ impl Run {
         command: Command,
         at: Timestamp,
     ) -> Result<&SignedEvent<RunEvent>, RunError> {
-        let payload = self.state.decide(key.device_id(), command)?;
+        // Nothing secret may reach a signature: the log is kept and synced for ever.
+        let payload = self.state.decide(key.device_id(), command.redacted())?;
         // Sign the event, apply it to a copy of the state, and only then commit both, so that the
         // log and the state can never disagree. The log itself is never copied.
         let event = self.log.seal(key, payload, at);

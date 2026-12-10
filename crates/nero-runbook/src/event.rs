@@ -73,6 +73,54 @@ pub enum Command {
 }
 
 impl Command {
+    /// The same command with every secret the patterns recognise removed from its free text and
+    /// field values (see [`nero_core::redact`]). Applied before a command is decided and signed.
+    pub fn redacted(self) -> Self {
+        let clean = |text: String| nero_core::redact::redact(&text).text;
+        let clean_values = |values: BTreeMap<String, String>| {
+            values.into_iter().map(|(k, v)| (k, clean(v))).collect()
+        };
+        match self {
+            Command::Pass { step, note, values } => Command::Pass {
+                step,
+                note: note.map(clean),
+                values: clean_values(values),
+            },
+            Command::Fail { step, note, values } => Command::Fail {
+                step,
+                note: note.map(clean),
+                values: clean_values(values),
+            },
+            Command::Skip { step, reason } => Command::Skip {
+                step,
+                reason: clean(reason),
+            },
+            Command::Note { step, text } => Command::Note {
+                step,
+                text: clean(text),
+            },
+            Command::Gate {
+                step,
+                decision,
+                rationale,
+            } => Command::Gate {
+                step,
+                decision,
+                rationale: clean(rationale),
+            },
+            Command::Cancel { reason } => Command::Cancel {
+                reason: clean(reason),
+            },
+            Command::RevokeParticipant { device, reason } => Command::RevokeParticipant {
+                device,
+                reason: clean(reason),
+            },
+            other @ (Command::Start { .. }
+            | Command::Retry { .. }
+            | Command::AddParticipant { .. }) => other,
+        }
+    }
+
     /// The free text a person or agent typed into this command (notes, reasons, rationales).
     pub fn text(&self) -> Option<&str> {
         match self {

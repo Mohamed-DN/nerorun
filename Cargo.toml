@@ -38,6 +38,7 @@ tauri = { version = "2.13", features = [] }
 tauri-build = { version = "2.8", features = [] }
 tauri-plugin-dialog = "2"
 schemars = "1"
+regex = "1.13"
 
 # dev
 proptest = "1.12"

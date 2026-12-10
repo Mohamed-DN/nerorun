@@ -36,20 +36,40 @@ fn parse_id(id: &str) -> Result<RunbookId, String> {
 
 /// The blocks of a draft file, and what keeps it from being published.
 fn read_blocks(text: &str, markdown: bool) -> (Option<EditDoc>, Vec<String>) {
-    if markdown {
-        match RunbookDoc::parse(text) {
-            Ok(doc) => {
-                let problems = doc.runbook().err().map(|e| e.to_string());
-                (Some(doc.to_edit()), problems.into_iter().collect())
-            }
-            Err(e) => (None, vec![e.to_string()]),
-        }
+    let parsed = if markdown {
+        RunbookDoc::parse(text).map(|doc| (doc.to_edit(), doc.runbook()))
     } else {
-        match Runbook::from_yaml(text) {
-            Ok(rb) => (Some(RunbookDoc::from_runbook(&rb).to_edit()), Vec::new()),
-            Err(e) => (None, vec![e.to_string()]),
+        Runbook::from_yaml(text)
+            .map(|rb| (RunbookDoc::from_runbook(&rb).to_edit(), Ok(rb)))
+            .map_err(Into::into)
+    };
+    match parsed {
+        Err(e) => (None, with_secrets(text, vec![e.to_string()])),
+        Ok((doc, Err(e))) => (Some(doc), with_secrets(text, vec![e.to_string()])),
+        Ok((doc, Ok(rb))) => {
+            let problems = nero_core::redact::scan_runbook(&rb)
+                .into_iter()
+                .map(|f| {
+                    let at = f.step.map_or("the runbook".to_owned(), |s| format!("step `{s}`"));
+                    format!(
+                        "{at} holds what looks like a secret ({}) in its {}: take it out before publishing",
+                        f.kind, f.part
+                    )
+                })
+                .collect();
+            (Some(doc), problems)
         }
     }
+}
+
+/// When the file is not a valid runbook yet, secrets are still looked for in its whole text.
+fn with_secrets(text: &str, mut problems: Vec<String>) -> Vec<String> {
+    for kind in nero_core::redact::redact(text).removed {
+        problems.push(format!(
+            "the file holds what looks like a secret ({kind}): take it out before publishing"
+        ));
+    }
+    problems
 }
 
 impl Session {
@@ -162,7 +182,25 @@ mod tests {
             .editor_save_source(&item.id, &source, &saved.base)
             .await
             .unwrap();
-        assert_eq!(typed.doc.unwrap().steps[1].def.title, "Restart it");
+        assert_eq!(typed.doc.clone().unwrap().steps[1].def.title, "Restart it");
+
+        // A secret typed into the editor is flagged as you type, before anything is signed.
+        let secret = typed.source.replace(
+            "systemctl restart demo",
+            &["curl https://demo:", "pw-demo-9", "@api.example.invalid/"].concat(),
+        );
+        let flagged = s
+            .editor_save_source(&item.id, &secret, &typed.base)
+            .await
+            .unwrap();
+        assert!(
+            flagged
+                .problems
+                .iter()
+                .any(|p| p.contains("secret") && p.contains("password in URL")),
+            "{:?}",
+            flagged.problems
+        );
     }
 
     #[tokio::test]

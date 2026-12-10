@@ -6,6 +6,7 @@
 
 pub mod ids;
 pub mod markdown;
+pub mod redact;
 pub mod runbook;
 pub mod state;
 
