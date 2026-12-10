@@ -78,6 +78,21 @@ enum Cmd {
     Key(KeyCmd),
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
+    /// Move each top-level group of a Markdown runbook into its own file, `parts/<group>.md`
+    /// next to it; the runbook names each part with `include:`. Steps and hash do not change.
+    Split {
+        file: PathBuf,
+        /// Replace part files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Put a Markdown runbook and its parts back into one file.
+    Join {
+        file: PathBuf,
+        /// Where to write it; prints it when left out.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// Print a runbook's flow as a Mermaid diagram: groups as boxes, gates as diamonds, every
     /// dependency as an arrow. Paste it into a Markdown file that draws Mermaid.
     Flow { file: PathBuf },
@@ -369,6 +384,61 @@ async fn main() -> Result<()> {
                 rb.steps.len(),
                 &rb.content_hash().to_hex()[..16]
             );
+        }
+        Cmd::Split { file, force } => {
+            let src = std::fs::read_to_string(&file).into_diagnostic()?;
+            // Checked first: the split is only written when the runbook is valid as it stands.
+            let before = read_runbook(&file)?;
+            let cut = nero_core::parts::split(&src).into_diagnostic()?;
+            if cut.parts.is_empty() {
+                println!("no top-level group with sub-steps to move: nothing written");
+                return Ok(());
+            }
+            let dir = file.parent().unwrap_or(std::path::Path::new("."));
+            for (rel, _) in &cut.parts {
+                if dir.join(rel).exists() && !force {
+                    miette::bail!(
+                        "{} already exists; add --force to replace it",
+                        dir.join(rel).display()
+                    );
+                }
+            }
+            for (rel, text) in &cut.parts {
+                let target = dir.join(rel);
+                if let Some(p) = target.parent() {
+                    std::fs::create_dir_all(p).into_diagnostic()?;
+                }
+                std::fs::write(&target, text).into_diagnostic()?;
+                println!("wrote {}", target.display());
+            }
+            std::fs::write(&file, &cut.main).into_diagnostic()?;
+            let again = read_runbook(&file);
+            if again.as_ref().map(|rb| rb.content_hash()).ok() != Some(before.content_hash()) {
+                // Never leave a runbook that means something else: put the original back.
+                std::fs::write(&file, &src).into_diagnostic()?;
+                for (rel, _) in &cut.parts {
+                    let _ = std::fs::remove_file(dir.join(rel));
+                }
+                miette::bail!("splitting would change the runbook; nothing was changed");
+            }
+            let again = again?;
+            println!(
+                "{} now names {} parts; hash {}",
+                file.display(),
+                cut.parts.len(),
+                &again.content_hash().to_hex()[..16]
+            );
+        }
+        Cmd::Join { file, out } => {
+            let src = std::fs::read_to_string(&file).into_diagnostic()?;
+            let joined = nero_workspace::join_parts(&file, &src)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, &joined.text).into_diagnostic()?;
+                    println!("wrote {} from {} parts", path.display(), joined.parts.len());
+                }
+                None => print!("{}", joined.text),
+            }
         }
         Cmd::Flow { file } => print!("{}", nero_core::flow::mermaid(&read_runbook(&file)?)),
         Cmd::Library(cmd) => library::run(cmd).await?,

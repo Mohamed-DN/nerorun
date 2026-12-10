@@ -93,6 +93,10 @@ struct Fields {
     fields: Vec<crate::FieldDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     planned: Option<jiff::civil::Date>,
+    /// A file holding this group's sub-steps (see [`crate::parts`]). Kept as written; joining
+    /// the parts replaces it with the sub-steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    include: Option<String>,
 }
 
 fn manual() -> StepKind {
@@ -126,6 +130,8 @@ struct StepSection {
     notes: String,
     /// The info string of the command block (`sh`, `sql`...).
     command_lang: String,
+    /// The part file named in the fields block, if any.
+    include: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -143,12 +149,12 @@ pub struct RunbookDoc {
 }
 
 /// A line without its line break.
-fn content(line: &str) -> &str {
+pub(crate) fn content(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r'])
 }
 
 /// `(marker, length, info)` if the line opens or closes a fenced code block.
-fn fence(line: &str) -> Option<(char, usize, &str)> {
+pub(crate) fn fence(line: &str) -> Option<(char, usize, &str)> {
     let t = content(line).trim_start();
     let marker = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let len = t.chars().take_while(|c| *c == marker).count();
@@ -156,7 +162,7 @@ fn fence(line: &str) -> Option<(char, usize, &str)> {
 }
 
 /// `(level, title, id)` if the line is a step heading: `## Title {#id}`.
-fn step_heading(line: &str) -> Option<(usize, String, String)> {
+pub(crate) fn step_heading(line: &str) -> Option<(usize, String, String)> {
     let t = content(line);
     let level = t.chars().take_while(|c| *c == '#').count();
     if !(2..=6).contains(&level) || !t[level..].starts_with(' ') {
@@ -415,6 +421,7 @@ impl RunbookDoc {
                 rollback: step.rollback.clone(),
                 fields: step.fields.clone(),
                 planned: step.planned,
+                include: None,
             };
             let yaml = serde_norway::to_string(&fields).expect("fields serialize");
             let _ = write!(
@@ -475,6 +482,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         let body = b.body.replace("\r\n", "\n");
         body.strip_suffix('\n').unwrap_or(&body).to_owned()
     });
+    let fields_include = fields.include.clone();
     let def = StepDef {
         id: StepId::from(id),
         title,
@@ -506,6 +514,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         raw,
         notes: tidy(&notes),
         command_lang,
+        include: fields_include,
     })
 }
 
@@ -580,6 +589,9 @@ pub struct EditStep {
     /// Markdown shown with the step: explanations, tables, images, links.
     #[serde(default)]
     pub notes: String,
+    /// For a group whose sub-steps live in another file: that file (`parts/export.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<String>,
 }
 
 impl StepSection {
@@ -593,6 +605,7 @@ impl StepSection {
             },
             command_lang: self.command_lang.clone(),
             notes: self.notes.clone(),
+            include: self.include.clone(),
         }
     }
 }
@@ -612,6 +625,7 @@ fn render_step(step: &EditStep) -> String {
         rollback: def.rollback.clone(),
         fields: def.fields.clone(),
         planned: def.planned,
+        include: step.include.clone(),
     };
     let yaml = serde_norway::to_string(&fields).expect("fields serialize");
     let yaml = if yaml.trim() == "{}" {

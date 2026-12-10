@@ -116,6 +116,36 @@ id`). A point is closed with a sentence on how it was settled (`nero close-point
 23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
 close them. The execution record lists every point with its state.
 
+## One file or many
+
+A long runbook can keep a group's sub-steps in a file of their own. Name the file in the group's
+block:
+
+````markdown
+## Export the day before {#export}
+
+```nero
+kind: group
+include: parts/export.md
+```
+````
+
+The part holds the sub-steps as if they were at the top: `##` for the group's own sub-steps, `###`
+below them. A part may name further parts, relative to itself. Paths stay inside the runbook's
+folder. Before anything else, the parts are put back into one text: the runbook, its hash and every
+run are the same whether it is one file or many. A run keeps the steps as they were when it
+started, so editing a part later changes the next run, never one already made. A missing part, two
+parts that include each other, or a group with both a part and sub-steps of its own are refused,
+with the file named.
+
+- `nero split rb.md` moves each top-level group with sub-steps into `parts/<group>.md` and checks
+  that the hash did not change. If it did, the original is put back and nothing changes. Add
+  `--force` to replace part files that already exist.
+- `nero join rb.md -o whole.md` writes the runbook back as one file.
+
+In the cockpit's editor, a group with a part says which file holds its sub-steps. Edit that file to
+change them.
+
 ## Flow map
 
 **Show the flow map** (above the steps in the cockpit) draws the steps as boxes in columns: a

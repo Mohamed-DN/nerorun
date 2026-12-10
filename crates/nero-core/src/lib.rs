@@ -8,6 +8,7 @@ pub mod flow;
 pub mod ids;
 pub mod import;
 pub mod markdown;
+pub mod parts;
 pub mod redact;
 pub mod runbook;
 pub mod state;

@@ -277,3 +277,18 @@ keyed by run, deliberately not signed: a bookmark is not evidence. Bug: the 3-se
 re-rendered the page during a divider drag, which replaced the divider under the pointer and ended
 the drag (most visible in the stacked layout). `S.dragging` now holds the refresh and the render,
 and the held render is drawn on pointer up.
+
+## 2026-12-10 Phase 7g (1): parts, split and join
+
+`nero_core::parts` works on text, before parsing. `join` expands `include:` lines found in a step's
+```nero block. When the section ends, it inserts the part with its headings moved down by the
+group's level minus one, after expanding the part's own parts relative to the part's folder. It
+records path and BLAKE3 for each part. `resolve` refuses absolute paths, drive letters and `..`
+that leaves the root. `split` moves the sub-steps of each top-level group that has some to
+`parts/<id>.md`, moves its headings up by one, and adds the include line before the group's
+```nero block closes. Hash equality holds because only the joined text is parsed and the runbook
+JSON carries no provenance. `Fields`/`EditStep` keep `include` so the editor writes it back. The
+editor validates with parts joined (`read_blocks` gets the draft path). `nero_workspace::read_runbook`
+joins every Markdown runbook, with the per-part size limit. CLI `split` refuses to keep a result
+whose hash differs. Not done yet: the part path is not yet recorded in RunCreated, each part in its
+own editor tab, and (2) linked runbooks.

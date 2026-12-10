@@ -361,6 +361,7 @@ fn new_step(id: &str, title: &str, kind: StepKind) -> EditStep {
         },
         command_lang: String::new(),
         notes: String::new(),
+        include: None,
     }
 }
 

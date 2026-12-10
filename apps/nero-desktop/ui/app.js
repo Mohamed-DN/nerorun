@@ -1513,6 +1513,8 @@
     const right = d.kind === 'group'
       ? h('div', { class: 'ed-col ed-col-right ed-group-note' },
         h('p', { text: 'A group is never run itself: it passes when all its sub-steps pass.' }),
+        s.include ? h('p', { class: 'ed-part-note' }, 'Its sub-steps are in another file: ', h('code', { text: s.include }),
+          '. Edit that file to change them; a run records them as they are when it starts.') : null,
         h('div', { class: 'ed-field ed-planned' },
           h('label', { for: 'ed-' + key('planned'), text: 'Planned for (optional)' }),
           h('input', { type: 'date', id: 'ed-' + key('planned'), 'data-fk': key('planned'), value: d.planned || '', readonly: ro || null,

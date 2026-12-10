@@ -79,6 +79,13 @@ pub enum Error {
         #[source]
         source: DefinitionError,
     },
+    #[error("the parts of {} cannot be put together", .path.display())]
+    #[diagnostic(help("a part is named with `include: parts/name.md` in a group's ```nero block"))]
+    Parts {
+        path: PathBuf,
+        #[source]
+        source: nero_core::parts::PartError,
+    },
     #[error("{} is not a valid Markdown runbook", .path.display())]
     #[diagnostic(help("see docs/guide/markdown-runbooks.md for the layout"))]
     Markdown {
@@ -137,6 +144,24 @@ pub enum Error {
     Rejected(RunError),
 }
 
+/// A Markdown runbook with the parts it names (`include:`) read from its folder and put back in
+/// one text. Every part is limited in size like a runbook file, and must stay inside the folder.
+pub fn join_parts(path: &Path, src: &str) -> Result<nero_core::parts::Joined, Error> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let load = |rel: &str| -> Option<String> {
+        let file = dir.join(rel);
+        let size = std::fs::metadata(&file).ok()?.len();
+        if size > MAX_RUNBOOK_FILE {
+            return None;
+        }
+        std::fs::read_to_string(file).ok()
+    };
+    nero_core::parts::join(src, &load).map_err(|source| Error::Parts {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 /// Reads and validates a runbook file.
 pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
     let size = std::fs::metadata(path)
@@ -157,6 +182,7 @@ pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
         source,
     })?;
     if is_markdown(path) {
+        let src = join_parts(path, &src)?.text;
         return nero_core::RunbookDoc::parse(&src)
             .map_err(|source| Error::Markdown {
                 path: path.to_path_buf(),

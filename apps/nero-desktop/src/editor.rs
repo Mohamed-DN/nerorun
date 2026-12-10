@@ -37,9 +37,28 @@ fn parse_id(id: &str) -> Result<RunbookId, String> {
 }
 
 /// The blocks of a draft file, and what keeps it from being published.
-fn read_blocks(text: &str, markdown: bool) -> (Option<EditDoc>, Vec<String>) {
+fn read_blocks(text: &str, markdown: bool, path: &Path) -> (Option<EditDoc>, Vec<String>) {
     let parsed = if markdown {
-        RunbookDoc::parse(text).map(|doc| (doc.to_edit(), doc.runbook()))
+        // The blocks are the file's own; whether it can be published is checked with its parts
+        // (`include:`) put back, as a run would see it.
+        RunbookDoc::parse(text).map(|doc| {
+            let whole = if nero_core::parts::has_parts(text) {
+                match nero_workspace::join_parts(path, text) {
+                    Ok(joined) => RunbookDoc::parse(&joined.text)
+                        .map_err(|e| nero_core::DefinitionError::Parse(e.to_string()))
+                        .and_then(|d| d.runbook()),
+                    Err(e) => Err(nero_core::DefinitionError::Parse(format!(
+                        "{e}: {}",
+                        std::error::Error::source(&e)
+                            .map(ToString::to_string)
+                            .unwrap_or_default()
+                    ))),
+                }
+            } else {
+                doc.runbook()
+            };
+            (doc.to_edit(), whole)
+        })
     } else {
         Runbook::from_yaml(text)
             .map(|rb| (RunbookDoc::from_runbook(&rb).to_edit(), Ok(rb)))
@@ -80,7 +99,7 @@ impl Session {
         let ws = self.workspace().await?;
         let entry = ws.library_entry(id).map_err(|e| explain(&e))?;
         let draft = ws.library_draft(id).map_err(|e| explain(&e))?;
-        let (doc, problems) = read_blocks(&draft.text, draft.markdown);
+        let (doc, problems) = read_blocks(&draft.text, draft.markdown, &draft.path);
         Ok(EditorView {
             editable: matches!(entry.stage(), Stage::Draft | Stage::BeingChanged),
             item: item(&entry),
