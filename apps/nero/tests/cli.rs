@@ -230,11 +230,21 @@ fn two_devices_exchange_a_run_through_a_mailbox_folder() {
     let run = laptop.ok(&["run", "start", "migration.yaml", "--quiet"]);
     let run = run.trim();
     let desk_id = desktop.ok(&["whoami"]);
-    laptop.ok(&["run", "invite", run, desk_id.trim()]);
+    let desk_key = desktop.ok(&["whoami", "--mailbox-key"]);
+    assert!(desk_key.starts_with("age1pq1"), "{desk_key}");
+    laptop.ok(&[
+        "run",
+        "invite",
+        run,
+        desk_id.trim(),
+        "--mailbox-key",
+        desk_key.trim(),
+    ]);
     laptop.ok(&["step", "start", run, "freeze"]);
 
     let sent = laptop.ok(&["sync", mailbox]);
     assert!(sent.contains("sent 3"), "{sent}");
+    assert!(!sent.contains("NOT ENCRYPTED"), "{sent}");
     let got = desktop.ok(&["sync", mailbox]);
     assert!(got.contains("received 3"), "{got}");
 
@@ -319,4 +329,17 @@ fn key_where_says_the_test_key_is_a_file_and_warns() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stdout.starts_with("file "), "{stdout}");
     assert!(stderr.contains("nero key migrate"), "{stderr}");
+}
+
+#[test]
+fn sync_warns_when_a_participant_has_no_mailbox_key() {
+    let laptop = Env::new();
+    let desktop = Env::new();
+    let shared = tempfile::tempdir().unwrap();
+    let mailbox = shared.path().join("box");
+    let run = laptop.ok(&["run", "start", "migration.yaml", "--quiet"]);
+    let desk_id = desktop.ok(&["whoami"]);
+    laptop.ok(&["run", "invite", run.trim(), desk_id.trim()]);
+    let sent = laptop.ok(&["sync", mailbox.to_str().unwrap()]);
+    assert!(sent.contains("NOT ENCRYPTED"), "{sent}");
 }

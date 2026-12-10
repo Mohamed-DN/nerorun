@@ -47,8 +47,8 @@ step, the other failed it) must reach a person instead of being settled by a rul
 
 ## Not yet (next slices of M2)
 
-- **Encryption of mailbox files.** Today they hold signed but readable events: use only storage
-  you trust. Next: a workspace key shared at pairing, files encrypted with it.
+- ~~Encryption of mailbox files~~: done in phase 6, per participant rather than a shared
+  workspace key (ADR 0010): revoking a device needs no key rotation.
 - Direct device-to-device transport (iroh), object storage (S3-compatible) as a mailbox.
 - Exclusive-step claims (needs a sequencer or compare-and-swap storage).
 - Sync of documents (Loro CRDT) — M3.

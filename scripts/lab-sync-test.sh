@@ -15,11 +15,11 @@ case "$step" in
       nero init >/dev/null 2>&1 || true
       cp "$REPO/fixtures/synthetic/db-migration.yaml" migration.yaml
       run=$(nero run start migration.yaml --quiet); echo "$run" > "$SHARE/run-id"
-      nero run invite "$run" "$(cat "$SHARE/b-device")"
+      nero run invite "$run" "$(cat "$SHARE/b-device")" --mailbox-key "$(cat "$SHARE/b-mailbox-key")"
       nero step start "$run" freeze
       nero step pass "$run" freeze --note "freeze announced on A"
       nero sync "$MAILBOX" ;;
-  b0) nero init >/dev/null 2>&1 || true; nero whoami > "$SHARE/b-device" ;;
+  b0) nero init >/dev/null 2>&1 || true; nero whoami > "$SHARE/b-device"; nero whoami --mailbox-key > "$SHARE/b-mailbox-key" ;;
   b1) # B receives, works offline on the next step, publishes.
       nero sync "$MAILBOX"; run=$(cat "$SHARE/run-id")
       nero step start "$run" backup

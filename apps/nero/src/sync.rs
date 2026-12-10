@@ -100,6 +100,19 @@ fn render(result: &RunSync, me: nero_core::DeviceId) -> String {
             r.rejected.len()
         ));
     }
+    if !result.unsealed.is_empty() {
+        let who: Vec<String> = result.unsealed.iter().map(|d| d.short()).collect();
+        out.push_str(&format!(
+            "  NOT ENCRYPTED: no mailbox key for {}; invite again with --mailbox-key (their `nero whoami --mailbox-key`)\n",
+            who.join(", ")
+        ));
+    }
+    if result.not_for_me > 0 {
+        out.push_str(&format!(
+            "  {} encrypted file(s) are not for this device (sent before it had a key, or after it was revoked)\n",
+            result.not_for_me
+        ));
+    }
     if !result.unreadable.is_empty() {
         out.push_str(&format!(
             "  skipped {} file(s) not readable yet (still being copied?)\n",

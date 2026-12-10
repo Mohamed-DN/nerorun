@@ -170,6 +170,7 @@ async fn setup(invite: bool) -> Setup {
         &human,
         run,
         Command::AddParticipant {
+            recipient: None,
             device: approver.device_id(),
             role: Role::Operator,
         },
@@ -203,6 +204,7 @@ async fn setup(invite: bool) -> Setup {
             &human,
             run,
             Command::AddParticipant {
+                recipient: None,
                 device: agent,
                 role: Role::Agent,
             },

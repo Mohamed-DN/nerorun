@@ -53,6 +53,8 @@ pub enum Command {
     AddParticipant {
         device: DeviceId,
         role: Role,
+        /// Its mailbox encryption key, from `nero whoami`.
+        recipient: Option<String>,
     },
     /// Withdraws a device's right to record, from now on (stolen laptop, leaked key). Only the
     /// run's creator, never itself. What the device recorded before stays valid.
@@ -90,6 +92,10 @@ pub enum RunEvent {
         runbook: Runbook,
         /// Devices allowed to write to this run. The creator is always the first.
         participants: Vec<DeviceId>,
+        /// The creator's mailbox encryption key (`age1pq1...`, ML-KEM-768 + X25519). Absent in runs
+        /// created before encryption.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient: Option<String>,
     },
     StepStarted {
         step: StepId,
@@ -128,6 +134,9 @@ pub enum RunEvent {
     ParticipantAdded {
         device: DeviceId,
         role: Role,
+        /// The device's mailbox encryption key. Adding a participant again with a key sets it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient: Option<String>,
     },
     ParticipantRevoked {
         device: DeviceId,
@@ -182,7 +191,7 @@ impl RunEvent {
                 format!("decided {d} on `{step}` ({rationale})")
             }
             RunEvent::RunCancelled { reason } => format!("cancelled the run ({reason})"),
-            RunEvent::ParticipantAdded { device, role } => match role {
+            RunEvent::ParticipantAdded { device, role, .. } => match role {
                 Role::Operator => format!("invited {} as an operator", device.short()),
                 Role::Agent => format!("invited {} as an AI agent", device.short()),
             },
@@ -213,7 +222,15 @@ impl RunEvent {
                 rationale,
             },
             RunEvent::RunCancelled { reason } => Command::Cancel { reason },
-            RunEvent::ParticipantAdded { device, role } => Command::AddParticipant { device, role },
+            RunEvent::ParticipantAdded {
+                device,
+                role,
+                recipient,
+            } => Command::AddParticipant {
+                device,
+                role,
+                recipient,
+            },
             RunEvent::ParticipantRevoked { device, reason } => {
                 Command::RevokeParticipant { device, reason }
             }

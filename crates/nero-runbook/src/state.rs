@@ -115,6 +115,8 @@ pub struct RunState {
     pub agents: Vec<DeviceId>,
     /// Participants whose right to record was withdrawn, in order.
     pub revoked: Vec<Revocation>,
+    /// Each participant's mailbox encryption key, where one was given.
+    pub recipients: std::collections::BTreeMap<DeviceId, String>,
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
@@ -133,6 +135,7 @@ impl RunState {
             runbook_hash,
             runbook,
             participants,
+            recipient,
         } = &event.payload
         else {
             return Err(RunError::NotARun);
@@ -150,6 +153,10 @@ impl RunState {
         }
         let mut state = Self::new(*run, runbook, runbook_hash.clone(), event.at, event.author);
         state.participants.clone_from(participants);
+        if let Some(recipient) = recipient {
+            check_recipient(recipient).map_err(|e| RunError::Corrupt(e.to_string()))?;
+            state.recipients.insert(event.author, recipient.clone());
+        }
         state.promote();
         Ok(state)
     }
@@ -185,6 +192,7 @@ impl RunState {
             participants: vec![created_by],
             agents: Vec::new(),
             revoked: Vec::new(),
+            recipients: std::collections::BTreeMap::new(),
             steps,
             cancelled: None,
             index: HashMap::new(),
@@ -498,14 +506,25 @@ impl RunState {
                 }
             }
             Command::Cancel { reason } => RunEvent::RunCancelled { reason },
-            Command::AddParticipant { device, role } => {
+            Command::AddParticipant {
+                device,
+                role,
+                recipient,
+            } => {
+                if let Some(recipient) = &recipient {
+                    check_recipient(recipient)?;
+                }
                 if actor != self.created_by {
                     return Err(RunError::OnlyCreatorInvites);
                 }
                 if self.is_revoked(device) {
                     return Err(RunError::Revoked(device));
                 }
-                RunEvent::ParticipantAdded { device, role }
+                RunEvent::ParticipantAdded {
+                    device,
+                    role,
+                    recipient,
+                }
             }
             Command::RevokeParticipant { device, reason } => {
                 if actor != self.created_by {
@@ -530,6 +549,19 @@ impl RunState {
                 RunEvent::ParticipantRevoked { device, reason }
             }
         })
+    }
+
+    /// The encryption keys of every participant still allowed to record, or the participants that
+    /// have none (the run is then sent unencrypted). A revoked device is never a recipient.
+    pub fn mailbox_recipients(&self) -> Result<Vec<String>, Vec<DeviceId>> {
+        let current = self.participants.iter().filter(|d| !self.is_revoked(**d));
+        let (have, missing): (Vec<_>, Vec<_>) =
+            current.partition(|d| self.recipients.contains_key(*d));
+        if missing.is_empty() {
+            Ok(have.iter().map(|d| self.recipients[*d].clone()).collect())
+        } else {
+            Err(missing.into_iter().copied().collect())
+        }
     }
 
     /// Whether the device's right to record in this run was withdrawn.
@@ -701,7 +733,14 @@ impl RunState {
                 self.promote(); // re-derives the groups
                 return Ok(());
             }
-            RunEvent::ParticipantAdded { device, role } => {
+            RunEvent::ParticipantAdded {
+                device,
+                role,
+                recipient,
+            } => {
+                if let Some(recipient) = recipient {
+                    self.recipients.insert(*device, recipient.clone());
+                }
                 if !self.participants.contains(device) {
                     self.participants.push(*device);
                     if *role == Role::Agent {
@@ -731,4 +770,26 @@ impl RunState {
             }
         }
     }
+}
+
+/// The longest mailbox encryption key accepted. A hybrid ML-KEM-768 + X25519 key is about 2 KB.
+const MAX_RECIPIENT: usize = 4096;
+
+/// A mailbox encryption key: age's hybrid post-quantum recipient (`age1pq1...`, bech32).
+/// Checked here by shape only; the mailbox parses it fully before encrypting.
+fn check_recipient(recipient: &str) -> Result<(), RunError> {
+    let bad = |why: &str| RunError::BadRecipient(why.to_owned());
+    if !recipient.starts_with("age1pq1") {
+        return Err(bad("it must start with age1pq1 (from `nero whoami`)"));
+    }
+    if recipient.len() > MAX_RECIPIENT {
+        return Err(bad("it is too long"));
+    }
+    if !recipient
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    {
+        return Err(bad("it may hold only lowercase letters and digits"));
+    }
+    Ok(())
 }

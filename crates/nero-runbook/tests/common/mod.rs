@@ -64,6 +64,7 @@ pub fn invite(run: &mut Run, owner: &DeviceKey, guest: &DeviceKey) {
     run.execute(
         owner,
         Command::AddParticipant {
+            recipient: None,
             device: guest.device_id(),
             role: nero_runbook::Role::Operator,
         },

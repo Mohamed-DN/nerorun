@@ -101,8 +101,9 @@ Synthetic database migration (demo) — run 01a25c10-…
 
 What happens:
 
-- A device that receives a run for the first time can read it; to record in it, the run's creator
-  must invite it (`nero run invite <run> <device>`, the id from `nero whoami` on that device).
+- To record in a run, a device must be invited by the run's creator:
+  `nero run invite <run> <device> --mailbox-key <key>`, with the id from `nero whoami` and the key
+  from `nero whoami --mailbox-key` on that device.
 - A stolen laptop or a leaked agent key: the creator runs
   `nero run revoke <run> <first 8 characters of its id> --reason "laptop stolen"`. Anything that
   device signs after the revocation is refused, on every device, even if it was offline.
@@ -111,8 +112,12 @@ What happens:
   failed it), it becomes a note on the step and nothing is decided for you.
 - Nothing recorded is ever lost: every original event stays in the folder as evidence.
 - Sync again after acting, on each device, until every device says `up to date`.
-- The folder's files are signed but **not encrypted yet**: use a folder only people you trust can
-  read. Encryption is the next step of M2.
+- **The folder sees only ciphertext** when every participant of a run has a mailbox key: each file
+  is encrypted with age's hybrid post-quantum type (ML-KEM-768 + X25519) to exactly the devices
+  still allowed to record. A revoked device cannot read what is sent after its revocation; a
+  device invited later receives the whole history. If a participant has no key, `nero sync` says
+  `NOT ENCRYPTED` and names it: invite it again with `--mailbox-key`. Files sent before that stay
+  readable in the folder (it is never rewritten).
 
 ## Writing a runbook
 

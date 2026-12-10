@@ -42,6 +42,8 @@ pub enum RunError {
     Revoked(DeviceId),
     #[error("only the device that created the run can revoke participants")]
     OnlyCreatorRevokes,
+    #[error("not a mailbox encryption key: {0}")]
+    BadRecipient(String),
     #[error("cannot revoke {}: {reason}", .device.short())]
     CannotRevoke { device: DeviceId, reason: String },
 }

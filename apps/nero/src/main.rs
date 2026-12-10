@@ -36,7 +36,12 @@ enum Cmd {
     /// Create this device's identity and a `.nero/` workspace folder here.
     Init,
     /// Print this device's full identity, to be invited into someone else's run.
-    Whoami,
+    Whoami {
+        /// Print instead this device's mailbox encryption key (public), for `nero run invite
+        /// --mailbox-key`: runs whose participants all have one travel encrypted.
+        #[arg(long)]
+        mailbox_key: bool,
+    },
     /// Where this device's key is kept, and moving it into the credential store
     #[command(subcommand)]
     Key(KeyCmd),
@@ -104,6 +109,10 @@ enum RunCmd {
         /// Admit the device as an AI agent: it may only execute steps marked `agent: true`.
         #[arg(long)]
         agent: bool,
+        /// The device's mailbox encryption key (`nero whoami --mailbox-key` on that device). Invite
+        /// a device already in the run again to give it one.
+        #[arg(long)]
+        mailbox_key: Option<String>,
     },
     /// Withdraw a device's right to record in this run (stolen laptop, leaked agent key). Creator
     /// only. The device may be given by the short id shown in `nero run status`.
@@ -198,7 +207,12 @@ async fn main() -> Result<()> {
                 ws.root().join(nero_workspace::DIR).display()
             );
         }
-        Cmd::Whoami => println!("{}", identity::load(&home()?)?.device_id()),
+        Cmd::Whoami { mailbox_key: false } => {
+            println!("{}", identity::load(&home()?)?.device_id());
+        }
+        Cmd::Whoami { mailbox_key: true } => {
+            println!("{}", identity::mailbox_key(&home()?)?.recipient());
+        }
         Cmd::Key(KeyCmd::Where) => {
             let home = home()?;
             match identity::storage(&home) {
@@ -375,7 +389,12 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 None => print!("{text}"),
             }
         }
-        RunCmd::Invite { run, device, agent } => {
+        RunCmd::Invite {
+            run,
+            device,
+            agent,
+            mailbox_key,
+        } => {
             let device = DeviceId::from_hex(device.trim()).ok_or_else(|| {
                 miette!(
                     help = "ask the other person to run `nero whoami`",
@@ -383,7 +402,15 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
                 )
             })?;
             let role = if agent { Role::Agent } else { Role::Operator };
-            record(run, Command::AddParticipant { device, role }).await?;
+            record(
+                run,
+                Command::AddParticipant {
+                    recipient: mailbox_key.map(|k| k.trim().to_owned()),
+                    device,
+                    role,
+                },
+            )
+            .await?;
             println!("device {} can now record in this run", device.short());
         }
         RunCmd::Revoke {

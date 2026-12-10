@@ -34,6 +34,7 @@ async fn two_devices_sync_a_run_and_converge_after_working_apart() {
         &ka,
         run,
         Command::AddParticipant {
+            recipient: Some(identity::mailbox_key(b.home()).unwrap().recipient()),
             device: kb.device_id(),
             role: Role::Operator,
         },
@@ -115,6 +116,7 @@ async fn an_interrupted_rebase_recovers_but_a_missing_head_is_still_refused() {
         &ka,
         run,
         Command::AddParticipant {
+            recipient: None,
             device: kb.device_id(),
             role: Role::Operator,
         },
@@ -151,4 +153,123 @@ async fn an_interrupted_rebase_recovers_but_a_missing_head_is_still_refused() {
         matches!(refused, nero_workspace::Error::NotWhatWasSeen(_)),
         "{refused:?}"
     );
+}
+
+fn files_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_in(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn sealed_only(mailbox: &Mailbox) -> bool {
+    files_in(mailbox.root())
+        .iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "age"))
+        .all(|p| p.extension().is_some_and(|x| x == "age"))
+}
+
+async fn add(ws: &Workspace, run: nero_core::RunId, other: &Workspace, with_key: bool) {
+    let key = ws.device_key().unwrap();
+    let recipient = with_key.then(|| identity::mailbox_key(other.home()).unwrap().recipient());
+    ws.record(
+        &key,
+        run,
+        Command::AddParticipant {
+            device: other.device_key().unwrap().device_id(),
+            role: Role::Operator,
+            recipient,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_run_whose_participants_all_have_keys_travels_encrypted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mailbox = Mailbox::open(dir.path().join("mailbox")).unwrap();
+    let a = device(&dir.path().join("a")).await;
+    let b = device(&dir.path().join("b")).await;
+    let ka = a.device_key().unwrap();
+    let run = a
+        .start_run(&ka, Runbook::from_yaml(FIXTURE).unwrap())
+        .await
+        .unwrap()
+        .id();
+    add(&a, run, &b, true).await;
+    let sent = a.sync(&mailbox).await.unwrap();
+    assert!(sent.runs[0].unsealed.is_empty());
+    assert!(sealed_only(&mailbox));
+    let got = b.sync(&mailbox).await.unwrap();
+    assert_eq!(got.runs[0].report.received, 2);
+    assert!(sealed_only(&mailbox));
+}
+
+#[tokio::test]
+async fn a_participant_without_a_key_means_plain_files_and_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let mailbox = Mailbox::open(dir.path().join("mailbox")).unwrap();
+    let a = device(&dir.path().join("a")).await;
+    let b = device(&dir.path().join("b")).await;
+    let ka = a.device_key().unwrap();
+    let run = a
+        .start_run(&ka, Runbook::from_yaml(FIXTURE).unwrap())
+        .await
+        .unwrap()
+        .id();
+    add(&a, run, &b, false).await;
+    let sent = a.sync(&mailbox).await.unwrap();
+    assert_eq!(sent.runs[0].unsealed, [b.device_key().unwrap().device_id()]);
+    assert!(!sealed_only(&mailbox));
+    assert_eq!(b.sync(&mailbox).await.unwrap().runs[0].report.received, 2);
+
+    // Giving B's key later seals what follows, and the whole history again for the new set.
+    add(&a, run, &b, true).await;
+    let resent = a.sync(&mailbox).await.unwrap();
+    assert!(resent.runs[0].unsealed.is_empty());
+    let sealed = files_in(mailbox.root())
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "age"))
+        .count();
+    assert!(sealed >= 1);
+    assert_eq!(b.sync(&mailbox).await.unwrap().runs[0].report.received, 1);
+}
+
+#[tokio::test]
+async fn a_revoked_device_cannot_read_what_is_sent_after_its_revocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mailbox = Mailbox::open(dir.path().join("mailbox")).unwrap();
+    let a = device(&dir.path().join("a")).await;
+    let b = device(&dir.path().join("b")).await;
+    let ka = a.device_key().unwrap();
+    let run = a
+        .start_run(&ka, Runbook::from_yaml(FIXTURE).unwrap())
+        .await
+        .unwrap()
+        .id();
+    add(&a, run, &b, true).await;
+    a.sync(&mailbox).await.unwrap();
+    b.sync(&mailbox).await.unwrap();
+    a.record(
+        &ka,
+        run,
+        Command::RevokeParticipant {
+            device: b.device_key().unwrap().device_id(),
+            reason: "laptop lost".into(),
+        },
+    )
+    .await
+    .unwrap();
+    a.record(&ka, run, start("freeze")).await.unwrap();
+    a.sync(&mailbox).await.unwrap();
+    let after = b.sync(&mailbox).await.unwrap();
+    assert_eq!(after.runs[0].report.received, 0, "nothing new readable");
+    assert!(after.runs[0].not_for_me > 0);
 }

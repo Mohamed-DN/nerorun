@@ -81,6 +81,17 @@ A shared folder through which **Devices** exchange **Events**, where each device
 files in its own subfolder.
 _Avoid_: sync folder, share, remote
 
+**Mailbox key**:
+A **Device**'s age key pair (hybrid ML-KEM-768 + X25519). Its public half, recorded in the run when
+the device is invited, lets others encrypt **Mailbox** files to it; the secret half stays in the
+OS credential store.
+_Avoid_: workspace key, encryption password
+
+**Seal**:
+The set of **Mailbox keys** a mailbox file is encrypted to: every participant of the run that is
+not revoked. When it changes, the history is sent again, sealed to the new set.
+_Avoid_: group key, ACL
+
 **Fork**:
 Two or more **Events** that continue the same event of a **History**, written by devices that
 worked apart.

@@ -129,6 +129,8 @@ summary and requires it to match the pack exactly.
 <device home>/             $NERO_HOME, or the OS data folder (dev.nerorun.nerorun)
   device.keyref            name of the key's entry in the OS credential store (the key is not on disk)
   device.key               only with NERO_KEY_STORE=file (servers, CI): ed25519 key, 0600, atomic
+  device.mailbox           only with NERO_KEY_STORE=file: age post-quantum mailbox key (otherwise
+                           in the credential store next to the signing key)
   heads/<run>.json         the newest {seq, hash} this device has seen per run
   synced/<run>.json        this device's own events it already re-applied after a fork
 <mailbox folder>/          shared by your devices (cloud drive, share, USB stick)
@@ -149,9 +151,11 @@ run can always be exported as an evidence pack.
   content, no Tauri plugins (no fs, shell, http). The window may call only the app's own eight
   commands (`capabilities/default.json`). Run data is inserted with `textContent`, never as HTML.
 - **Colour choices** stay in the webview's local storage and never enter a run.
-- **Mailbox folder.** Readable today (events are signed, not encrypted): anyone who can read the
-  folder can read the runs, and nobody can forge or alter an event without detection. Encryption
-  is the next slice of M2 (ADR 0009). A device only accepts events that pass signature, chain and
+- **Mailbox folder.** Each file is encrypted (age, hybrid ML-KEM-768 + X25519, ADR 0010) to the
+  mailbox keys of the run's participants that are not revoked, when all of them have one;
+  otherwise it is plain and `nero sync` warns. Nobody can forge or alter an event without
+  detection either way. The folder still sees file names: run ids, device ids, sequence numbers,
+  sizes and times. A device only accepts events that pass signature, chain and
   rules; events of devices that were never invited are ignored.
 
 ## 8. Quality gates
@@ -172,6 +176,5 @@ benchmark with published numbers; any performance claim needs a reproducible ben
 
 ## 9. Next
 
-M2 continues (ADR 0009, "Not yet"): encrypted mailbox files with a workspace key shared at pairing,
-sync status in the cockpit, direct device-to-device transport (iroh), S3-compatible storage as a
+M2 continues (ADR 0009, "Not yet"): sync status in the cockpit, direct device-to-device transport (iroh), S3-compatible storage as a
 mailbox, and exclusive-step claims. Ideas not yet planned are in [ideas.md](ideas.md).

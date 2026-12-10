@@ -157,8 +157,15 @@ impl Session {
                 .to_owned()
         })?;
         let role = if agent { Role::Agent } else { Role::Operator };
-        self.record(run, Command::AddParticipant { device, role })
-            .await
+        self.record(
+            run,
+            Command::AddParticipant {
+                recipient: None,
+                device,
+                role,
+            },
+        )
+        .await
     }
 
     async fn record(&self, run: &str, command: Command) -> Result<CockpitView, String> {

@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use crate::Event;
 use crate::files::{self, Created};
+use crate::seal::{MailboxKey, OpenError, Seal};
 
 const MARKER: &str = "nerorun-mailbox";
 const MARKER_TEXT: &str = "NERORUN mailbox, format 1.\n\
@@ -18,6 +19,8 @@ pub enum MailboxError {
         "{0} is not a NERORUN mailbox and is not empty; choose an empty folder or an existing mailbox"
     )]
     NotAMailbox(PathBuf),
+    #[error("mailbox key: {0}")]
+    BadKey(String),
     #[error("{path}: {source}")]
     Io {
         path: PathBuf,
@@ -51,6 +54,11 @@ pub struct Fetched {
     /// Files that could not be read as events (still being copied by a cloud drive, or damaged).
     /// They are skipped, never deleted.
     pub unreadable: Vec<PathBuf>,
+    /// Sealed files encrypted to other devices only (this one was added later, or revoked).
+    pub not_for_me: Vec<PathBuf>,
+    /// The hashes of the events read, by the [`Seal::id`] of the files that held them; plain
+    /// files under the empty id.
+    pub sealed_to: std::collections::BTreeMap<String, std::collections::HashSet<String>>,
 }
 
 impl Mailbox {
@@ -102,6 +110,15 @@ impl Mailbox {
     /// Every event of `run` in the mailbox, from every device. Not yet checked: pass them to
     /// [`crate::merge`] or [`crate::reconcile`], which check each one.
     pub fn fetch(&self, run: RunId) -> Result<Fetched, MailboxError> {
+        self.fetch_with(run, None)
+    }
+
+    /// [`Mailbox::fetch`], also opening files sealed to `key`.
+    pub fn fetch_with(
+        &self,
+        run: RunId,
+        key: Option<&MailboxKey>,
+    ) -> Result<Fetched, MailboxError> {
         let mut out = Fetched::default();
         let dir = self.run_dir(run);
         let devices = match std::fs::read_dir(&dir) {
@@ -117,7 +134,7 @@ impl Mailbox {
             }
             for file in std::fs::read_dir(&device).map_err(io(&device))? {
                 let path = file.map_err(io(&device))?.path();
-                if path.extension().is_some_and(|x| x == "json") {
+                if path.extension().is_some_and(|x| x == "json" || x == "age") {
                     files.push(path);
                 }
             }
@@ -125,13 +142,26 @@ impl Mailbox {
         files.sort();
         for path in files {
             let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_MAILBOX_FILE);
-            let parsed = small
-                .then(|| std::fs::read(&path).ok())
-                .flatten()
-                .and_then(|bytes| serde_json::from_slice::<Vec<Event>>(&bytes).ok());
-            match parsed {
-                Some(events) => out.events.extend(events),
-                None => out.unreadable.push(path),
+            let bytes = small.then(|| std::fs::read(&path).ok()).flatten();
+            let seal = seal_of(&path);
+            let opened = match (bytes, &seal, key) {
+                (None, _, _) => Err(OpenError::Damaged),
+                (Some(bytes), None, _) => {
+                    serde_json::from_slice::<Vec<Event>>(&bytes).map_err(|_| OpenError::Damaged)
+                }
+                (Some(_), Some(_), None) => Err(OpenError::NotForMe),
+                (Some(bytes), Some(_), Some(key)) => key.open(&bytes),
+            };
+            match opened {
+                Ok(events) => {
+                    out.sealed_to
+                        .entry(seal.unwrap_or_default())
+                        .or_default()
+                        .extend(events.iter().map(|e| e.hash.clone()));
+                    out.events.extend(events);
+                }
+                Err(OpenError::NotForMe) => out.not_for_me.push(path),
+                Err(OpenError::Damaged) => out.unreadable.push(path),
             }
         }
         Ok(out)
@@ -145,22 +175,56 @@ impl Mailbox {
         device: DeviceId,
         events: &[Event],
     ) -> Result<Option<PathBuf>, MailboxError> {
+        let body = serde_json::to_vec(events).expect("events serialize");
+        self.publish_file(run, device, events, "json", &body, |held| held == body)
+    }
+
+    /// [`Mailbox::publish`], encrypted to `seal`. `key` is this device's own mailbox key: the
+    /// publisher is always a recipient, and uses it to recognise a file it already sent (two
+    /// encryptions of the same events never have the same bytes).
+    pub fn publish_sealed(
+        &self,
+        run: RunId,
+        device: DeviceId,
+        events: &[Event],
+        seal: &Seal,
+        key: &MailboxKey,
+    ) -> Result<Option<PathBuf>, MailboxError> {
+        let body = seal.seal(events)?;
+        self.publish_file(
+            run,
+            device,
+            events,
+            &format!("{}.age", seal.id()),
+            &body,
+            |held| key.open(held).is_ok_and(|opened| opened == events),
+        )
+    }
+
+    fn publish_file(
+        &self,
+        run: RunId,
+        device: DeviceId,
+        events: &[Event],
+        extension: &str,
+        body: &[u8],
+        same: impl Fn(&[u8]) -> bool,
+    ) -> Result<Option<PathBuf>, MailboxError> {
         let (Some(first), Some(last)) = (events.first(), events.last()) else {
             return Ok(None);
         };
         let dir = self.run_dir(run).join(device.to_string());
         std::fs::create_dir_all(&dir).map_err(io(&dir))?;
-        let name = format!(
-            "{:08}-{:08}-{}.json",
+        let stem = format!(
+            "{:08}-{:08}-{}",
             first.seq,
             last.seq,
             &blake3_of(events)[..16]
         );
-        let path = dir.join(name);
-        let body = serde_json::to_vec(events).expect("events serialize");
-        match files::create_only(&path, &body).map_err(io(&path))? {
+        let path = dir.join(format!("{stem}.{extension}"));
+        match files::create_only(&path, body).map_err(io(&path))? {
             Created::New => Ok(Some(path)),
-            Created::Existed if std::fs::read(&path).is_ok_and(|held| held == body) => {
+            Created::Existed if std::fs::read(&path).is_ok_and(|held| same(&held)) => {
                 Ok(Some(path))
             }
             Created::Existed => {
@@ -170,8 +234,8 @@ impl Mailbox {
                 let mut nonce = [0u8; 4];
                 getrandom::fill(&mut nonce)
                     .map_err(|e| io(&dir)(std::io::Error::other(e.to_string())))?;
-                let other = path.with_extension(format!("{}.json", hex::encode(nonce)));
-                files::create_only(&other, &body).map_err(io(&other))?;
+                let other = dir.join(format!("{stem}.{}.{extension}", hex::encode(nonce)));
+                files::create_only(&other, body).map_err(io(&other))?;
                 Ok(Some(other))
             }
         }
@@ -184,4 +248,13 @@ fn blake3_of(events: &[Event]) -> String {
         hasher.update(e.hash.as_bytes());
     }
     hasher.finalize().to_hex().to_string()
+}
+
+/// The seal id in a sealed file's name (`<first>-<last>-<hash>.<seal>[.<nonce>].age`).
+fn seal_of(path: &Path) -> Option<String> {
+    if path.extension()? != "age" {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    name.split('.').nth(1).map(str::to_owned)
 }

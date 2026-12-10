@@ -36,6 +36,7 @@ fn build() -> Run {
         &mut run,
         &op,
         Command::AddParticipant {
+            recipient: None,
             device: approver.device_id(),
             role: Role::Operator,
         },
@@ -44,6 +45,7 @@ fn build() -> Run {
         &mut run,
         &op,
         Command::AddParticipant {
+            recipient: None,
             device: agent.device_id(),
             role: Role::Agent,
         },

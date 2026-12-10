@@ -211,6 +211,7 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
             .decide(
                 me,
                 Command::AddParticipant {
+                    recipient: None,
                     device: me,
                     role: Role::Operator,
                 },
@@ -722,7 +723,7 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
             non_empty(rationale),
         ),
         RunEvent::RunCancelled { reason } => ("Run cancelled".to_owned(), non_empty(reason)),
-        RunEvent::ParticipantAdded { device, role } => (
+        RunEvent::ParticipantAdded { device, role, .. } => (
             format!(
                 "Added device {} as {}",
                 device.short(),
@@ -770,6 +771,7 @@ mod tests {
         run.execute(
             &creator,
             Command::AddParticipant {
+                recipient: None,
                 device: approver.device_id(),
                 role: Role::Operator,
             },
@@ -1125,6 +1127,7 @@ mod tests {
             &mut f,
             &k,
             Command::AddParticipant {
+                recipient: None,
                 device: agent.device_id(),
                 role: Role::Agent,
             },

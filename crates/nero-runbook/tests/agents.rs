@@ -18,6 +18,7 @@ fn setup() -> (Run, DeviceKey, DeviceKey) {
     run.execute(
         &human,
         Command::AddParticipant {
+            recipient: None,
             device: agent.device_id(),
             role: Role::Agent,
         },
@@ -96,6 +97,7 @@ fn an_agent_never_decides_gates_skips_cancels_or_invites() {
     denied(run.execute(
         &agent,
         Command::AddParticipant {
+            recipient: None,
             device: DeviceKey::generate().device_id(),
             role: Role::Agent,
         },

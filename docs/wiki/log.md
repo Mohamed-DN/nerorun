@@ -73,3 +73,13 @@ names: the old fixed `.tmp` name was shared by concurrent writers). Identity cre
 with one key; migration resumes safely. Caps: runbook 4 MB, mailbox file 16 MB, note 64 KB.
 A half-written mailbox file under the final name is kept and the events go under another name.
 SECURITY.md added.
+
+## [2026-12-10] ingest | Phase 6: encrypted mailbox (hybrid post-quantum)
+age 0.13 `pq` (X-Wing: ML-KEM-768 + X25519); plain X25519 is "legacy" there. Recipients ride in
+`RunCreated.recipient` and `ParticipantAdded.recipient` (optional: old bytes unchanged). A file is
+sealed to the non-revoked participants; the seal id (blake3 of the sorted recipients) is in the
+file name, and anything not yet sealed to the current set is re-sent, so a late device reads the
+whole history and a revoked one nothing new. Encryption is randomized, so "already published" is
+checked by opening the file with the publisher's own key. Mailbox key lives with the signing key
+(credential store entry `<account>-mailbox`, or `device.mailbox`) and moves with `nero key migrate`.
+CLI: `nero whoami --mailbox-key`, `nero run invite --mailbox-key`, `NOT ENCRYPTED` warning.

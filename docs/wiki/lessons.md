@@ -28,3 +28,5 @@ Each lesson names the check that now catches it, when there is one.
   use a random temporary name next to the target.
 - "Check exists, then rename" is a race; `rename` replaces. Create-only means `create_new` or a
   hard link from a complete temporary file.
+- Randomized encryption breaks "same file already there" checks by byte comparison: compare the
+  decrypted content instead (the publisher is always a recipient).

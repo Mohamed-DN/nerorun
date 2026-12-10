@@ -17,6 +17,16 @@ impl Run {
     /// Starts a new run. The full runbook and its hash are recorded in the first event, so the run
     /// proves which revision it executed even if the file changes later.
     pub fn create(key: &DeviceKey, runbook: Runbook, at: Timestamp) -> Self {
+        Self::create_with_recipient(key, runbook, None, at)
+    }
+
+    /// [`Run::create`], recording the creator's mailbox encryption key (see `nero_sync`).
+    pub fn create_with_recipient(
+        key: &DeviceKey,
+        runbook: Runbook,
+        recipient: Option<String>,
+        at: Timestamp,
+    ) -> Self {
         let mut log = EventLog::new();
         let event = log.append(
             key,
@@ -25,6 +35,7 @@ impl Run {
                 runbook_hash: runbook.content_hash().to_hex().to_string(),
                 runbook,
                 participants: vec![key.device_id()],
+                recipient,
             },
             at,
         );

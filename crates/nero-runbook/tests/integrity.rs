@@ -15,6 +15,7 @@ fn created(key: &DeviceKey) -> EventLog<RunEvent> {
     log.append(
         key,
         RunEvent::RunCreated {
+            recipient: None,
             run: RunId::new(),
             runbook_hash: rb.content_hash().to_hex().to_string(),
             runbook: rb,
@@ -100,6 +101,7 @@ fn a_gate_cannot_pass_without_a_decision() {
         &me,
         vec![
             RunEvent::ParticipantAdded {
+                recipient: None,
                 device: other.device_id(),
                 role: nero_runbook::Role::Operator,
             },
@@ -185,6 +187,7 @@ fn strangers_are_refused_live_and_only_the_creator_invites() {
         run.execute(
             &guest,
             Command::AddParticipant {
+                recipient: None,
                 device: stranger.device_id(),
                 role: nero_runbook::Role::Operator,
             },

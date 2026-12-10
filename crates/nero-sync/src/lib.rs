@@ -17,18 +17,22 @@
 //! (a cloud-drive folder, a network share, a USB stick) where each device only ever creates new
 //! files in its own subfolder, so no two devices write the same file.
 //!
-//! Not yet: encryption of mailbox files (they hold signed but readable events, so use only storage
-//! you trust), direct device-to-device transport, and exclusive-step claims. See
+//! Files are encrypted to the run's participants with [`Seal`] (age, hybrid post-quantum) when all
+//! of them have a [`MailboxKey`]; see [`files`] for how they are written.
+//!
+//! Not yet: direct device-to-device transport, and exclusive-step claims. See
 //! `docs/adr/0009-sync-of-runs.md`.
 
 pub mod files;
 mod mailbox;
 mod merge;
 mod rebase;
+mod seal;
 
 pub use mailbox::{Fetched, MAX_MAILBOX_FILE, Mailbox, MailboxError};
 pub use merge::{MergeError, Merged, merge};
 pub use rebase::{Conflict, Rebased, Reconciled, SyncError, rebase, reconcile};
+pub use seal::{MailboxKey, OpenError, Seal};
 
 /// A signed event of a run.
 pub type Event = nero_log::SignedEvent<nero_runbook::RunEvent>;

@@ -200,7 +200,8 @@ impl Workspace {
 
     /// Starts a new run of `runbook`, signed by `key`.
     pub async fn start_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
-        let run = Run::create(key, runbook, jiff::Timestamp::now());
+        let recipient = identity::mailbox_key(&self.home)?.recipient();
+        let run = Run::create_with_recipient(key, runbook, Some(recipient), jiff::Timestamp::now());
         self.store.append(run.id(), &run.events()[0]).await?;
         self.remember(&run)?;
         Ok(run)
@@ -246,6 +247,46 @@ impl Workspace {
         Ok(out)
     }
 
+    /// Sends what the mailbox lacks. When every participant still allowed to record has a mailbox
+    /// key, files are sealed to exactly them, and anything not yet sealed to that set is sent
+    /// again: a device added later can read the whole history, a revoked one nothing new. Returns
+    /// the participants without a key (then files are plain).
+    fn send(
+        &self,
+        mailbox: &Mailbox,
+        run: RunId,
+        me: nero_core::DeviceId,
+        report: &Reconciled,
+        fetched: &nero_sync::Fetched,
+        mailbox_key: &nero_sync::MailboxKey,
+    ) -> Result<Vec<nero_core::DeviceId>, Error> {
+        let recipients = Run::open(report.chain.clone())
+            .map_err(|source| Error::Open { run, source })?
+            .state()
+            .mailbox_recipients();
+        match recipients {
+            Err(missing) => {
+                mailbox.publish(run, me, &report.publish)?;
+                Ok(missing)
+            }
+            Ok(recipients) => {
+                let seal = nero_sync::Seal::to(&recipients)?;
+                let held = fetched.sealed_to.get(seal.id());
+                let mut seen = std::collections::HashSet::new();
+                let missing: Vec<_> = report
+                    .chain
+                    .iter()
+                    .chain(&report.publish)
+                    .filter(|e| held.is_none_or(|h| !h.contains(&e.hash)))
+                    .filter(|e| seen.insert(e.hash.clone()))
+                    .cloned()
+                    .collect();
+                mailbox.publish_sealed(run, me, &missing, &seal, mailbox_key)?;
+                Ok(Vec::new())
+            }
+        }
+    }
+
     async fn sync_run(
         &self,
         mailbox: &Mailbox,
@@ -253,7 +294,8 @@ impl Workspace {
         key: &nero_log::DeviceKey,
     ) -> Result<Option<RunSync>, Error> {
         {
-            let fetched = mailbox.fetch(run)?;
+            let mailbox_key = identity::mailbox_key(&self.home)?;
+            let fetched = mailbox.fetch_with(run, Some(&mailbox_key))?;
             let stored = self.store.load(run).await?;
             let local = if stored.is_empty() {
                 Vec::new()
@@ -282,16 +324,28 @@ impl Workspace {
                 opened.events().to_vec()
             };
             let mut handled = identity::handled(&self.home, run)?;
-            let report =
-                match nero_sync::reconcile(run, local.clone(), fetched.events, key, &handled) {
-                    Ok(report) => report,
-                    // Events of a run whose creation has not reached the mailbox yet: wait for it.
-                    Err(SyncError::Merge(MergeError::NoCreation(_))) if local.is_empty() => {
-                        return Ok(None);
-                    }
-                    Err(source) => return Err(Error::Sync { run, source }),
-                };
-            mailbox.publish(run, key.device_id(), &report.publish)?;
+            let report = match nero_sync::reconcile(
+                run,
+                local.clone(),
+                fetched.events.clone(),
+                key,
+                &handled,
+            ) {
+                Ok(report) => report,
+                // Events of a run whose creation has not reached the mailbox yet: wait for it.
+                Err(SyncError::Merge(MergeError::NoCreation(_))) if local.is_empty() => {
+                    return Ok(None);
+                }
+                Err(source) => return Err(Error::Sync { run, source }),
+            };
+            let unsealed = self.send(
+                mailbox,
+                run,
+                key.device_id(),
+                &report,
+                &fetched,
+                &mailbox_key,
+            )?;
             // Remembered before the history changes: the re-applied events are already in the
             // mailbox, so a stop after this point loses nothing, and they are not re-applied twice.
             if !report.handled.is_empty() {
@@ -321,6 +375,8 @@ impl Workspace {
                 title,
                 report,
                 unreadable: fetched.unreadable,
+                not_for_me: fetched.not_for_me.len(),
+                unsealed,
             }))
         }
     }
@@ -348,4 +404,9 @@ pub struct RunSync {
     pub report: Reconciled,
     /// Mailbox files that could not be read yet (still being copied, or damaged). Skipped.
     pub unreadable: Vec<PathBuf>,
+    /// Encrypted mailbox files this device cannot open: sent before it was given a key, or after
+    /// it was revoked.
+    pub not_for_me: usize,
+    /// Participants without a mailbox key. While there are any, this run is sent unencrypted.
+    pub unsealed: Vec<nero_core::DeviceId>,
 }

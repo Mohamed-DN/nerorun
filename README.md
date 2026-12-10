@@ -8,8 +8,8 @@ device that recorded it and chained to the one before. Months later, anyone can 
 what, in which order, under which rules, from one file, without trusting a server.
 
 > Provisional name. Status: **M1 done** — engine, CLI, MCP server for AI agents, desktop cockpit.
-> **M2 in progress** — runs already sync between devices through a shared folder; encryption and
-> direct device-to-device transport come next.
+> **M2 in progress** — runs sync between devices through a shared folder, encrypted with
+> post-quantum hybrid keys; direct device-to-device transport comes next.
 
 ## What it does today
 
@@ -101,7 +101,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | Milestone | Scope | State |
 |---|---|---|
 | M1 | Provable runbook core: engine, signed log, gates, evidence pack, CLI; agents via MCP; sub-steps; desktop cockpit | Done |
-| M2 | Multi-device sync of run histories. Done: deterministic merge, offline work re-applied, conflicts noted for a person, mailbox folder, seeded simulation. Next: encrypted mailbox, iroh peer-to-peer, S3 mailbox, exclusive-step claims | In progress |
+| M2 | Multi-device sync of run histories. Done: deterministic merge, offline work re-applied, conflicts noted for a person, mailbox folder, seeded simulation. Done also: device revocation, encrypted post-quantum mailbox, keys in the OS credential store. Next: iroh peer-to-peer, S3 mailbox, exclusive-step claims | In progress |
 | M3 | Documents and knowledge: Markdown notes, search, links, CRDT editing | Planned |
 | Later | Ideas with a first assessment, not scheduled | [docs/ideas.md](docs/ideas.md) |
 

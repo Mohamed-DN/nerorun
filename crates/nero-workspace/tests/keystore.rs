@@ -97,3 +97,29 @@ fn processes_creating_an_identity_at_once_end_with_the_same_key() {
         assert!(ids.iter().all(|id| *id == ids[0]), "{choice:?}: {ids:?}");
     }
 }
+
+#[test]
+fn the_mailbox_key_lives_where_the_signing_key_lives_and_moves_with_it() {
+    let home = tempfile::tempdir().unwrap();
+    let store = MemorySecrets::default();
+    identity::load_or_create_with(home.path(), &store, KeyStorage::File).unwrap();
+    let mailbox = identity::mailbox_key_with(home.path(), &store).unwrap();
+    assert!(home.path().join("device.mailbox").exists());
+    assert_eq!(
+        identity::mailbox_key_with(home.path(), &store)
+            .unwrap()
+            .recipient(),
+        mailbox.recipient(),
+        "stable"
+    );
+    identity::migrate_with(home.path(), &store).unwrap();
+    assert!(!home.path().join("device.mailbox").exists());
+    assert_eq!(store.len(), 2);
+    assert_eq!(
+        identity::mailbox_key_with(home.path(), &store)
+            .unwrap()
+            .recipient(),
+        mailbox.recipient(),
+        "same key after the move"
+    );
+}

@@ -70,6 +70,7 @@ fn a_revoked_device_cannot_be_invited_again() {
     run.execute(&owner, revoke(&laptop, "key leaked"), at(10))
         .unwrap();
     let again = Command::AddParticipant {
+        recipient: None,
         device: laptop.device_id(),
         role: Role::Operator,
     };

@@ -19,6 +19,7 @@ fn reviewed_run() -> (Run, DeviceKey, DeviceKey, DeviceKey) {
     run.execute(
         &op,
         Command::AddParticipant {
+            recipient: None,
             device: agent.device_id(),
             role: Role::Agent,
         },

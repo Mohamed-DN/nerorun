@@ -47,6 +47,7 @@ impl Device {
             run.execute(
                 &self.key,
                 Command::AddParticipant {
+                    recipient: None,
                     device: other.id(),
                     role: Role::Operator,
                 },

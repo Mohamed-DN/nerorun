@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use nero_core::RunId;
 use nero_log::{DeviceKey, Head};
+use nero_sync::MailboxKey;
 use nero_sync::files::{self, Created};
 
 use crate::Error;
@@ -188,11 +189,7 @@ pub fn load_with(home: &Path, store: &dyn SecretStore) -> Result<DeviceKey, Erro
 /// The key named by `device.keyref`, from the credential store.
 fn load_from_store(home: &Path, store: &dyn SecretStore) -> Result<DeviceKey, Error> {
     let keyref = keyref_path(home);
-    let account = match std::fs::read_to_string(&keyref) {
-        Ok(text) => text.trim().to_owned(),
-        Err(e) if e.kind() == ErrorKind::NotFound => return Err(Error::NoIdentity),
-        Err(e) => return Err(io(&keyref)(e)),
-    };
+    let account = read_keyref(home)?;
     match store.get(&account).map_err(store_error)? {
         Some(bytes) => key_from_bytes(&bytes, &keyref),
         None => Err(Error::KeyMissing(account)),
@@ -266,6 +263,22 @@ pub fn migrate_with(home: &Path, store: &dyn SecretStore) -> Result<(), Error> {
             ));
         }
     }
+    let mailbox_file = mailbox_path(home);
+    if let Some(mailbox) = read_mailbox_file(home)? {
+        let account = mailbox_account(&read_keyref(home)?);
+        store
+            .set(&account, mailbox.secret().as_bytes())
+            .map_err(store_error)?;
+        if load_mailbox_from_store(&account, store)?.map(|k| k.recipient())
+            != Some(mailbox.recipient())
+        {
+            return Err(store_error(
+                "the credential store did not give the mailbox key back unchanged; the files were kept"
+                    .into(),
+            ));
+        }
+        std::fs::remove_file(&mailbox_file).map_err(io(&mailbox_file))?;
+    }
     std::fs::remove_file(&file).map_err(io(&file))
 }
 
@@ -336,4 +349,86 @@ pub fn remember_handled(
     sorted.sort();
     let text = serde_json::to_vec(&sorted).expect("hashes serialize");
     replace_private(&handled_path(home, run), &text)
+}
+
+/// The credential-store entry name in `device.keyref`.
+fn read_keyref(home: &Path) -> Result<String, Error> {
+    let keyref = keyref_path(home);
+    match std::fs::read_to_string(&keyref) {
+        Ok(text) => Ok(text.trim().to_owned()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(Error::NoIdentity),
+        Err(e) => Err(io(&keyref)(e)),
+    }
+}
+
+/// With a key file, the mailbox key is in this file next to it.
+fn mailbox_path(home: &Path) -> PathBuf {
+    home.join("device.mailbox")
+}
+
+/// With the credential store, the mailbox key is in the entry next to the signing key's.
+fn mailbox_account(account: &str) -> String {
+    format!("{account}-mailbox")
+}
+
+fn read_mailbox_file(home: &Path) -> Result<Option<MailboxKey>, Error> {
+    let path = mailbox_path(home);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => MailboxKey::from_secret(&text)
+            .map(Some)
+            .map_err(|_| Error::DamagedKey(path)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io(&path)(e)),
+    }
+}
+
+fn load_mailbox_from_store(
+    account: &str,
+    store: &dyn SecretStore,
+) -> Result<Option<MailboxKey>, Error> {
+    match store.get(account).map_err(store_error)? {
+        None => Ok(None),
+        Some(bytes) => String::from_utf8(bytes)
+            .ok()
+            .and_then(|text| MailboxKey::from_secret(&text).ok())
+            .map(Some)
+            .ok_or_else(|| store_error(format!("the entry {account} is damaged"))),
+    }
+}
+
+/// This device's mailbox key (age, hybrid post-quantum), kept where its signing key is. Created
+/// the first time it is needed: devices made before encrypted mailboxes get one on their next
+/// run or sync. Unlike the signing key, a new one orphans nothing that was signed; runs that
+/// recorded the old public key must be told the new one (`nero run add --recipient`).
+pub fn mailbox_key(home: &Path) -> Result<MailboxKey, Error> {
+    mailbox_key_with(home, &OsSecrets)
+}
+
+/// [`mailbox_key`] with a given secret store.
+pub fn mailbox_key_with(home: &Path, store: &dyn SecretStore) -> Result<MailboxKey, Error> {
+    match storage(home) {
+        Storage::None => Err(Error::NoIdentity),
+        Storage::File => {
+            if let Some(key) = read_mailbox_file(home)? {
+                return Ok(key);
+            }
+            let key = MailboxKey::generate();
+            match create_private(&mailbox_path(home), key.secret().as_bytes())? {
+                Created::New => Ok(key),
+                Created::Existed => read_mailbox_file(home)?.ok_or(Error::NoIdentity),
+            }
+        }
+        Storage::Os => {
+            let account = mailbox_account(&read_keyref(home)?);
+            if let Some(key) = load_mailbox_from_store(&account, store)? {
+                return Ok(key);
+            }
+            store
+                .set(&account, MailboxKey::generate().secret().as_bytes())
+                .map_err(store_error)?;
+            // Read back: if another process stored one at the same moment, both use the same.
+            load_mailbox_from_store(&account, store)?
+                .ok_or_else(|| store_error(format!("the entry {account} was not kept")))
+        }
+    }
 }
