@@ -45,6 +45,17 @@ pub enum Command {
     Retry {
         step: StepId,
     },
+    /// Records the run started for a `kind: runbook` step: the step is running until that run ends.
+    StartChild {
+        step: StepId,
+        run: RunId,
+    },
+    /// Ends a `kind: runbook` step with the outcome of the run it started.
+    EndChild {
+        step: StepId,
+        run: RunId,
+        passed: bool,
+    },
     Note {
         step: Option<StepId>,
         text: String,
@@ -145,6 +156,8 @@ impl Command {
                 note: clean(note),
             },
             other @ (Command::Start { .. }
+            | Command::StartChild { .. }
+            | Command::EndChild { .. }
             | Command::Retry { .. }
             | Command::AddParticipant { .. }) => other,
         }
@@ -162,7 +175,11 @@ impl Command {
             Command::SetVariable { value, .. } => Some(value),
             Command::OpenPoint { text, .. } => Some(text),
             Command::ClosePoint { note, .. } => Some(note),
-            Command::Start { .. } | Command::Retry { .. } | Command::AddParticipant { .. } => None,
+            Command::Start { .. }
+            | Command::Retry { .. }
+            | Command::StartChild { .. }
+            | Command::EndChild { .. }
+            | Command::AddParticipant { .. } => None,
         }
     }
 }
@@ -208,6 +225,19 @@ pub enum RunEvent {
     StepRetried {
         step: StepId,
         attempt: u32,
+    },
+    /// A `kind: runbook` step started its child run.
+    ChildStarted {
+        step: StepId,
+        attempt: u32,
+        run: RunId,
+    },
+    /// The child run of a `kind: runbook` step ended; the step passed or failed with it.
+    ChildEnded {
+        step: StepId,
+        attempt: u32,
+        run: RunId,
+        passed: bool,
     },
     NoteAdded {
         step: Option<StepId>,
@@ -257,6 +287,8 @@ impl RunEvent {
             | RunEvent::StepFailed { step, .. }
             | RunEvent::StepSkipped { step, .. }
             | RunEvent::StepRetried { step, .. }
+            | RunEvent::ChildStarted { step, .. }
+            | RunEvent::ChildEnded { step, .. }
             | RunEvent::GateDecided { step, .. } => Some(step),
             RunEvent::NoteAdded { step, .. } => step.as_ref(),
             RunEvent::RunCreated { .. }
@@ -285,6 +317,24 @@ impl RunEvent {
             RunEvent::StepFailed { step, note, .. } => with(format!("FAILED `{step}`"), note),
             RunEvent::StepSkipped { step, reason } => format!("skipped `{step}` ({reason})"),
             RunEvent::StepRetried { step, .. } => format!("retried `{step}`"),
+            RunEvent::ChildStarted { step, run, .. } => {
+                format!(
+                    "started run {} for `{step}`",
+                    run.to_string().get(..8).unwrap_or_default()
+                )
+            }
+            RunEvent::ChildEnded {
+                step, run, passed, ..
+            } => format!(
+                "{} `{step}`: its run {} {}",
+                if *passed { "PASSED" } else { "FAILED" },
+                run.to_string().get(..8).unwrap_or_default(),
+                if *passed {
+                    "succeeded"
+                } else {
+                    "did not succeed"
+                }
+            ),
             RunEvent::NoteAdded { text, .. } => format!("noted: {text}"),
             RunEvent::GateDecided {
                 step,
@@ -332,6 +382,10 @@ impl RunEvent {
             } => Command::Fail { step, note, values },
             RunEvent::StepSkipped { step, reason } => Command::Skip { step, reason },
             RunEvent::StepRetried { step, .. } => Command::Retry { step },
+            RunEvent::ChildStarted { step, run, .. } => Command::StartChild { step, run },
+            RunEvent::ChildEnded {
+                step, run, passed, ..
+            } => Command::EndChild { step, run, passed },
             RunEvent::NoteAdded { step, text } => Command::Note { step, text },
             RunEvent::GateDecided {
                 step,

@@ -128,8 +128,18 @@ pub struct StepRow {
     /// Why this step could start, once it has.
     pub why_started: Option<String>,
     /// What this device may do with the step now: "start", "pass", "fail", "retry", "skip",
-    /// "gate_go", "gate_nogo", "note".
+    /// "gate_go", "gate_nogo", "note", and for a linked runbook "start_child", "end_child".
     pub actions: Vec<&'static str>,
+    /// For a `kind: runbook` step: the runbook it runs.
+    pub link: Option<LinkRow>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LinkRow {
+    pub runbook: String,
+    pub revision: u32,
+    /// The run started by the current attempt, if any.
+    pub child_run: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -140,6 +150,8 @@ pub struct AttemptRow {
     pub ended_at: Option<String>,
     pub minutes: Option<i64>,
     pub note: Option<String>,
+    /// For a linked runbook: the run started in this attempt.
+    pub child_run: Option<String>,
     /// The values given with the outcome, labelled as the runbook labels them.
     pub values: Vec<ValueRow>,
 }
@@ -413,6 +425,7 @@ fn kind_name(kind: StepKind) -> (&'static str, &'static str) {
         StepKind::Shell => ("shell", "shell command"),
         StepKind::Sql => ("sql", "SQL"),
         StepKind::Gate => ("gate", "go or no-go decision"),
+        StepKind::Runbook => ("runbook", "linked runbook"),
         StepKind::Group => ("group", "group of steps"),
     }
 }
@@ -494,6 +507,7 @@ fn step_row(
             ended_at: a.ended_at.map(|t| t.to_string()),
             minutes: a.duration_seconds().map(|s| (s + 30) / 60),
             note: a.note.clone(),
+            child_run: a.child_run.map(|r| r.to_string()),
             // In the runbook's order; a value whose field is gone keeps its id as label.
             values: step
                 .def
@@ -587,6 +601,15 @@ fn step_row(
             .map(|d| d.strftime("%a %-d %b %Y").to_string()),
         why_started: why_started(state, step, me, is_gate),
         actions: actions(state, &id, me),
+        link: step.def.runbook.map(|l| LinkRow {
+            runbook: l.id.to_string(),
+            revision: l.revision,
+            child_run: step
+                .attempts
+                .last()
+                .and_then(|a| a.child_run)
+                .map(|r| r.to_string()),
+        }),
     }
 }
 
@@ -594,7 +617,26 @@ fn step_row(
 fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
     let step = || id.clone();
     let text = || "x".to_owned();
-    let candidates: [(&'static str, Command); 8] = [
+    let child = state
+        .step(id)
+        .and_then(|s| s.attempts.last())
+        .and_then(|a| a.child_run);
+    let candidates: [(&'static str, Command); 10] = [
+        (
+            "start_child",
+            Command::StartChild {
+                step: step(),
+                run: nero_core::RunId::new(),
+            },
+        ),
+        (
+            "end_child",
+            Command::EndChild {
+                step: step(),
+                run: child.unwrap_or_default(),
+                passed: true,
+            },
+        ),
         ("start", Command::Start { step: step() }),
         (
             "pass",
@@ -887,6 +929,25 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
         RunEvent::StepSkipped { step, reason } => (
             format!("Skipped {}", step_label(state, step)),
             non_empty(reason),
+        ),
+        RunEvent::ChildStarted { step, run, .. } => (
+            format!("Started the linked runbook of {}", step_label(state, step)),
+            Some(format!("run {run}")),
+        ),
+        RunEvent::ChildEnded {
+            step, passed, run, ..
+        } => (
+            format!(
+                "{} {}: its linked run {}",
+                if *passed { "Passed" } else { "Failed" },
+                step_label(state, step),
+                if *passed {
+                    "succeeded"
+                } else {
+                    "did not succeed"
+                }
+            ),
+            Some(format!("run {run}")),
         ),
         RunEvent::StepRetried { step, attempt } => (
             format!("Opened attempt {attempt} of {}", step_label(state, step)),

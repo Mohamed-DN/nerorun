@@ -223,6 +223,30 @@ impl Session {
         .await
     }
 
+    /// Starts the run of the runbook a `kind: runbook` step links to. Returns the child's cockpit.
+    pub async fn start_child(&self, run: &str, step: &str) -> Result<CockpitView, String> {
+        let id = parse_run(run)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let child = ws
+            .start_child(&key, id, &step.into())
+            .await
+            .map_err(|e| explain(&e))?;
+        Ok(cockpit_view(&child, self.me))
+    }
+
+    /// Ends a `kind: runbook` step with the outcome of its child run.
+    pub async fn end_child(&self, run: &str, step: &str) -> Result<CockpitView, String> {
+        let id = parse_run(run)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let run = ws
+            .end_child(&key, id, &step.into())
+            .await
+            .map_err(|e| explain(&e))?;
+        Ok(cockpit_view(&run, self.me))
+    }
+
     async fn record(&self, run: &str, command: Command) -> Result<CockpitView, String> {
         let id = parse_run(run)?;
         let ws = self.workspace().await?;

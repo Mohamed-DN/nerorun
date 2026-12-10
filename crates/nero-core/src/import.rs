@@ -356,6 +356,7 @@ fn new_step(id: &str, title: &str, kind: StepKind) -> EditStep {
             instructions: None,
             fields: Vec::new(),
             planned: None,
+            runbook: None,
             steps: Vec::new(),
             parent: None,
         },

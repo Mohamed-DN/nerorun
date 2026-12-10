@@ -21,7 +21,7 @@ pub fn evidence_pack(run: &Run) -> Value {
                 .attempts
                 .iter()
                 .map(|a| {
-                    json!({
+                    let mut attempt = json!({
                         "number": a.number,
                         "started_at": a.started_at,
                         "started_by": a.started_by,
@@ -31,7 +31,12 @@ pub fn evidence_pack(run: &Run) -> Value {
                         "duration_seconds": a.duration_seconds(),
                         "note": a.note,
                         "gate": a.gate,
-                    })
+                    });
+                    // Only on linked runbooks, so packs of runs without them stay as they were.
+                    if let Some(child) = a.child_run {
+                        attempt["child_run"] = json!(child);
+                    }
+                    attempt
                 })
                 .collect();
             json!({
@@ -397,6 +402,9 @@ pub fn execution_record(run: &Run) -> String {
                 }
                 if let Some(note) = &a.note {
                     recorded.push(note.clone());
+                }
+                if let Some(child) = a.child_run {
+                    recorded.push(format!("linked run {child}"));
                 }
             }
             if let Some(g) = &v.gate {

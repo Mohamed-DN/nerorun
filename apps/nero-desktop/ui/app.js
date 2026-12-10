@@ -151,6 +151,46 @@
     }
   }
 
+  // A linked runbook: the step starts a run of another runbook and ends with it.
+  async function childAct(step, command) {
+    if (S.busy || !S.view) return;
+    const where = 'step:' + step.id;
+    S.errors[where] = null;
+    S.busy = true;
+    render();
+    const parent = S.runId;
+    try {
+      const view = await call(command, { run: parent, step: step.id });
+      S.busy = false;
+      if (command === 'start_child') {
+        S.parentOf = Object.assign(S.parentOf || {}, { [view.run_id]: { run: parent, step: step.id, title: S.view.title } });
+        await selectRun(view.run_id);
+        S.banner = { kind: 'status', text: 'Started "' + view.title + '" for step ' + step.number + ' of "' + S.parentOf[view.run_id].title + '". When it is over, go back and close that step with its result.' };
+      } else {
+        S.view = view;
+        render({ animate: step.id, refocus: true });
+      }
+    } catch (e) {
+      S.errors[where] = e.message;
+      S.busy = false;
+      await refresh();
+    }
+  }
+
+  function linkedTitle(link) {
+    const item = (S.library || []).find((i) => i.id === link.runbook);
+    return item ? '"' + item.title + '"' : 'runbook ' + link.runbook.slice(0, 8) + ' (not in this library)';
+  }
+
+  function renderLink(step) {
+    const link = step.link;
+    const kids = [h('span', { text: 'Done by running ' + linkedTitle(link) + ', revision ' + link.revision + ', in a run of its own. This step passes or fails with that run.' })];
+    if (link.child_run) {
+      kids.push(' ', h('button', { type: 'button', class: 'btn btn-quiet btn-inline', text: 'Open its run', onclick: () => selectRun(link.child_run) }));
+    }
+    return h('p', { class: 'link-note' }, kids);
+  }
+
   function requireText(stepId, key, message) {
     if (field(stepId + ':' + key)) return true;
     S.errors['step:' + stepId] = message;
@@ -739,6 +779,11 @@
     if (group && step.planned) facts.push('planned for ' + step.planned_label + ' (' + dayWords(step.planned) + ')');
     if (step.exclusive) facts.push('exclusive');
     if (step.agent) facts.push('an AI agent may run it');
+    const parent = (S.parentOf || {})[view.run_id];
+    if (parent) {
+      main.append(h('p', { class: 'link-note' }, 'This run does a step of "' + parent.title + '". ',
+        h('button', { type: 'button', class: 'btn btn-quiet btn-inline', text: 'Back to that run', onclick: () => selectRun(parent.run) })));
+    }
     const nav = stepNav(view, step);
     if (nav) main.append(nav);
     main.append(h('p', { class: 'step-meta', text: facts.join(', ') }),
@@ -895,6 +940,9 @@
         textInput(key('gate'), 'Reason for your decision', 'What you checked and why', true)));
     }
     const btn = (cls, fk, text, onclick) => h('button', { type: 'button', class: 'btn ' + cls, 'data-fk': fk, text, disabled: dis, onclick });
+    if (step.link) box.append(renderLink(step));
+    if (has('start_child')) row.append(btn('btn-primary', 'act:start-child', 'Start its run', () => childAct(step, 'start_child')));
+    if (has('end_child')) row.append(btn('btn-primary', 'act:end-child', 'Close with its result', () => childAct(step, 'end_child')));
     if (has('start')) row.append(btn('btn-primary', 'act:start', 'Start step', () => doAct(step.id, 'start')));
     if (has('pass')) row.append(btn('btn-primary', 'act:pass', 'Mark passed', () => {
       // Said here with the runbook's own labels; the engine checks again.
@@ -940,7 +988,7 @@
 
     if (err) box.append(h('p', { class: 'error', role: 'alert', text: err }));
 
-    const decisionable = step.actions.some((a) => ['start', 'pass', 'fail', 'retry', 'skip', 'gate_go', 'gate_nogo'].includes(a));
+    const decisionable = step.actions.some((a) => ['start', 'pass', 'fail', 'retry', 'skip', 'gate_go', 'gate_nogo', 'start_child', 'end_child'].includes(a));
     if (decisionable) {
       box.append(h('p', { class: 'sign-note', text: "Your choice is signed with this device's key and added to the history. It can't be edited later; a mistake is corrected with a new entry." }));
     } else if (!view.cancelled) {

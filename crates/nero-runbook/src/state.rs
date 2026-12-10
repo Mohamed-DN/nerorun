@@ -22,6 +22,9 @@ pub struct Attempt {
     /// Values of the step's fields given with the outcome.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub values: std::collections::BTreeMap<String, String>,
+    /// For a `kind: runbook` step: the run started in this attempt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child_run: Option<nero_core::RunId>,
 }
 
 impl Attempt {
@@ -36,6 +39,7 @@ impl Attempt {
             note: None,
             gate: None,
             values: std::collections::BTreeMap::new(),
+            child_run: None,
         }
     }
 
@@ -518,22 +522,33 @@ impl RunState {
                 })?;
             Ok(step)
         };
-        let not_gate = |step: &StepView| -> Result<(), RunError> {
-            if step.def.kind == StepKind::Gate {
+        // Gates are decided and linked runbooks end with their child run: neither is started or
+        // ended by hand.
+        let by_hand = |id: &StepId| -> Result<(), RunError> {
+            let step = self
+                .step(id)
+                .ok_or_else(|| RunError::UnknownStep(id.clone()))?;
+            if matches!(step.def.kind, StepKind::Gate | StepKind::Runbook) {
                 return Err(RunError::WrongKind {
-                    step: step.def.id.clone(),
-                    kind: StepKind::Gate,
+                    step: id.clone(),
+                    kind: step.def.kind,
                 });
             }
             Ok(())
         };
+        let linked = |id: &StepId| -> Result<&StepView, RunError> {
+            let step = self
+                .step(id)
+                .ok_or_else(|| RunError::UnknownStep(id.clone()))?;
+            if step.def.kind != StepKind::Runbook {
+                return Err(RunError::NotALinkedRunbook(id.clone()));
+            }
+            Ok(step)
+        };
 
         Ok(match command {
             Command::Start { step } => {
-                let view = self
-                    .step(&step)
-                    .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
-                not_gate(view)?;
+                by_hand(&step)?;
                 let view = check(&step, Transition::Start)?;
                 if let Some(name) = self.missing_variable(view) {
                     return Err(RunError::VariableMissing { step, name });
@@ -544,6 +559,7 @@ impl RunState {
                 }
             }
             Command::Pass { step, note, values } => {
+                by_hand(&step)?;
                 let view = check(&step, Transition::Pass)?;
                 check_values(view, &values, true)?;
                 RunEvent::StepPassed {
@@ -554,6 +570,7 @@ impl RunState {
                 }
             }
             Command::Fail { step, note, values } => {
+                by_hand(&step)?;
                 let view = check(&step, Transition::Fail)?;
                 check_values(view, &values, false)?;
                 RunEvent::StepFailed {
@@ -572,6 +589,35 @@ impl RunState {
                 RunEvent::StepRetried {
                     attempt: view.current_attempt() + 1,
                     step,
+                }
+            }
+            Command::StartChild { step, run } => {
+                linked(&step)?;
+                let view = check(&step, Transition::Start)?;
+                RunEvent::ChildStarted {
+                    attempt: view.current_attempt(),
+                    step,
+                    run,
+                }
+            }
+            Command::EndChild { step, run, passed } => {
+                let view = linked(&step)?;
+                if view.attempts.last().and_then(|a| a.child_run) != Some(run) {
+                    return Err(RunError::NotTheChildRun { step, run });
+                }
+                let view = check(
+                    &step,
+                    if passed {
+                        Transition::Pass
+                    } else {
+                        Transition::Fail
+                    },
+                )?;
+                RunEvent::ChildEnded {
+                    attempt: view.current_attempt(),
+                    step,
+                    run,
+                    passed,
                 }
             }
             Command::SetVariable { name, value } => {
@@ -782,6 +828,7 @@ impl RunState {
                 None => Err(RunError::UnknownStep(step.clone())),
             },
             Command::Note { .. } | Command::OpenPoint { .. } => Ok(()),
+            Command::StartChild { .. } | Command::EndChild { .. } => deny("run linked runbooks"),
             Command::SetVariable { .. } => deny("set variables"),
             Command::ClosePoint { .. } => deny("close open points"),
             Command::Gate { .. } => deny("decide gates"),
@@ -859,6 +906,32 @@ impl RunState {
                     a.outcome = Some(s.state);
                     a.note.clone_from(note);
                     a.values.clone_from(values);
+                }
+            }
+            RunEvent::ChildStarted { step, run, .. } => {
+                let s = self.step_mut(step)?;
+                transition(s, Transition::Start)?;
+                s.needs_verification = false;
+                if let Some(a) = s.attempts.last_mut() {
+                    a.started_at = Some(at);
+                    a.started_by = Some(by);
+                    a.child_run = Some(*run);
+                }
+            }
+            RunEvent::ChildEnded { step, passed, .. } => {
+                let s = self.step_mut(step)?;
+                transition(
+                    s,
+                    if *passed {
+                        Transition::Pass
+                    } else {
+                        Transition::Fail
+                    },
+                )?;
+                if let Some(a) = s.attempts.last_mut() {
+                    a.ended_at = Some(at);
+                    a.ended_by = Some(by);
+                    a.outcome = Some(s.state);
                 }
             }
             RunEvent::StepSkipped { step, reason } => {

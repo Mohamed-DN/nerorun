@@ -141,6 +141,24 @@ async fn close_point(
 }
 
 #[tauri::command]
+async fn start_child(
+    state: State<'_, AppState>,
+    run: String,
+    step: String,
+) -> Result<CockpitView, String> {
+    state.current()?.start_child(&run, &step).await
+}
+
+#[tauri::command]
+async fn end_child(
+    state: State<'_, AppState>,
+    run: String,
+    step: String,
+) -> Result<CockpitView, String> {
+    state.current()?.end_child(&run, &step).await
+}
+
+#[tauri::command]
 async fn write_record(state: State<'_, AppState>, run: String) -> Result<String, String> {
     state.current()?.write_record(&run).await
 }
@@ -422,6 +440,8 @@ fn main() {
             set_variable,
             open_point,
             close_point,
+            start_child,
+            end_child,
             whoami,
             library,
             library_open_file,

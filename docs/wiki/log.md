@@ -292,3 +292,26 @@ editor validates with parts joined (`read_blocks` gets the draft path). `nero_wo
 joins every Markdown runbook, with the per-part size limit. CLI `split` refuses to keep a result
 whose hash differs. Not done yet: the part path is not yet recorded in RunCreated, each part in its
 own editor tab, and (2) linked runbooks.
+
+## 2026-12-10 Phase 7g (2, 3): linked runbooks; desktop permissions
+
+`StepKind::Runbook` and `StepDef.runbook: Option<LinkedRunbook{id, revision}>`. Definition errors
+are `LinkMissing` and `LinkOnWrongKind`. Engine commands are `StartChild{step, run}` and
+`EndChild{step, run, passed}`, with events `ChildStarted` and `ChildEnded`. `Attempt.child_run`
+records the run. Start/Pass/Fail by hand are refused on gates and linked steps (`by_hand`).
+`EndChild` must name the run of the current attempt (`NotTheChildRun`). Agents may not do either.
+The evidence pack adds `child_run` only when it is set, so older packs rebuild byte for byte (the
+golden test caught a `null`). In the workspace, `start_run` runs `check_links`, which needs each
+link published at its revision and refuses loops along the path. `start_child` builds the child
+in memory, records `StartChild` on the parent, then stores the child, so a refusal leaves no
+orphan run. `end_child` uses `child_outcome`: all leaves passed or skipped → passed, cancelled →
+failed, otherwise `ChildNotFinished`.
+
+Review from another AI, point 4, confirmed: `write_record`, `set_variable`, `open_point` and
+`close_point` were registered in Rust but missing from `build.rs` and `capabilities/default.json`.
+In the real app those buttons were refused, while the browser preview, which uses the mock, worked.
+`apps/nero-desktop/tests/commands.rs` now checks that handler list, manifest, capability and every
+command the page calls agree.
+
+Left for 7g2: record each part's path and hash in the run, open parts in editor tabs, and open the
+child run in its own window (today it opens in the same window, with "Back to that run").

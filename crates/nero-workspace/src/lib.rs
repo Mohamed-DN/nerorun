@@ -6,7 +6,9 @@
 
 pub mod identity;
 mod library;
+mod linked;
 pub use library::Draft;
+pub use linked::child_outcome;
 
 use std::path::{Path, PathBuf};
 
@@ -108,6 +110,18 @@ pub enum Error {
     #[error("runbook {0} has no published revision, so it cannot start runs")]
     #[diagnostic(help("publish it first: nero library publish ID"))]
     NotPublished(nero_core::RunbookId),
+    #[error("step `{step}` runs runbook {runbook} revision {revision}, but {reason}")]
+    #[diagnostic(help(
+        "publish that revision in the library, or change the step to name the published one"
+    ))]
+    LinkNotUsable {
+        step: nero_core::StepId,
+        runbook: nero_core::RunbookId,
+        revision: u32,
+        reason: String,
+    },
+    #[error("run {run} is still going: the step waits until it ends")]
+    ChildNotFinished { run: RunId },
     #[error("the library entry {} is damaged: {reason}", .path.display())]
     Library { path: PathBuf, reason: String },
     #[error(transparent)]
@@ -278,8 +292,17 @@ impl Workspace {
         Ok(run)
     }
 
-    /// Starts a new run of `runbook`, signed by `key`.
+    /// Starts a new run of `runbook`, signed by `key`. Every runbook it links to must be published
+    /// at the revision it names.
     pub async fn start_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
+        self.check_links(&runbook)?;
+        let run = self.new_run(key, runbook)?;
+        self.persist_new(&run).await?;
+        Ok(run)
+    }
+
+    /// A run of `runbook`, not yet stored.
+    fn new_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
         // The runbook is copied into the run's first signed event: a secret in it is refused.
         if let Some(found) = nero_core::redact::scan_runbook(&runbook).into_iter().next() {
             return Err(Error::SecretInRunbook {
@@ -289,10 +312,17 @@ impl Workspace {
             });
         }
         let recipient = identity::mailbox_key(&self.home)?.recipient();
-        let run = Run::create_with_recipient(key, runbook, Some(recipient), jiff::Timestamp::now());
+        Ok(Run::create_with_recipient(
+            key,
+            runbook,
+            Some(recipient),
+            jiff::Timestamp::now(),
+        ))
+    }
+
+    async fn persist_new(&self, run: &Run) -> Result<(), Error> {
         self.store.append(run.id(), &run.events()[0]).await?;
-        self.remember(&run)?;
-        Ok(run)
+        self.remember(run)
     }
 
     /// Loads the run, applies one command signed by `key`, persists the new event.

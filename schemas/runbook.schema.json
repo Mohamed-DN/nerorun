@@ -128,6 +128,25 @@
         }
       ]
     },
+    "LinkedRunbook": {
+      "description": "The runbook a `kind: runbook` step runs: its id and the published revision.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/RunbookId"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ]
+    },
     "Risk": {
       "description": "How dangerous the step is: `low`, `medium` or `high`. Shown to the operator; it does not change the rules.",
       "type": "string",
@@ -231,6 +250,17 @@
             "null"
           ]
         },
+        "runbook": {
+          "description": "For `kind: runbook`: the runbook of the library this step runs, by id and revision.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkedRunbook"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "steps": {
           "description": "Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16\nlevels). Emptied when the runbook is loaded: children become top-level entries that name\ntheir `parent`.",
           "type": "array",
@@ -257,7 +287,7 @@
       "minLength": 1
     },
     "StepKind": {
-      "description": "What kind of step this is: `manual`, `shell`, `sql`, `gate` or `group`.",
+      "description": "What kind of step this is: `manual`, `shell`, `sql`, `gate`, `group` or `runbook`.",
       "oneOf": [
         {
           "description": "Done by a person; the operator confirms the outcome.",
@@ -283,6 +313,11 @@
           "description": "A container of sub-steps. Never executed: its state is derived from its children.",
           "type": "string",
           "const": "group"
+        },
+        {
+          "description": "Done by running another runbook of the library (named in `runbook:`) in a run of its own;\nthe step passes or fails with that run.",
+          "type": "string",
+          "const": "runbook"
         }
       ]
     },

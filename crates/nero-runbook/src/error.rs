@@ -12,6 +12,12 @@ pub enum RunError {
     RunbookHashMismatch,
     #[error("step `{0}` does not exist in this runbook")]
     UnknownStep(StepId),
+    #[error(
+        "step `{0}` does not run another runbook: only `kind: runbook` steps start a child run"
+    )]
+    NotALinkedRunbook(StepId),
+    #[error("run {run} is not the run step `{step}` started")]
+    NotTheChildRun { step: StepId, run: nero_core::RunId },
     #[error("there is no open point {0}")]
     UnknownPoint(u32),
     #[error("open point {0} is already closed")]
@@ -74,6 +80,9 @@ fn wrong_kind(step: &StepId, kind: StepKind) -> String {
         StepKind::Gate => {
             format!("step `{step}` is a go / no-go gate; decide it with `gate go` or `gate nogo`")
         }
+        StepKind::Runbook => format!(
+            "step `{step}` runs another runbook: it starts with that run and passes or fails with it"
+        ),
         other => format!("step `{step}` is a {other:?} step; use the matching command"),
     }
 }

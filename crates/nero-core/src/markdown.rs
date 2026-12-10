@@ -93,6 +93,8 @@ struct Fields {
     fields: Vec<crate::FieldDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     planned: Option<jiff::civil::Date>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runbook: Option<crate::LinkedRunbook>,
     /// A file holding this group's sub-steps (see [`crate::parts`]). Kept as written; joining
     /// the parts replaces it with the sub-steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -421,6 +423,7 @@ impl RunbookDoc {
                 rollback: step.rollback.clone(),
                 fields: step.fields.clone(),
                 planned: step.planned,
+                runbook: step.runbook,
                 include: None,
             };
             let yaml = serde_norway::to_string(&fields).expect("fields serialize");
@@ -499,6 +502,7 @@ fn step_section(p: Pending) -> Result<StepSection, MarkdownError> {
         instructions: Some(tidy(&notes)).filter(|n| !n.is_empty()),
         fields: fields.fields,
         planned: fields.planned,
+        runbook: fields.runbook,
         steps: Vec::new(),
         parent: None,
     };
@@ -625,6 +629,7 @@ fn render_step(step: &EditStep) -> String {
         rollback: def.rollback.clone(),
         fields: def.fields.clone(),
         planned: def.planned,
+        runbook: def.runbook,
         include: step.include.clone(),
     };
     let yaml = serde_norway::to_string(&fields).expect("fields serialize");

@@ -78,6 +78,10 @@ enum Cmd {
     Key(KeyCmd),
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
+    /// Start the run of the runbook a `kind: runbook` step links to; the step waits for it.
+    StartChild { run: RunId, step: String },
+    /// End a `kind: runbook` step with the outcome of its child run, once that run is over.
+    EndChild { run: RunId, step: String },
     /// Move each top-level group of a Markdown runbook into its own file, `parts/<group>.md`
     /// next to it; the runbook names each part with `include:`. Steps and hash do not change.
     Split {
@@ -384,6 +388,27 @@ async fn main() -> Result<()> {
                 rb.steps.len(),
                 &rb.content_hash().to_hex()[..16]
             );
+        }
+        Cmd::StartChild { run, step } => {
+            let key = identity::load(&home()?)?;
+            let child = workspace()
+                .await?
+                .start_child(&key, run, &step.into())
+                .await?;
+            println!(
+                "started run {} of {} (revision {}); end the step with `nero end-child {run} <step>` once it is over",
+                child.id(),
+                child.state().title,
+                child.state().revision
+            );
+        }
+        Cmd::EndChild { run, step } => {
+            let key = identity::load(&home()?)?;
+            let run = workspace()
+                .await?
+                .end_child(&key, run, &step.into())
+                .await?;
+            print!("{}", status::render(run.state()));
         }
         Cmd::Split { file, force } => {
             let src = std::fs::read_to_string(&file).into_diagnostic()?;

@@ -146,6 +146,30 @@ with the file named.
 In the cockpit's editor, a group with a part says which file holds its sub-steps. Edit that file to
 change them.
 
+## Linked runbooks
+
+A procedure that many runbooks share, such as a security extraction or a rollback, can be written
+once and run from a step:
+
+````markdown
+## Security extraction {#extract}
+
+```nero
+kind: runbook
+runbook: {id: 0193a5f0-0000-7000-8000-0000000000d1, revision: 3}
+```
+````
+
+The step names a runbook of the library by id and revision. A run whose linked runbooks are not in
+the library, not published, or published at another revision does not start. Neither does one
+whose links loop back to a runbook already on the way. The message names the step.
+
+In the cockpit, the step offers **Start its run**. The child run opens. The parent step stays
+running and records the child run's id. Once the child is over, choose **Close with its result**
+on the parent step. It passes if every step of the child passed or was skipped, and fails if the
+child was cancelled. A failed step can be retried, which starts a new child run. From the CLI:
+`nero start-child <run> <step>` and `nero end-child <run> <step>`.
+
 ## Flow map
 
 **Show the flow map** (above the steps in the cockpit) draws the steps as boxes in columns: a

@@ -10,7 +10,7 @@ use crate::ids::{RunbookId, StepId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-/// What kind of step this is: `manual`, `shell`, `sql`, `gate` or `group`.
+/// What kind of step this is: `manual`, `shell`, `sql`, `gate`, `group` or `runbook`.
 pub enum StepKind {
     /// Done by a person; the operator confirms the outcome.
     Manual,
@@ -22,6 +22,17 @@ pub enum StepKind {
     Gate,
     /// A container of sub-steps. Never executed: its state is derived from its children.
     Group,
+    /// Done by running another runbook of the library (named in `runbook:`) in a run of its own;
+    /// the step passes or fails with that run.
+    Runbook,
+}
+
+/// The runbook a `kind: runbook` step runs: its id and the published revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkedRunbook {
+    pub id: crate::RunbookId,
+    pub revision: u32,
 }
 
 #[derive(
@@ -107,6 +118,9 @@ pub struct StepDef {
     #[schemars(with = "Option<String>", regex(pattern = r"^\d{4}-\d{2}-\d{2}$"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<jiff::civil::Date>,
+    /// For `kind: runbook`: the runbook of the library this step runs, by id and revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runbook: Option<LinkedRunbook>,
     /// Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16
     /// levels). Emptied when the runbook is loaded: children become top-level entries that name
     /// their `parent`.
@@ -167,6 +181,12 @@ pub enum DefinitionError {
     UnknownVariable { step: StepId, name: String },
     #[error("variable `{name}`: {reason}")]
     BadVariable { name: String, reason: String },
+    #[error(
+        "step `{0}` is `kind: runbook` but names no runbook: add `runbook: {{id: ..., revision: ...}}`"
+    )]
+    LinkMissing(StepId),
+    #[error("step `{0}` names a runbook to run, but only `kind: runbook` steps do")]
+    LinkOnWrongKind(StepId),
     #[error("open point {0} is empty")]
     EmptyOpenPoint(usize),
     #[error("step `{0}` has a planned date, but only groups have one (use `kind: group`)")]
@@ -264,6 +284,11 @@ impl Runbook {
                         });
                     }
                 }
+            }
+            match (step.kind == StepKind::Runbook, step.runbook.is_some()) {
+                (true, false) => return Err(DefinitionError::LinkMissing(step.id.clone())),
+                (false, true) => return Err(DefinitionError::LinkOnWrongKind(step.id.clone())),
+                _ => {}
             }
             if step.planned.is_some() && step.kind != StepKind::Group {
                 return Err(DefinitionError::PlannedNotAGroup(step.id.clone()));

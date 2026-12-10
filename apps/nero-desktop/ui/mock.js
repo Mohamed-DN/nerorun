@@ -26,6 +26,7 @@
       { id: 'check-01', label: 'Counted on the primary, not a replica', kind: 'task', required: true },
       { id: 'check-02', label: 'Archived orders included', kind: 'task', required: true }] },
     { id: 'spot', parent: 'check', title: 'Spot-check ten archived orders', kind: 'manual', risk: 'low', needs: ['verify'], expected: 'Each order opens and shows archived = false' },
+    { id: 'roles', parent: 'check', title: 'Security extraction', kind: 'runbook', risk: 'medium', needs: ['verify'], link: { runbook: '0193a5f0-0000-7000-8000-0000000000d1', revision: 3 } },
     { id: 'unfreeze', title: 'Lift change freeze', kind: 'manual', risk: 'low', needs: ['check'], expected: 'Freeze lifted and noted on {{CHANGE_TICKET}}' },
   ];
   const isGroup = (s) => s.def.kind === 'group';
@@ -126,6 +127,13 @@
     if (isGroup(s)) return ['note'];
     const a = [];
     const gate = s.def.kind === 'gate';
+    if (s.def.kind === 'runbook') {
+      if (s.state === 'ready') a.push('start_child', 'skip');
+      if (s.state === 'running') a.push('end_child');
+      if (s.state === 'failed') a.push('retry');
+      a.push('note');
+      return a;
+    }
     if (s.state === 'ready' && !gate) a.push('start');
     if (s.state === 'running') a.push('pass', 'fail');
     if (s.state === 'failed') a.push('retry');
@@ -163,7 +171,7 @@
   }
 
   const LABEL = { pending: 'Waiting', ready: 'Ready', running: 'Running', blocked: 'Blocked', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
-  const KIND = { manual: 'manual', shell: 'shell command', sql: 'SQL', gate: 'go or no-go decision', group: 'group of steps' };
+  const KIND = { manual: 'manual', shell: 'shell command', sql: 'SQL', gate: 'go or no-go decision', group: 'group of steps', runbook: 'linked runbook' };
 
   const VARS = [
     { id: 'SCHEMA', label: 'Target schema', default: 'demo_app', required: false, hint: 'The schema the application uses' },
@@ -197,6 +205,7 @@
             : 'Step ' + needsOf(s).map(num).join(', ') + ' passed.')
           : null,
         actions: actionsFor(s),
+        link: s.def.link ? Object.assign({ child_run: s.child_run || null }, s.def.link) : null,
         variables_used: usedIn(s.def), variables_missing: missingIn(s.def),
         planned: s.def.planned || null, planned_label: s.def.planned ? new Date(s.def.planned + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '') : null,
       };
@@ -325,6 +334,22 @@
     cockpit: () => view(),
     start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
     act: (a) => act(a),
+    start_child: (a) => {
+      const s = byId(a.step);
+      if (!s || !actionsFor(s).includes('start_child')) refuse('Step "' + a.step + '" cannot start its run now.');
+      s.state = 'running'; s.child_run = '0193a5f0-7a2e-7000-8000-00000000c11d';
+      s.attempts[s.attempts.length - 1].started_at = Math.floor(Date.now() / 1000);
+      log('Started the linked runbook of step ' + num(s.def.id), 'run ' + s.child_run);
+      return view();
+    },
+    end_child: (a) => {
+      const s = byId(a.step);
+      if (!s || !actionsFor(s).includes('end_child')) refuse('Step "' + a.step + '" has no run to close.');
+      s.state = 'passed';
+      const t = s.attempts[s.attempts.length - 1]; t.ended_at = Math.floor(Date.now() / 1000); t.outcome = 'passed';
+      log('Passed step ' + num(s.def.id) + ': its linked run succeeded', 'run ' + s.child_run);
+      return view();
+    },
     open_point: (a) => {
       if (cancelled) refuse('This run was cancelled. Nothing more can be recorded.');
       const text = String(a.text || '').trim();
