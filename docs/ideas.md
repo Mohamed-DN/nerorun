@@ -102,3 +102,53 @@ checks signatures, the chain and the re-decided rules of a dropped pack file, fu
 steps that are ready together side by side. Purely presentational unless a runbook asks for the
 owner to be enforced.
 **Touches:** nero-core (field), cockpit.
+
+## VS Code extension
+
+Assessment only (2026-12-10); no code. What already works without an extension is in
+[guide/vscode.md](guide/vscode.md): schema validation and autocomplete, an agent through MCP,
+tasks. The `code` CLI is **not installed** on the machine this was assessed on, so nothing here
+was tried inside VS Code.
+
+**Need:** people write and run runbooks next to the code and scripts they touch. Today they leave
+the editor to see the step tree, the current step and who may do what, and tasks only print text.
+
+**Sketch:**
+
+- *Run cockpit in a webview.* `apps/nero-desktop/ui` is static HTML/JS that talks to its backend
+  through one `invoke(cmd, args)` function (Tauri, or `mock.js` in a browser). A webview can load
+  the same files with a shim that forwards `invoke` to the extension host, which asks NERORUN.
+  The strict CSP needs a per-webview nonce and `asWebviewUri` paths, and the themes must follow
+  VS Code's colour tokens or stay self-contained.
+- *Step tree in the sidebar.* A `TreeDataProvider` over the run: groups as nodes, state icons,
+  outline numbers as in `nero run status`, a refresh when the run changes.
+- *CodeLens "Start run"* on the first line of a runbook file (recognised by the schema modeline or
+  the folder), calling `nero run start <file>`; plus diagnostics from `nero validate` on save.
+- *Status bar* for the active run: "release 3/7 · next: migrate", click to open the cockpit.
+
+**What it would call:** the extension must not re-implement rules. Options, best first:
+1. A `--json` mode on the CLI (`run status`, `run list`, `validate`, and the step commands) with
+   a stable shape, shared with the desktop `view.rs` so both show the same data. Each call is one
+   process start; fine at human speed, and every signed action stays in the engine.
+2. The MCP server as a local API. It already exposes `run_status` and `get_step`, but it signs as
+   the *agent* identity with agent limits, so it is wrong for a person's actions.
+3. A small long-running `nero serve --stdio` (JSON-RPC) for push updates instead of polling.
+   Needs a new app and a decision on identity handling; not worth it before 1 proves too slow.
+
+**Effort:** about 1 to 2 weeks for CodeLens, validate diagnostics, tree and status bar on top of
+a `--json` CLI (plus roughly 2 to 3 days for that mode); the webview cockpit adds about a week
+for the shim, CSP and theming. Needs a Node/TypeScript toolchain, which the repository does not
+use today, and `vsce` packaging and a publisher account for the Marketplace.
+
+**Risks:**
+- A second front end to keep in step with the CLI and cockpit; the `--json` contract must be
+  versioned and tested like the schema.
+- Identity: the extension acts as the user's device key. It must use the same `NERO_HOME`
+  resolution as the CLI and never ask for or store key material.
+- Windows paths and spaces when spawning `nero`; the binary must be found or configured.
+- Webview security (CSP, message validation) in an editor that also runs untrusted workspaces:
+  the extension should refuse to run in Restricted Mode and never run a step's `command`.
+- Scope creep towards executing commands from the editor, which the engine deliberately does not.
+
+**Touches:** a new `apps/nero-vscode` (TypeScript), a `--json` mode in `apps/nero`, a small shared
+view model, no change to the log or engine.

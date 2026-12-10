@@ -98,6 +98,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | Document | What it is |
 |---|---|
 | [docs/guide/getting-started.md](docs/guide/getting-started.md) | Build, run a procedure, write runbooks, connect an AI agent |
+| [docs/guide/vscode.md](docs/guide/vscode.md) | Runbook schema (validation, autocomplete), AI agent through VS Code MCP, tasks |
 | [docs/architecture.md](docs/architecture.md) | The architecture as built: crates, engine loop, data model, rules, trust boundaries |
 | [docs/adr/](docs/adr/) | Architecture decisions (0001–0008) |
 | [docs/design/ui-direction.md](docs/design/ui-direction.md) | Visual direction, tokens, themes and the anti-slop rules the UI follows |

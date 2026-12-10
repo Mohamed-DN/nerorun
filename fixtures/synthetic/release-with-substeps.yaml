@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schemas/runbook.schema.json
 # Synthetic runbook showing sub-steps: a step of kind `group` holds `steps:` of its own.
 # Groups are never executed; they pass when all of their sub-steps pass. Sub-steps inherit the
 # group's dependencies, and whatever depends on a group waits for everything inside it.

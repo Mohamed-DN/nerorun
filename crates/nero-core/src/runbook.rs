@@ -2,13 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::ids::{RunbookId, StepId};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+/// What kind of step this is: `manual`, `shell`, `sql`, `gate` or `group`.
 pub enum StepKind {
     /// Done by a person; the operator confirms the outcome.
     Manual,
@@ -23,9 +25,21 @@ pub enum StepKind {
 }
 
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
+/// How dangerous the step is: `low`, `medium` or `high`. Shown to the operator; it does not change the rules.
 pub enum Risk {
     #[default]
     Low,
@@ -40,14 +54,20 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One step of a runbook. A step of `kind: group` holds sub-steps in `steps:`, to any depth.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepDef {
+    /// Short identifier you choose, unique within the runbook (for example `backup`).
     pub id: StepId,
+    /// What the operator sees in the step list.
     pub title: String,
+    /// `manual`, `shell`, `sql`, `gate` (GO / NO-GO decision) or `group` (container of sub-steps).
     pub kind: StepKind,
+    /// How dangerous the step is. Defaults to `low`.
     #[serde(default)]
     pub risk: Risk,
+    /// Steps that must have passed before this one can start. A group passes its dependencies on to every sub-step.
     #[serde(default)]
     pub depends_on: Vec<StepId>,
     /// Only one actor at a time may run this step (claim required when synced).
@@ -60,27 +80,38 @@ pub struct StepDef {
     /// decide gates, skip, cancel or invite, whatever this flag says.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
+    /// The command or statement shown to the operator. NERORUN never executes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// What the operator should see when the step went well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
+    /// How to undo the step if it has to be reverted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<String>,
-    /// Sub-steps, as written in the file (only for `kind: group`). Emptied when the runbook is
-    /// loaded: children become top-level entries that name their `parent`.
+    /// Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16
+    /// levels). Emptied when the runbook is loaded: children become top-level entries that name
+    /// their `parent`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepDef>,
-    /// The group this step belongs to. Set when nested steps are flattened.
+    /// The group this step belongs to. Set when nested steps are flattened; authors never write
+    /// it (nest the step under its group instead), so it is left out of the authoring schema.
+    #[schemars(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<StepId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A NERORUN runbook: a titled, versioned tree of steps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Runbook {
+    /// UUID that identifies this runbook across all its revisions. Keep it when you edit the file.
     pub id: RunbookId,
+    /// Name of the procedure.
     pub title: String,
+    /// Revision number; raise it when you change the steps so older runs stay tied to what they ran.
     pub revision: u32,
+    /// The steps, in the order they are shown.
     pub steps: Vec<StepDef>,
 }
 
@@ -107,6 +138,15 @@ pub enum DefinitionError {
 }
 
 impl Runbook {
+    /// The JSON Schema of a runbook file as authors write it, pretty-printed with a trailing
+    /// newline. Derived from the types, so it cannot drift; `parent` is not part of it.
+    pub fn authoring_schema() -> String {
+        let schema = schemars::schema_for!(Runbook);
+        let mut out = serde_json::to_string_pretty(&schema).expect("a schema is valid JSON");
+        out.push('\n');
+        out
+    }
+
     /// Parse and validate a runbook. Invalid runbooks never leave this function.
     ///
     /// Nested `steps:` of groups are flattened: every step becomes a top-level entry, children

@@ -30,6 +30,8 @@ enum Cmd {
     Whoami,
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
+    /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
+    Schema,
     /// Runs: start, list, status, verify, export.
     #[command(subcommand)]
     Run(RunCmd),
@@ -180,6 +182,7 @@ async fn main() -> Result<()> {
                 run.events().len()
             );
         }
+        Cmd::Schema => print!("{}", nero_core::Runbook::authoring_schema()),
         Cmd::Validate { file } => {
             let rb = read_runbook(&file)?;
             println!(

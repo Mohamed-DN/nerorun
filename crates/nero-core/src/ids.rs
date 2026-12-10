@@ -3,15 +3,22 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// JSON Schema of a UUID, for the identifier newtypes.
+fn uuid_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "string", "format": "uuid" })
+}
 
 macro_rules! uuid_id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+        #[schemars(transparent)]
         #[serde(transparent)]
-        pub struct $name(pub Uuid);
+        pub struct $name(#[schemars(schema_with = "uuid_schema")] pub Uuid);
 
         impl $name {
             /// A new time-ordered (v7) identifier.
@@ -51,8 +58,11 @@ uuid_id!(
 );
 
 /// A step identifier chosen by the runbook author (e.g. `backup`). Unique within a runbook.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(transparent)]
+#[schemars(title = "Step id", description = "Short identifier you choose, unique within the runbook, for example `backup`. Other steps refer to it in `depends_on`.", extend("minLength" = 1))]
 pub struct StepId(String);
 
 impl StepId {

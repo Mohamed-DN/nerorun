@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Runbook",
+  "description": "A NERORUN runbook: a titled, versioned tree of steps.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "UUID that identifies this runbook across all its revisions. Keep it when you edit the file.",
+      "$ref": "#/$defs/RunbookId"
+    },
+    "revision": {
+      "description": "Revision number; raise it when you change the steps so older runs stay tied to what they ran.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "steps": {
+      "description": "The steps, in the order they are shown.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StepDef"
+      }
+    },
+    "title": {
+      "description": "Name of the procedure.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "revision",
+    "steps"
+  ],
+  "$defs": {
+    "Risk": {
+      "description": "How dangerous the step is: `low`, `medium` or `high`. Shown to the operator; it does not change the rules.",
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "RunbookId": {
+      "description": "Identifies a runbook definition across all its revisions.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "StepDef": {
+      "description": "One step of a runbook. A step of `kind: group` holds sub-steps in `steps:`, to any depth.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "An AI agent participant may execute this step (start, pass, fail, retry). Agents can never\ndecide gates, skip, cancel or invite, whatever this flag says.",
+          "type": "boolean"
+        },
+        "command": {
+          "description": "The command or statement shown to the operator. NERORUN never executes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "description": "Steps that must have passed before this one can start. A group passes its dependencies on to every sub-step.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StepId"
+          }
+        },
+        "distinct_approver": {
+          "description": "For gates: the approver must not be an executor of the steps the gate depends on.",
+          "type": "boolean",
+          "default": true
+        },
+        "exclusive": {
+          "description": "Only one actor at a time may run this step (claim required when synced).",
+          "type": "boolean",
+          "default": false
+        },
+        "expected": {
+          "description": "What the operator should see when the step went well.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Short identifier you choose, unique within the runbook (for example `backup`).",
+          "$ref": "#/$defs/StepId"
+        },
+        "kind": {
+          "description": "`manual`, `shell`, `sql`, `gate` (GO / NO-GO decision) or `group` (container of sub-steps).",
+          "$ref": "#/$defs/StepKind"
+        },
+        "risk": {
+          "description": "How dangerous the step is. Defaults to `low`.",
+          "$ref": "#/$defs/Risk",
+          "default": "low"
+        },
+        "rollback": {
+          "description": "How to undo the step if it has to be reverted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "Sub-steps, as written in the file (only for `kind: group`, nesting to any depth, at most 16\nlevels). Emptied when the runbook is loaded: children become top-level entries that name\ntheir `parent`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepDef"
+          }
+        },
+        "title": {
+          "description": "What the operator sees in the step list.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "kind"
+      ]
+    },
+    "StepId": {
+      "title": "Step id",
+      "description": "Short identifier you choose, unique within the runbook, for example `backup`. Other steps refer to it in `depends_on`.",
+      "type": "string",
+      "minLength": 1
+    },
+    "StepKind": {
+      "description": "What kind of step this is: `manual`, `shell`, `sql`, `gate` or `group`.",
+      "oneOf": [
+        {
+          "description": "Done by a person; the operator confirms the outcome.",
+          "type": "string",
+          "const": "manual"
+        },
+        {
+          "description": "A shell command the operator copies and runs (M1 never executes it).",
+          "type": "string",
+          "const": "shell"
+        },
+        {
+          "description": "A SQL statement the operator copies and runs.",
+          "type": "string",
+          "const": "sql"
+        },
+        {
+          "description": "A GO / NO-GO decision by an approver.",
+          "type": "string",
+          "const": "gate"
+        },
+        {
+          "description": "A container of sub-steps. Never executed: its state is derived from its children.",
+          "type": "string",
+          "const": "group"
+        }
+      ]
+    }
+  }
+}
