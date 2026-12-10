@@ -12,6 +12,10 @@ pub enum RunError {
     RunbookHashMismatch,
     #[error("step `{0}` does not exist in this runbook")]
     UnknownStep(StepId),
+    #[error("the runbook declares no variable `{0}`")]
+    UnknownVariable(String),
+    #[error("step `{step}` needs a value for `{name}` first")]
+    VariableMissing { step: StepId, name: String },
     #[error("{}", wrong_kind(step, *kind))]
     WrongKind { step: StepId, kind: StepKind },
     #[error("step `{step}` is waiting on: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]

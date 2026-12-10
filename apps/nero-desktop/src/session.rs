@@ -152,6 +152,23 @@ impl Session {
         self.record(run, command).await
     }
 
+    /// Gives a runbook variable its value in this run (empty: back to the default).
+    pub async fn set_variable(
+        &self,
+        run: &str,
+        name: &str,
+        value: &str,
+    ) -> Result<CockpitView, String> {
+        self.record(
+            run,
+            Command::SetVariable {
+                name: name.trim().to_owned(),
+                value: value.to_owned(),
+            },
+        )
+        .await
+    }
+
     pub async fn invite(
         &self,
         run: &str,
@@ -347,6 +364,10 @@ fn explain_refusal(e: &RunError) -> String {
             field,
             reason,
         } => format!("Step \"{step}\": \"{field}\" {reason}."),
+        RunError::VariableMissing { step, name } => format!(
+            "Step \"{step}\" uses {name}, which has no value yet. Fill it in, then start the step."
+        ),
+        RunError::UnknownVariable(name) => format!("This runbook has no variable {name}."),
         RunError::AgentNotAllowed { action } => {
             format!("AI agents may not {action}. A person has to do this.")
         }

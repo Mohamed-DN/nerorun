@@ -16,4 +16,6 @@ pub use error::RunError;
 pub use event::{Command, Decision, Role, RunEvent};
 pub use lifecycle::{Lifecycle, LifecycleCommand, LifecycleError, LifecycleEvent, Stage};
 pub use run::{Replay, Run};
-pub use state::{Attempt, GateRecord, Note, OutlineEntry, Proof, Revocation, RunState, StepView};
+pub use state::{
+    Attempt, GateRecord, Note, OutlineEntry, Proof, Revocation, RunState, StepView, VariableValue,
+};

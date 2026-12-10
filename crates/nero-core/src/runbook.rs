@@ -128,6 +128,10 @@ pub struct Runbook {
     /// `medium`). A step above it needs `agent_override` with a reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_max_risk: Option<Risk>,
+    /// Values the runbook needs from the people running it, used as `{{NAME}}` in commands,
+    /// expected results, rollbacks and instructions, and filled during the run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<crate::VariableDef>,
     /// The steps, in the order they are shown.
     pub steps: Vec<StepDef>,
 }
@@ -150,6 +154,10 @@ pub enum DefinitionError {
     UnknownDependency { step: StepId, missing: StepId },
     #[error("dependency cycle between steps: {}", .0.iter().map(StepId::as_str).collect::<Vec<_>>().join(" → "))]
     Cycle(Vec<StepId>),
+    #[error("step `{step}` uses `{{{{{name}}}}}`, but the runbook declares no variable `{name}`")]
+    UnknownVariable { step: StepId, name: String },
+    #[error("variable `{name}`: {reason}")]
+    BadVariable { name: String, reason: String },
     #[error("group `{0}` has no steps")]
     EmptyGroup(StepId),
     #[error("step `{step}` is nested more than {max} levels deep")]
@@ -270,6 +278,37 @@ impl Runbook {
         }
         if let Some(cycle) = self.find_cycle() {
             return Err(DefinitionError::Cycle(cycle));
+        }
+        self.check_variables()
+    }
+
+    fn check_variables(&self) -> Result<(), DefinitionError> {
+        let mut seen = std::collections::HashSet::new();
+        for v in &self.variables {
+            let bad = |reason: &str| DefinitionError::BadVariable {
+                name: v.id.clone(),
+                reason: reason.to_owned(),
+            };
+            if !crate::variables::valid_name(&v.id) {
+                return Err(bad(
+                    "use a letter or `_` first, then letters, digits and `_`",
+                ));
+            }
+            if !seen.insert(v.id.as_str()) {
+                return Err(bad("declared more than once"));
+            }
+        }
+        for step in &self.steps {
+            // Instructions may quote `{{...}}` as text; only the parts the operator acts on must
+            // name declared variables.
+            for name in step.checked_variables() {
+                if !seen.contains(name) {
+                    return Err(DefinitionError::UnknownVariable {
+                        step: step.id.clone(),
+                        name: name.to_owned(),
+                    });
+                }
+            }
         }
         Ok(())
     }
@@ -539,6 +578,35 @@ impl FieldDef {
 }
 
 impl StepDef {
+    /// The variables the step's command, expected result and rollback use.
+    fn checked_variables(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for text in [&self.command, &self.expected, &self.rollback]
+            .into_iter()
+            .flatten()
+        {
+            for name in crate::variables::names(text) {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+
+    /// The variables the step uses anywhere (command, expected result, rollback, instructions),
+    /// in order of first use.
+    pub fn variables_used(&self) -> Vec<&str> {
+        let mut out = self.checked_variables();
+        if let Some(text) = &self.instructions {
+            for name in crate::variables::names(text) {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
     /// Checks the field definitions of this step.
     fn check_fields(&self) -> Result<(), DefinitionError> {
         if !self.fields.is_empty() && matches!(self.kind, StepKind::Gate | StepKind::Group) {

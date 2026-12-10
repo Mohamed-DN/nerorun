@@ -117,6 +117,14 @@ pub struct OutlineEntry<'a> {
     pub depth: usize,
 }
 
+/// A variable's value in a run, with who set it and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct VariableValue {
+    pub value: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
+}
+
 /// The derived state of one run. Rebuilt from events; never stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunState {
@@ -138,6 +146,11 @@ pub struct RunState {
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
+    /// The runbook's variables, as declared.
+    pub variables: Vec<nero_core::VariableDef>,
+    /// Values given during the run, by variable name (an empty value was removed: the default
+    /// applies again).
+    pub variable_values: std::collections::BTreeMap<String, VariableValue>,
     /// Position of each step in `steps`, and the positions of each group's direct sub-steps.
     /// Built once from the runbook; `steps` never changes order.
     #[serde(skip)]
@@ -213,6 +226,8 @@ impl RunState {
             recipients: std::collections::BTreeMap::new(),
             steps,
             cancelled: None,
+            variables: runbook.variables.clone(),
+            variable_values: std::collections::BTreeMap::new(),
             index: HashMap::new(),
             children: HashMap::new(),
         }
@@ -389,6 +404,36 @@ impl RunState {
         }
     }
 
+    /// A variable's value now: the one set during the run, or else the runbook's default.
+    pub fn variable(&self, name: &str) -> Option<&str> {
+        self.variable_values
+            .get(name)
+            .map(|v| v.value.as_str())
+            .or_else(|| {
+                self.variables
+                    .iter()
+                    .find(|v| v.id == name)
+                    .and_then(|v| v.default.as_deref())
+            })
+    }
+
+    /// Who set a variable during the run and when, if anyone did.
+    pub fn variable_set(&self, name: &str) -> Option<&VariableValue> {
+        self.variable_values.get(name)
+    }
+
+    /// The first required variable `step` uses that has no value yet.
+    fn missing_variable(&self, step: &StepView) -> Option<String> {
+        step.def
+            .variables_used()
+            .into_iter()
+            .find(|name| {
+                self.variables.iter().any(|v| v.id == *name && v.required)
+                    && self.variable(name).is_none_or(|v| v.trim().is_empty())
+            })
+            .map(str::to_owned)
+    }
+
     /// Validates a command and returns the event it would record. Writes nothing.
     pub fn decide(&self, actor: DeviceId, command: Command) -> Result<RunEvent, RunError> {
         if self.cancelled.is_some() {
@@ -445,6 +490,9 @@ impl RunState {
                     .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
                 not_gate(view)?;
                 let view = check(&step, Transition::Start)?;
+                if let Some(name) = self.missing_variable(view) {
+                    return Err(RunError::VariableMissing { step, name });
+                }
                 RunEvent::StepStarted {
                     attempt: view.current_attempt(),
                     step,
@@ -479,6 +527,25 @@ impl RunState {
                 RunEvent::StepRetried {
                     attempt: view.current_attempt() + 1,
                     step,
+                }
+            }
+            Command::SetVariable { name, value } => {
+                if !self.variables.iter().any(|v| v.id == name) {
+                    return Err(RunError::UnknownVariable(name));
+                }
+                if value.len() > nero_core::runbook::MAX_FIELD_VALUE {
+                    return Err(RunError::BadField {
+                        step: StepId::from("-"),
+                        field: name,
+                        reason: format!(
+                            "longer than {} bytes",
+                            nero_core::runbook::MAX_FIELD_VALUE
+                        ),
+                    });
+                }
+                RunEvent::VariableSet {
+                    name,
+                    value: value.trim().to_owned(),
                 }
             }
             Command::Note { step, text } => {
@@ -644,6 +711,7 @@ impl RunState {
                 None => Err(RunError::UnknownStep(step.clone())),
             },
             Command::Note { .. } => Ok(()),
+            Command::SetVariable { .. } => deny("set variables"),
             Command::Gate { .. } => deny("decide gates"),
             Command::Skip { .. } => deny("skip steps"),
             Command::Cancel { .. } => deny("cancel runs"),
@@ -730,6 +798,20 @@ impl RunState {
                 let s = self.step_mut(step)?;
                 transition(s, Transition::Retry)?;
                 s.attempts.push(Attempt::new(*attempt));
+            }
+            RunEvent::VariableSet { name, value } => {
+                if value.is_empty() {
+                    self.variable_values.remove(name);
+                } else {
+                    self.variable_values.insert(
+                        name.clone(),
+                        VariableValue {
+                            value: value.clone(),
+                            by,
+                            at,
+                        },
+                    );
+                }
             }
             RunEvent::NoteAdded { step, text } => {
                 // Run-level notes (no step) live in the log and the evidence pack only.

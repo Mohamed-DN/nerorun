@@ -10,8 +10,10 @@ pub mod markdown;
 pub mod redact;
 pub mod runbook;
 pub mod state;
+pub mod variables;
 
 pub use ids::{DeviceId, RunId, RunbookId, StepId};
 pub use markdown::{EditDoc, EditStep, MarkdownError, RunbookDoc};
 pub use runbook::{DefinitionError, FieldDef, FieldKind, Risk, Runbook, StepDef, StepKind};
 pub use state::{InvalidTransition, StepState, Transition};
+pub use variables::VariableDef;

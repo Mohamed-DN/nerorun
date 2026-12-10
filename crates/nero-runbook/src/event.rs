@@ -70,6 +70,12 @@ pub enum Command {
     Cancel {
         reason: String,
     },
+    /// Gives a runbook variable its value for this run, from now on. An empty value goes back to
+    /// the runbook's default.
+    SetVariable {
+        name: String,
+        value: String,
+    },
 }
 
 impl Command {
@@ -115,6 +121,10 @@ impl Command {
                 device,
                 reason: clean(reason),
             },
+            Command::SetVariable { name, value } => Command::SetVariable {
+                name,
+                value: clean(value),
+            },
             other @ (Command::Start { .. }
             | Command::Retry { .. }
             | Command::AddParticipant { .. }) => other,
@@ -130,6 +140,7 @@ impl Command {
             | Command::Cancel { reason } => Some(reason),
             Command::Note { text, .. } => Some(text),
             Command::Gate { rationale, .. } => Some(rationale),
+            Command::SetVariable { value, .. } => Some(value),
             Command::Start { .. } | Command::Retry { .. } | Command::AddParticipant { .. } => None,
         }
     }
@@ -200,6 +211,10 @@ pub enum RunEvent {
         device: DeviceId,
         reason: String,
     },
+    VariableSet {
+        name: String,
+        value: String,
+    },
 }
 
 impl RunEvent {
@@ -216,7 +231,8 @@ impl RunEvent {
             RunEvent::RunCreated { .. }
             | RunEvent::RunCancelled { .. }
             | RunEvent::ParticipantAdded { .. }
-            | RunEvent::ParticipantRevoked { .. } => None,
+            | RunEvent::ParticipantRevoked { .. }
+            | RunEvent::VariableSet { .. } => None,
         }
     }
 
@@ -256,6 +272,10 @@ impl RunEvent {
             RunEvent::ParticipantRevoked { device, reason } => {
                 format!("revoked {} ({reason})", device.short())
             }
+            RunEvent::VariableSet { name, value } if value.is_empty() => {
+                format!("reset {name} to the runbook's default")
+            }
+            RunEvent::VariableSet { name, value } => format!("set {name} to `{value}`"),
         }
     }
 
@@ -296,6 +316,7 @@ impl RunEvent {
             RunEvent::ParticipantRevoked { device, reason } => {
                 Command::RevokeParticipant { device, reason }
             }
+            RunEvent::VariableSet { name, value } => Command::SetVariable { name, value },
         })
     }
 }

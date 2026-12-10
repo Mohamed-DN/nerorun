@@ -481,5 +481,22 @@ pub fn execution_record(run: &Run) -> String {
     if let Some(reason) = &s.cancelled {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
+    if !s.variables.is_empty() {
+        out.push_str("\n## Variables\n\n| Variable | Value | Set by |\n|---|---|---|\n");
+        for v in &s.variables {
+            let by = match s.variable_set(&v.id) {
+                Some(set) => format!("{} at {}", set.by.short(), time(set.at)),
+                None if v.default.is_some() => "the runbook's default".to_owned(),
+                None => String::new(),
+            };
+            let _ = writeln!(
+                out,
+                "| {} (`{}`) | {} | {by} |",
+                cell(&v.label),
+                v.id,
+                cell(s.variable(&v.id).unwrap_or("not set")),
+            );
+        }
+    }
     out
 }

@@ -34,6 +34,26 @@ pub struct CockpitView {
     pub history_summary: String,
     /// Newest first.
     pub history: Vec<HistoryRow>,
+    /// The runbook's variables and their values in this run.
+    pub variables: Vec<VariableRow>,
+    /// This device may set variables now (an operator, the run not cancelled).
+    pub can_set_variables: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct VariableRow {
+    pub id: String,
+    pub label: String,
+    /// The value in use: set during the run, or else the runbook's default.
+    pub value: Option<String>,
+    pub default: Option<String>,
+    pub required: bool,
+    pub hint: Option<String>,
+    /// Who set it and when, if someone did during the run.
+    pub set_by: Option<String>,
+    pub set_at: Option<String>,
+    /// Outline numbers of the steps that use it.
+    pub used_by: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -72,6 +92,11 @@ pub struct StepRow {
     pub instructions_html: Option<String>,
     /// What the operator fills in to pass or fail the step.
     pub fields: Vec<nero_core::FieldDef>,
+    /// The runbook variables this step uses, in order of first use. `command`, `expected` and
+    /// `rollback` keep their `{{NAME}}` placeholders; the interface fills them in.
+    pub variables_used: Vec<String>,
+    /// Required variables the step uses that have no value yet: it cannot start without them.
+    pub variables_missing: Vec<String>,
     /// Why this step could start, once it has.
     pub why_started: Option<String>,
     /// What this device may do with the step now: "start", "pass", "fail", "retry", "skip",
@@ -204,7 +229,43 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
         })
         .collect();
 
+    let variables = state
+        .variables
+        .iter()
+        .map(|v| {
+            let set = state.variable_set(&v.id);
+            VariableRow {
+                id: v.id.clone(),
+                label: v.label.clone(),
+                value: state.variable(&v.id).map(str::to_owned),
+                default: v.default.clone(),
+                required: v.required,
+                hint: v.hint.clone(),
+                set_by: set.map(|s| who(state, s.by, me)),
+                set_at: set.map(|s| s.at.to_string()),
+                used_by: steps
+                    .iter()
+                    .filter(|s| s.variables_used.contains(&v.id))
+                    .map(|s| s.outline.clone())
+                    .collect(),
+            }
+        })
+        .collect();
+    let can_set_variables = state.variables.first().is_some_and(|v| {
+        state
+            .decide(
+                me,
+                Command::SetVariable {
+                    name: v.id.clone(),
+                    value: String::new(),
+                },
+            )
+            .is_ok()
+    });
+
     CockpitView {
+        variables,
+        can_set_variables,
         run_id: state.run.to_string(),
         title: state.title.clone(),
         revision: state.revision,
@@ -425,12 +486,27 @@ fn step_row(
         command: step.def.command.clone(),
         expected: step.def.expected.clone(),
         rollback: step.def.rollback.clone(),
-        instructions_html: step
-            .def
-            .instructions
-            .as_deref()
-            .map(|md| nero_core::markdown::render_html(md, &|_| None)),
+        instructions_html: step.def.instructions.as_deref().map(|md| {
+            let filled = nero_core::variables::substitute(md, |name| state.variable(name));
+            nero_core::markdown::render_html(&filled, &|_| None)
+        }),
         fields: step.def.fields.clone(),
+        variables_used: step
+            .def
+            .variables_used()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        variables_missing: step
+            .def
+            .variables_used()
+            .into_iter()
+            .filter(|name| {
+                state.variables.iter().any(|v| v.id == *name && v.required)
+                    && state.variable(name).is_none_or(|v| v.trim().is_empty())
+            })
+            .map(str::to_owned)
+            .collect(),
         why_started: why_started(state, step, me, is_gate),
         actions: actions(state, &id, me),
     }
@@ -773,6 +849,10 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
             format!("Revoked device {}", device.short()),
             non_empty(reason),
         ),
+        RunEvent::VariableSet { name, value } if value.is_empty() => {
+            (format!("Reset {name} to its default"), None)
+        }
+        RunEvent::VariableSet { name, value } => (format!("Set {name}"), non_empty(value)),
     }
 }
 

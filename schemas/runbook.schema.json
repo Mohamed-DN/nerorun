@@ -35,6 +35,13 @@
     "title": {
       "description": "Name of the procedure.",
       "type": "string"
+    },
+    "variables": {
+      "description": "Values the runbook needs from the people running it, used as `{{NAME}}` in commands,\nexpected results, rollbacks and instructions, and filled during the run.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/VariableDef"
+      }
     }
   },
   "additionalProperties": false,
@@ -262,6 +269,43 @@
           "type": "string",
           "const": "group"
         }
+      ]
+    },
+    "VariableDef": {
+      "description": "A value the runbook needs from the people running it.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "The value used until someone sets another.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hint": {
+          "description": "A hint for the operator, for example where to find the value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The name used in `{{NAME}}`: a letter or `_`, then letters, digits and `_`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the operator sees.",
+          "type": "string"
+        },
+        "required": {
+          "description": "No step that uses it can start until it has a value.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
       ]
     }
   }

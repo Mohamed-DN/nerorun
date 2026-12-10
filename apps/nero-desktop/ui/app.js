@@ -385,6 +385,103 @@
     ta.remove();
   }
 
+  // ---- runbook variables ({{NAME}} in commands, filled during the run) -----------------------
+  const VAR_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+  function varValue(view, name) {
+    const v = (view.variables || []).find((x) => x.id === name);
+    return v && v.value ? v.value : null;
+  }
+  // The text as it will be run: every variable with a value filled in, the others left as {{NAME}}.
+  function filledText(view, text) {
+    return String(text).replace(VAR_RE, (all, name) => varValue(view, name) ?? '{{' + name + '}}');
+  }
+  // The same, as nodes: a filled value is marked (its name in the tooltip), a missing one stands out.
+  function filledNodes(view, text) {
+    const out = [];
+    let last = 0;
+    for (const m of String(text).matchAll(VAR_RE)) {
+      if (m.index > last) out.push(document.createTextNode(text.slice(last, m.index)));
+      const value = varValue(view, m[1]);
+      out.push(value !== null
+        ? h('span', { class: 'var-filled', title: m[1] + ' (variable)', text: value })
+        : h('button', { type: 'button', class: 'var-missing', title: m[1] + ' has no value yet: fill it in', text: '{{' + m[1] + '}}',
+          onclick: () => focusVar(m[1]) }));
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+    return out;
+  }
+  function focusVar(name) {
+    const el = document.querySelector('[data-fk="var:' + CSS.escape(name) + '"]');
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus(); }
+  }
+  async function setVariable(name, value) {
+    if (S.busy || !S.view) return;
+    const key = 'var:' + name;
+    S.errors[key] = null;
+    S.busy = true;
+    try {
+      S.view = await call('set_variable', { run: S.runId, name, value });
+      delete S.fields[key];
+      S.busy = false;
+      render({ keepFocus: key });
+    } catch (e) {
+      S.errors[key] = e.message;
+      S.busy = false;
+      render({ keepFocus: key });
+    }
+  }
+  // One variable, editable in place: Enter or Save records it, signed, for everyone in the run.
+  function variableRow(view, v, opts) {
+    const key = 'var:' + v.id;
+    const editable = view.can_set_variables;
+    const draft = S.fields[key];
+    const current = v.value || '';
+    const changed = draft !== undefined && draft.trim() !== current;
+    const missing = v.required && !v.value;
+    const id = fid(key);
+    const save = () => setVariable(v.id, (S.fields[key] ?? current).trim());
+    const input = h('input', { id, type: 'text', 'data-fk': key, class: 'var-input', autocomplete: 'off', spellcheck: 'false', disabled: !editable,
+      value: draft !== undefined ? draft : current, placeholder: v.default ? v.default + ' (default)' : (v.required ? 'Needed' : 'Not set'),
+      'aria-describedby': id + '-hint',
+      oninput: (e) => { S.fields[key] = e.target.value; const row = e.target.closest('.var-row'); if (row) row.classList.toggle('changed', e.target.value.trim() !== current); },
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { delete S.fields[key]; render({ keepFocus: key }); } } });
+    const meta = [];
+    if (missing) meta.push('Needed before ' + (v.used_by.length ? 'step ' + v.used_by.join(', ') : 'its steps') + ' can start.');
+    else if (v.set_by) meta.push('Set by ' + v.set_by + ', ' + fmtWhen(v.set_at) + '.');
+    else if (v.default) meta.push('The runbook’s default.');
+    if (v.hint) meta.push(v.hint);
+    if (opts && opts.showUse && v.used_by.length && !missing) meta.push('Used in step ' + v.used_by.join(', ') + '.');
+    return h('div', { class: 'var-row' + (missing ? ' needed' : '') + (changed ? ' changed' : '') },
+      h('label', { for: id }, h('span', { class: 'var-label', text: v.label }), ' ', h('code', { class: 'var-name', text: v.id })),
+      h('div', { class: 'var-edit' }, input,
+        editable ? h('button', { type: 'button', class: 'btn btn-outline var-save', 'data-fk': key + ':save', text: 'Save', disabled: S.busy, onclick: save }) : null,
+        editable && v.set_by && v.default ? h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': key + ':reset', text: 'Use default', disabled: S.busy, onclick: () => setVariable(v.id, '') }) : null),
+      h('p', { class: 'var-meta', id: id + '-hint', text: meta.join(' ') }),
+      S.errors[key] ? h('p', { class: 'error', role: 'alert', text: S.errors[key] }) : null);
+  }
+  function renderStepVariables(view, step) {
+    const used = (step.variables_used || []).map((n) => view.variables.find((v) => v.id === n)).filter(Boolean);
+    if (!used.length) return null;
+    const missing = step.variables_missing || [];
+    return h('section', { class: 'step-vars' + (missing.length ? ' needed' : ''), 'aria-labelledby': 'step-vars-h' },
+      h('h2', { class: 'sec', id: 'step-vars-h', text: missing.length ? 'Fill in before starting' : 'Values this step uses' }),
+      used.map((v) => variableRow(view, v)));
+  }
+  function renderRunVariables(view) {
+    const vars = view.variables || [];
+    if (!vars.length) return null;
+    const missing = vars.filter((v) => v.required && !v.value).length;
+    const open = S.fields['run:vars-open'] !== undefined ? S.fields['run:vars-open'] === '1' : missing > 0;
+    const toggle = h('button', { type: 'button', class: 'vars-toggle', 'data-fk': 'run:vars', 'aria-expanded': String(open),
+      onclick: () => { S.fields['run:vars-open'] = open ? '0' : '1'; render({ keepFocus: 'run:vars' }); } },
+      h('span', { class: 'twisty' + (open ? ' open' : '') }, chevron('right')),
+      h('span', { text: 'Variables' }),
+      h('span', { class: 'vars-count' + (missing ? ' needed' : ''), text: missing ? missing + ' to fill in' : vars.length + ' set' }));
+    return h('section', { class: 'run-vars', 'aria-label': 'Variables' }, toggle,
+      open ? h('div', { class: 'vars-list' }, vars.map((v) => variableRow(view, v, { showUse: true }))) : null);
+  }
+
   function renderStep(view, step) {
     const main = h('main', { class: 'main-col', 'aria-labelledby': 'step-h' });
     const group = step.kind === 'group';
@@ -419,11 +516,13 @@
       main.append(h('div', { class: 'notice' }, 'If this app closes while the step runs, its outcome stays unknown. nerorun will never mark it passed on its own: check the system, then record what happened.'));
     }
 
+    const stepVars = renderStepVariables(view, step);
+    if (stepVars) main.append(stepVars);
     if (step.command) {
       main.append(h('h2', { class: 'sec', text: 'Command' }));
       const copy = h('button', { type: 'button', text: 'Copy', 'aria-label': 'Copy the command' });
-      copy.addEventListener('click', () => copyText(step.command, copy));
-      main.append(h('div', { class: 'cmd' }, h('code', { text: step.command }), copy));
+      copy.addEventListener('click', () => copyText(filledText(view, step.command), copy));
+      main.append(h('div', { class: 'cmd' }, h('code', {}, filledNodes(view, step.command)), copy));
     }
     if (step.instructions_html) {
       main.append(h('h2', { class: 'sec', text: 'Instructions' }));
@@ -440,8 +539,8 @@
     }
     if (step.expected || step.rollback) {
       main.append(h('div', { class: 'two' },
-        step.expected ? h('div', {}, h('h2', { text: 'Expected result' }), h('p', { text: step.expected })) : null,
-        step.rollback ? h('div', {}, h('h2', { text: 'If it goes wrong' }), h('code', { text: step.rollback })) : null));
+        step.expected ? h('div', {}, h('h2', { text: 'Expected result' }), h('p', {}, filledNodes(view, step.expected))) : null,
+        step.rollback ? h('div', {}, h('h2', { text: 'If it goes wrong' }), h('code', {}, filledNodes(view, step.rollback))) : null));
     }
 
     main.append(renderActions(view, step));
@@ -1519,7 +1618,7 @@
       const rail = h('section', { class: 'rail-col', 'aria-labelledby': 'steps-h' },
         h('h2', { class: 'sub', id: 'steps-h', text: 'Steps' }),
         h('p', { class: 'muted', text: view.counts + '. Started ' + fmtWhen(view.created_at) + '.' }),
-        renderRail(view, step, o.animate), renderPeople(view));
+        renderRunVariables(view), renderRail(view, step, o.animate), renderPeople(view));
       const hist = renderHistory(view);
       content.append(...arrangePanes(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
       content.classList.add('run-layout');

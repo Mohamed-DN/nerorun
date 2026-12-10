@@ -18,15 +18,15 @@
     { id: 'freeze', title: 'Announce change freeze', kind: 'manual', risk: 'low', needs: [], expected: 'Freeze notice acknowledged by the team' },
     { id: 'backup', title: 'Take full backup of source database', kind: 'shell', risk: 'medium', needs: ['freeze'], command: 'pg_dump --format=custom --file=backup.dump demo_source', expected: 'backup.dump exists and its checksum is recorded', rollback: 'Nothing to roll back', instructions_html: '<p>Check the free space first:</p><pre><code>df -h /backup</code></pre><ul><li>At least twice the database size</li><li>Write the checksum in the notes</li></ul>' },
     { id: 'go-migrate', title: 'GO / NO-GO for migration', kind: 'gate', risk: 'high', needs: ['backup'], expected: 'Backup verified, window still open' },
-    { id: 'migrate', title: 'Apply schema migration', kind: 'sql', risk: 'high', exclusive: true, needs: ['go-migrate'], command: 'ALTER TABLE demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;', expected: 'Command completes without error', rollback: 'ALTER TABLE demo_orders DROP COLUMN archived;' },
+    { id: 'migrate', title: 'Apply schema migration', kind: 'sql', risk: 'high', exclusive: true, needs: ['go-migrate'], command: 'ALTER TABLE {{SCHEMA}}.demo_orders ADD COLUMN archived boolean NOT NULL DEFAULT false;', expected: 'Command completes without error', rollback: 'ALTER TABLE {{SCHEMA}}.demo_orders DROP COLUMN archived;' },
     { id: 'check', title: 'Check the migrated data', kind: 'group', risk: 'medium', needs: ['migrate'] },
-    { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM demo_orders;', expected: 'Count equals pre-migration count', fields: [
+    { id: 'verify', parent: 'check', title: 'Verify row counts match', kind: 'sql', risk: 'medium', agent: true, needs: [], command: 'SELECT count(*) FROM {{SCHEMA}}.demo_orders;', expected: 'Count equals pre-migration count', fields: [
       { id: 'rows', label: 'Rows after the migration', kind: 'number', required: true },
       { id: 'shape', label: 'How the counts compare', kind: 'choice', required: true, choices: ['Equal', 'Within 1%', 'Different'] },
       { id: 'check-01', label: 'Counted on the primary, not a replica', kind: 'task', required: true },
       { id: 'check-02', label: 'Archived orders included', kind: 'task', required: true }] },
     { id: 'spot', parent: 'check', title: 'Spot-check ten archived orders', kind: 'manual', risk: 'low', needs: ['verify'], expected: 'Each order opens and shows archived = false' },
-    { id: 'unfreeze', title: 'Lift change freeze', kind: 'manual', risk: 'low', needs: ['check'], expected: '' },
+    { id: 'unfreeze', title: 'Lift change freeze', kind: 'manual', risk: 'low', needs: ['check'], expected: 'Freeze lifted and noted on {{CHANGE_TICKET}}' },
   ];
   const isGroup = (s) => s.def.kind === 'group';
 
@@ -165,6 +165,19 @@
   const LABEL = { pending: 'Waiting', ready: 'Ready', running: 'Running', blocked: 'Blocked', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
   const KIND = { manual: 'manual', shell: 'shell command', sql: 'SQL', gate: 'go or no-go decision', group: 'group of steps' };
 
+  const VARS = [
+    { id: 'SCHEMA', label: 'Target schema', default: 'demo_app', required: false, hint: 'The schema the application uses' },
+    { id: 'CHANGE_TICKET', label: 'Change ticket', default: null, required: true, hint: 'From the change calendar' },
+  ];
+  const varValues = {}; // name -> { value, by, at }
+  const varOf = (name) => (varValues[name] ? varValues[name].value : (VARS.find((v) => v.id === name) || {}).default || null);
+  const usedIn = (d) => {
+    const out = [];
+    for (const t of [d.command, d.expected, d.rollback]) for (const m of String(t || '').matchAll(/\{\{\s*([A-Za-z_]\w*)\s*\}\}/g)) if (!out.includes(m[1])) out.push(m[1]);
+    return out;
+  };
+  const missingIn = (d) => usedIn(d).filter((n) => (VARS.find((v) => v.id === n) || {}).required && !varOf(n));
+
   function view() {
     const rows = outline(undefined, '', 0, []).map(({ s, label, depth }, i) => {
       const gateDep = s.def.needs.map((d) => byId(d)).find((d) => d.gate);
@@ -180,6 +193,7 @@
             : 'Step ' + needsOf(s).map(num).join(', ') + ' passed.')
           : null,
         actions: actionsFor(s),
+        variables_used: usedIn(s.def), variables_missing: missingIn(s.def),
       };
     });
     const leaves = rows.filter((r) => r.kind !== 'group');
@@ -193,6 +207,10 @@
       cancelled, focus, steps: rows,
       participants: participants.map((p) => ({ device: p.device, short: short(p.device), role: p.role, you: p.device === me, creator: p.creator })),
       me, me_short: short(me), can_invite: me === OPERATOR && !cancelled, can_cancel: !cancelled,
+      variables: VARS.map((v) => ({ id: v.id, label: v.label, value: varOf(v.id), default: v.default, required: v.required, hint: v.hint,
+        set_by: varValues[v.id] ? (varValues[v.id].by === me ? 'you' : short(varValues[v.id].by)) : null, set_at: varValues[v.id] ? iso(varValues[v.id].at) : null,
+        used_by: rows.filter((r) => r.variables_used.includes(v.id)).map((r) => r.outline) })),
+      can_set_variables: !cancelled,
       history_summary: history.length + ' entries from ' + authors.size + ' ' + (authors.size === 1 ? 'device' : 'devices') + '.',
       history: history.slice().reverse().map((h) => ({ seq: h.seq, text: h.text, detail: h.detail, at: h.at, at_unix: h.at_unix, author: short(h.device), role: roleOf(h.device), you: h.device === me, hash: h.hash })),
     };
@@ -208,6 +226,7 @@
     if (!s || !actionsFor(s).includes(a.action)) refuse('Step "' + (a.step || '?') + '" cannot be changed that way right now. Someone may have changed it; the view has been refreshed.');
     const t = Math.floor(Date.now() / 1000);
     const cur = s.attempts[s.attempts.length - 1];
+    if (a.action === 'start' && missingIn(s.def).length) refuse('Step "' + s.def.id + '" uses ' + missingIn(s.def)[0] + ', which has no value yet. Fill it in, then start the step.');
     if (a.action === 'start') { s.state = 'running'; cur.started_at = t; log('Started step ' + num(s.def.id) + (cur.number > 1 ? ', attempt ' + cur.number : '')); }
     else if (a.action === 'pass' || a.action === 'fail') {
       s.state = a.action === 'pass' ? 'passed' : 'failed'; cur.ended_at = t; cur.outcome = s.state; cur.note = a.note || null; cur.by = me; cur.values = a.values || {};
@@ -279,6 +298,14 @@
     cockpit: () => view(),
     start_run: () => refuse('Starting a run needs the desktop app. This browser preview only shows the demo run.'),
     act: (a) => act(a),
+    set_variable: (a) => {
+      if (cancelled) refuse('This run was cancelled. Nothing more can be recorded.');
+      if (!VARS.some((v) => v.id === a.name)) refuse('This runbook has no variable ' + a.name + '.');
+      const value = String(a.value || '').trim();
+      if (value) varValues[a.name] = { value, by: me, at: Math.floor(Date.now() / 1000) }; else delete varValues[a.name];
+      log(value ? 'Set ' + a.name : 'Reset ' + a.name + ' to its default', value || null);
+      return view();
+    },
     invite: (a) => {
       if (!/^[0-9a-f]{64}$/i.test((a.device || '').trim())) refuse('A device id is 64 characters, made of 0-9 and a-f. Copy it from the other device.');
       participants.push({ device: a.device.trim().toLowerCase(), role: a.agent ? 'agent' : 'operator', creator: false });

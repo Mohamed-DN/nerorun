@@ -115,6 +115,9 @@ enum Cmd {
         #[arg(long)]
         step: Option<String>,
     },
+    /// Give a runbook variable its value in a run: `nero set <run> MIG_DIR=/u01/mig`. An empty
+    /// value (`MIG_DIR=`) goes back to the runbook's default.
+    Set { run: RunId, assignment: String },
     /// Exchange runs with your other devices through a shared folder (cloud drive, network
     /// share, USB stick). Remembers the folder; NERO_MAILBOX also sets it.
     Sync { mailbox: Option<PathBuf> },
@@ -429,6 +432,24 @@ async fn main() -> Result<()> {
             )
             .await?;
             println!("note recorded");
+        }
+        Cmd::Set { run, assignment } => {
+            let Some((name, value)) = assignment.split_once('=') else {
+                miette::bail!("write the variable as NAME=value, for example MIG_DIR=/u01/mig");
+            };
+            record(
+                run,
+                Command::SetVariable {
+                    name: name.trim().to_owned(),
+                    value: value.to_owned(),
+                },
+            )
+            .await?;
+            if value.trim().is_empty() {
+                println!("{} is back to the runbook's default", name.trim());
+            } else {
+                println!("{} set", name.trim());
+            }
         }
     }
     Ok(())

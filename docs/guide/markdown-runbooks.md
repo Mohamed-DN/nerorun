@@ -65,6 +65,41 @@ the step's `instructions`: part of the runbook a run records, shown to the opera
 with a Copy button on each code block. Text before the first step stays out of runs. In YAML the
 same thing is the optional `instructions:` field.
 
+## Variables
+
+Values a runbook needs from the people running it (a folder, a schema, a dump file pattern, a
+change ticket) are declared once in the front matter and written `{{NAME}}` where they are used:
+
+````markdown
+---
+id: 0193a5f0-0000-7000-8000-000000000001
+title: Database migration
+revision: 4
+variables:
+  - {id: MIG_DIR, label: Migration folder, default: /u01/mig}
+  - {id: DUMP_PATTERN, label: Dump file pattern, required: true, hint: Ask the DBA on duty}
+---
+
+## Export the schema {#export}
+
+```sh
+expdp DIRECTORY={{MIG_DIR}} DUMPFILE={{DUMP_PATTERN}}
+```
+````
+
+- A name starts with a letter or `_`, then letters, digits and `_`.
+- A command, expected result or rollback that names an undeclared variable is refused when the
+  runbook is loaded. In instructions, an unknown `{{...}}` stays plain text.
+- In a run, a variable has its `default` until someone sets it. Setting it is signed and kept in
+  the history (`nero set <run> MIG_DIR=/data/mig`, or in the cockpit), and an empty value goes back
+  to the default.
+- A step that uses a `required` variable without a value cannot start.
+- The cockpit shows the values filled in: a filled value is underlined, a missing one stands out
+  and takes you to its field. **Copy** copies the command as it will run. The step shows the
+  variables it uses above its command, and **Variables** at the top of the steps lists them all.
+- Secrets are removed from values as from notes. The execution record ends with every variable,
+  its value and who set it.
+
 ## Fields to fill in
 
 A step can ask the operator for values when it passes or fails (`fields:` in YAML, the same key

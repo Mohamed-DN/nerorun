@@ -200,3 +200,17 @@ form of real runbooks. A group's times span its sub-steps; its end shows only on
 decided. The CLI has `nero run record`; the cockpit has **Write execution record**, which saves
 `record-<run>.md` next to the evidence pack. Still open in 7f: (3) variables, (6) day groups with
 a date, (8) open points, (9) flow map. (2) is covered by step instructions with one Copy per block.
+
+## 2026-12-10 Phase 7f (3): runbook variables
+
+`variables:` in the runbook (YAML and Markdown front matter), each with `id`, `label`, optional
+`default`, `required` and `hint`; used as `{{NAME}}`. The `variables` key is left out when empty,
+so older runbooks keep their hash. Loading refuses an undeclared name in command, expected or
+rollback; instructions are not checked, because `{{` may be plain text there. A new signed event
+`VariableSet {name, value}` (Command `SetVariable`) sets a value, and an empty value goes back to
+the default. Redaction applies to values. Agents may not set variables. A step using a required
+variable without a value is refused at Start (`VariableMissing`). The desktop substitutes in the
+interface, so filled values can be underlined and missing ones turned into buttons that focus
+their field. Copy copies the filled text. Instructions are substituted before rendering, on the
+Rust side. CLI: `nero set <run> NAME=value`. The execution record lists the variables. Still open
+in 7f: (6) day groups with a date, (8) open points, (9) flow map.

@@ -111,6 +111,16 @@ async fn invite(
 }
 
 #[tauri::command]
+async fn set_variable(
+    state: State<'_, AppState>,
+    run: String,
+    name: String,
+    value: String,
+) -> Result<CockpitView, String> {
+    state.current()?.set_variable(&run, &name, &value).await
+}
+
+#[tauri::command]
 async fn write_record(state: State<'_, AppState>, run: String) -> Result<String, String> {
     state.current()?.write_record(&run).await
 }
@@ -389,6 +399,7 @@ fn main() {
             invite,
             export_pack,
             write_record,
+            set_variable,
             whoami,
             library,
             library_open_file,

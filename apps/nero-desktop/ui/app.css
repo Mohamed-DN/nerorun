@@ -575,3 +575,30 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .layout-item:hover, .layout-item:focus-visible { background: var(--bg, rgba(127,127,127,.12)); outline: none; }
 .layout-item.on::before { content: ""; position: absolute; left: 11px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--accent, currentColor); }
 @media (prefers-reduced-motion: reduce) { .hsplitter::after { transition: none; } }
+
+/* Runbook variables */
+.var-filled { border-bottom: 1.5px dotted currentColor; padding: 0 1px; }
+.var-missing { font: inherit; color: var(--attention, #e8743b); background: color-mix(in srgb, var(--attention, #e8743b) 14%, transparent);
+  border: 1px dashed currentColor; border-radius: 6px; padding: 0 4px; cursor: pointer; }
+.var-missing:hover, .var-missing:focus-visible { background: color-mix(in srgb, var(--attention, #e8743b) 24%, transparent); }
+.step-vars { display: grid; gap: 12px; margin: 8px 0 4px; padding: 16px 18px; border-radius: 14px; background: var(--bg, rgba(127,127,127,.06)); }
+.step-vars.needed { box-shadow: inset 3px 0 0 var(--attention, #e8743b); }
+.step-vars h2 { margin: 0; }
+.var-row { display: grid; gap: 6px; }
+.var-row label { font-size: 14px; font-weight: 500; }
+.var-name { font-size: 12px; opacity: 0.7; }
+.var-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.var-input { font: inherit; font-family: var(--font-mono); font-size: 14px; flex: 1 1 14rem; min-width: 0; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line, rgba(127,127,127,.4)); background: var(--surface); color: inherit; }
+.var-row.needed .var-input { border-color: var(--attention, #e8743b); }
+.var-row .var-save { visibility: hidden; }
+.var-row.changed .var-save, .var-row.needed .var-save, .var-row .var-save:focus-visible { visibility: visible; }
+.var-meta { margin: 0; font-size: 13px; opacity: 0.75; }
+.var-meta:empty { display: none; }
+.run-vars { margin: 4px 0 14px; }
+.vars-toggle { display: flex; align-items: center; gap: 6px; width: 100%; font: inherit; font-weight: 600; background: none; border: 0; color: inherit; cursor: pointer; padding: 6px 4px; border-radius: 8px; text-align: left; }
+.vars-toggle:hover, .vars-toggle:focus-visible { background: var(--surface); }
+.vars-count { margin-left: auto; font-weight: 400; font-size: 13px; opacity: 0.75; }
+.vars-count.needed { opacity: 1; color: var(--attention, #e8743b); }
+.vars-list { display: grid; gap: 14px; padding: 8px 4px 4px; }
+.vars-list .var-input { flex-basis: 8rem; }
