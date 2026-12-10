@@ -217,9 +217,14 @@ checklist. **Mark passed** says which ones are still missing, by their names; on
 ended they are listed under **Values recorded**.
 
 **Colours** (top right) switches between Film (light), Night (dark), High contrast or the system
-setting, and lets you pick the proof colour (passed, verified) and the attention colour (running,
-failed). The panel checks contrast and says when a colour would be hard to read. Choices stay on
-this device.
+setting, and ten editor themes: Nord, Dracula, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox
+Dark and Light, Solarized Dark and Light, Rosé Pine. **Make your own from this theme** copies the
+theme in use into one of yours: name it and change its eight colours (page, panels, text, quiet
+text, lines, code background, proof, attention). The panel checks each pair as you go and says
+when one falls below 4.5 to 1. Quiet text and code text are adjusted to stay readable. Save a theme
+as a file or copy it to share, and bring one in with **Import a theme**. On top of any theme you can
+still change the proof colour (passed, verified) and the attention colour (running, failed).
+Choices stay on this device.
 
 To look at the interface without building the app, serve `apps/nero-desktop/ui/` with any static
 file server and open it in a browser: a built-in demo run stands in for the backend

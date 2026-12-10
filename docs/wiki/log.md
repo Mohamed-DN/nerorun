@@ -214,3 +214,17 @@ interface, so filled values can be underlined and missing ones turned into butto
 their field. Copy copies the filled text. Instructions are substituted before rendering, on the
 Rust side. CLI: `nero set <run> NAME=value`. The execution record lists the variables. Still open
 in 7f: (6) day groups with a date, (8) open points, (9) flow map.
+
+## 2026-12-10 Cockpit: ten editor themes and themes of your own
+
+A theme is now eight colours (page, panels, text, quiet text, lines, code background, proof,
+attention). The other tokens are derived in look.js (field, second text, strong line, future,
+tint, code text and line, dark button), and quiet text and code text are pushed to 4.5:1. Film,
+Night and High contrast stay in the stylesheet. The ten presets take their published palettes,
+with muted text lightened where the original fails contrast (Dracula comment, Nord). A preset or
+a custom theme sets `data-theme` to film or night for `color-scheme` and the color-mix tokens,
+then sets the derived tokens inline. Themes of your own live in `nerorun.look` (localStorage) and
+can be exported, copied or imported as `{"nerorun_theme": 1, name, dark, colours}`. Import refuses
+anything that is not eight #RRGGBB values. Delete takes two clicks, because `window.confirm` is not
+dependable in the webview. The anchor download used by "Save as a file" may not open a save dialog
+in Tauri; if so, a dialog plugin is the follow-up.

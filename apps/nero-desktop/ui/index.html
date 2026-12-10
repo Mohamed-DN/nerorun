@@ -26,13 +26,8 @@
 
 
   <form id="look-panel" class="look-panel" hidden>
-    <fieldset class="look-themes">
-      <legend>Theme</legend>
-      <label class="theme-choice"><input type="radio" name="theme" value="system"> <span class="swatch sw-system" aria-hidden="true"></span> Match the system</label>
-      <label class="theme-choice"><input type="radio" name="theme" value="film"> <span class="swatch sw-film" aria-hidden="true"></span> Film (light)</label>
-      <label class="theme-choice"><input type="radio" name="theme" value="night"> <span class="swatch sw-night" aria-hidden="true"></span> Night (dark)</label>
-      <label class="theme-choice"><input type="radio" name="theme" value="contrast"> <span class="swatch sw-contrast" aria-hidden="true"></span> High contrast</label>
-    </fieldset>
+    <fieldset class="look-themes" id="look-themes"></fieldset>
+    <section id="theme-editor" class="theme-editor" aria-label="Your theme" hidden></section>
     <div class="look-colours">
       <div class="colour-field">
         <label for="accent-input">Proof colour</label>
