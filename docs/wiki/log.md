@@ -422,3 +422,19 @@ image outside the runbook's folder. A runbook without a design serializes exactl
 `render_html` enables GFM alerts. `> [!WARNING]`, `[!TIP]`, `[!NOTE]` and NERORUN's own
 `[!CHECK]` (read as `[!IMPORTANT]`) render as `<blockquote class="callout callout-…">` with a
 title line.
+
+## 2026-12-10 Phase 7d2b (2): the cockpit follows the design
+
+`CockpitView.design` carries the runbook's design. In `renderStep`, each part (instructions,
+command, expected, rollback) is built separately. They are then placed by the layout:
+`side_by_side` puts the text on the left and a sticky command on the right, stacked under
+900px; `command_first` puts the command first; `one_column` follows the order in `sections`.
+A runbook without a design keeps the old look: command first, then the rest in one column.
+Hiding `values` hides the recorded values. Values the step asks for always stay in its actions.
+
+The accent sets `--accent` and a mixed `--accent-text` on the root. Kind colours use a `--kind`
+property set through the CSSOM, because the CSP allows no inline style attributes. Kind icons
+come from `KIND_ICONS`. `dividers` draws a rule above top-level groups. The cover (summary,
+owner, team, tags) sits above the variables. Callouts are styled.
+
+`mock.js` takes `?design=side|console|handbook` to show the three gallery designs.

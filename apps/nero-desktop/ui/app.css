@@ -740,3 +740,20 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .notice.done { background: color-mix(in oklch, var(--accent) 10%, var(--surface)); color: var(--text); }
 .deviations ul { list-style: none; padding: 0; margin: 0; }
 .deviations li { border-left: 3px solid var(--signal); padding: 2px 0 2px 12px; margin-bottom: 10px; }
+/* Runbook design (design: in the runbook) */
+.layout-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.layout-side .layout-cmd { position: sticky; top: 12px; }
+@media (max-width: 900px) { .layout-side { grid-template-columns: 1fr; } .layout-side .layout-cmd { position: static; } }
+.layout-stack > .part + .part { margin-top: 4px; }
+.cover { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; margin: 8px 0 14px; }
+.cover-summary { margin: 0 0 4px; }
+.cover-tags { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cover-tags li { font-size: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.rail li.divided { border-top: 1px solid var(--line-strong); margin-top: 10px; padding-top: 10px; }
+.rail li.has-kind-colour > .rail-item { box-shadow: inset 3px 0 0 var(--kind); }
+.kind-icon { display: inline-flex; vertical-align: -2px; margin-right: 4px; color: var(--kind, var(--muted)); }
+.md .callout { border-left: 3px solid var(--line-strong); background: var(--neutral-tint); margin: 12px 0; padding: 8px 12px; border-radius: 4px; }
+.md .callout-title { font-weight: 600; margin: 0 0 4px; }
+.md .callout-warning { border-left-color: var(--signal); background: var(--signal-tint); }
+.md .callout-tip, .md .callout-note { border-left-color: var(--accent); }
+.md .callout-check { border-left-color: var(--accent); background: color-mix(in oklch, var(--accent) 8%, var(--surface)); }

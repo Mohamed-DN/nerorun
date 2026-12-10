@@ -71,6 +71,44 @@
     return svg('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke, 'stroke-width': width || 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
       ...paths.map((d) => svg('path', { d })));
   }
+  // The icons a runbook design may give a step kind (see nero_core::design::ICONS).
+  const KIND_ICONS = {
+    terminal: ['M4 17l6-5-6-5', 'M12 19h8'],
+    database: ['M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z', 'M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
+    hand: ['M8 13V5a1.5 1.5 0 0 1 3 0v6', 'M11 11V4a1.5 1.5 0 0 1 3 0v7', 'M14 11V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2.5-4.5a1.5 1.5 0 0 1 2.6-1.5L8 15'],
+    flag: ['M5 21V4', 'M5 4h11l-2 4 2 4H5'],
+    layers: ['M12 3l9 5-9 5-9-5 9-5z', 'M3 13l9 5 9-5'],
+    link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+    check: ['M5 12l5 5 9-10'],
+    alert: ['M12 8v5', 'M12 16.5v.01', 'M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'],
+    clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+    user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21a8 8 0 0 1 16 0'],
+  };
+  function kindStyle(view, kind) {
+    return ((view.design || {}).kinds || []).find((k) => k.kind === kind) || null;
+  }
+  // The runbook's accent colour, on this window, until another run or screen is shown.
+  function applyAccent(view) {
+    const root = document.documentElement.style;
+    const accent = view && view.design && view.design.accent;
+    if (accent) {
+      root.setProperty('--accent', accent);
+      root.setProperty('--accent-text', 'color-mix(in oklch, ' + accent + ', var(--text) 30%)');
+    } else {
+      root.removeProperty('--accent');
+      root.removeProperty('--accent-text');
+    }
+  }
+  function renderCover(view) {
+    const c = view.design && view.design.cover;
+    if (!c || !(c.owner || c.team || c.summary || (c.tags || []).length)) return null;
+    const who = [c.owner, c.team].filter(Boolean).join(', ');
+    return h('section', { class: 'cover', 'aria-label': 'About this runbook' },
+      c.summary ? h('p', { class: 'cover-summary', text: c.summary }) : null,
+      who ? h('p', { class: 'muted', text: 'Owner: ' + who }) : null,
+      (c.tags || []).length ? h('ul', { class: 'cover-tags', 'aria-label': 'Tags' }, c.tags.map((t) => h('li', { text: t }))) : null);
+  }
+
   const WARN = ['M12 8v5', 'M12 16.5v.01', 'M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'];
 
   const timeFmt = { hour: '2-digit', minute: '2-digit', hour12: false };
@@ -400,7 +438,13 @@
           'aria-label': (open ? 'Close ' : 'Open ') + label + ' ' + step.title, title: open ? 'Close' : 'Open', onclick: toggle },
           icon(['M9 6l6 6-6 6'], 14, 'currentColor', 2.5))
         : h('span', { class: 'twisty-space', 'aria-hidden': 'true' });
-      return h('li', { class: 'depth-' + Math.min(step.depth || 0, 4) }, twisty, btn);
+      const style = kindStyle(view, step.kind);
+      if (style && style.icon && KIND_ICONS[style.icon]) btn.querySelector('.rail-title').prepend(h('span', { class: 'kind-icon', title: step.kind_label }, icon(KIND_ICONS[style.icon], 14, 'currentColor', 2)));
+      const divided = (view.design || {}).dividers && !step.depth && group && i > 0;
+      const li = h('li', { class: 'depth-' + Math.min(step.depth || 0, 4) + (divided ? ' divided' : '') + (style && style.colour ? ' has-kind-colour' : '') }, twisty, btn);
+      // Through the CSSOM: the window's CSP allows no inline style attributes.
+      if (style && style.colour) li.style.setProperty('--kind', style.colour);
+      return li;
     });
     const groups = view.steps.filter((s) => s.kind === 'group').map((g) => g.id);
     const tools = groups.length ? h('div', { class: 'rail-tools' },
@@ -850,29 +894,43 @@
 
     const stepVars = renderStepVariables(view, step);
     if (stepVars) main.append(stepVars);
-    if (step.command) {
-      main.append(h('h2', { class: 'sec', text: 'Command' }));
-      const copy = h('button', { type: 'button', text: 'Copy', 'aria-label': 'Copy the command' });
-      copy.addEventListener('click', () => copyText(filledText(view, step.command), copy));
-      main.append(h('div', { class: 'cmd' }, h('code', {}, filledNodes(view, step.command)), copy));
-    }
-    if (step.instructions_html) {
-      main.append(h('h2', { class: 'sec', text: 'Instructions' }));
-      const box = h('div', { class: 'md instructions' });
-      box.innerHTML = step.instructions_html; // safe HTML made by the Rust side (render_html)
-      for (const pre of box.querySelectorAll('pre')) {
-        const code = pre.textContent.replace(/\n$/, '');
-        const copy = h('button', { type: 'button', class: 'copy-block', text: 'Copy', 'aria-label': 'Copy this block' });
-        copy.addEventListener('click', () => copyText(code, copy));
-        pre.classList.add('has-copy');
-        pre.append(copy);
-      }
-      main.append(box);
-    }
-    if (step.expected || step.rollback) {
-      main.append(h('div', { class: 'two' },
-        step.expected ? h('div', {}, h('h2', { text: 'Expected result' }), h('p', {}, filledNodes(view, step.expected))) : null,
-        step.rollback ? h('div', {}, h('h2', { text: 'If it goes wrong' }), h('code', {}, filledNodes(view, step.rollback))) : null));
+    // The runbook's design decides which parts show, in what order and where (layout).
+    // Without a design the step keeps its plain look: command first, everything in one column.
+    const design = view.design || { layout: 'one_column', sections: ['command', 'instructions', 'expected', 'rollback', 'values'] };
+    const order = design.sections && design.sections.length ? design.sections : ['instructions', 'command', 'expected', 'rollback', 'values'];
+    const part = {
+      command: () => {
+        if (!step.command) return null;
+        const copy = h('button', { type: 'button', text: 'Copy', 'aria-label': 'Copy the command' });
+        copy.addEventListener('click', () => copyText(filledText(view, step.command), copy));
+        return h('section', { class: 'part part-command' }, h('h2', { class: 'sec', text: 'Command' }), h('div', { class: 'cmd' }, h('code', {}, filledNodes(view, step.command)), copy));
+      },
+      instructions: () => {
+        if (!step.instructions_html) return null;
+        const box = h('div', { class: 'md instructions' });
+        box.innerHTML = step.instructions_html; // safe HTML made by the Rust side (render_html)
+        for (const pre of box.querySelectorAll('pre')) {
+          const code = pre.textContent.replace(/\n$/, '');
+          const copy = h('button', { type: 'button', class: 'copy-block', text: 'Copy', 'aria-label': 'Copy this block' });
+          copy.addEventListener('click', () => copyText(code, copy));
+          pre.classList.add('has-copy');
+          pre.append(copy);
+        }
+        return h('section', { class: 'part part-instructions' }, h('h2', { class: 'sec', text: 'Instructions' }), box);
+      },
+      expected: () => step.expected ? h('section', { class: 'part part-expected' }, h('h2', { class: 'sec', text: 'Expected result' }), h('p', {}, filledNodes(view, step.expected))) : null,
+      rollback: () => step.rollback ? h('section', { class: 'part part-rollback' }, h('h2', { class: 'sec', text: 'If it goes wrong' }), h('code', {}, filledNodes(view, step.rollback))) : null,
+    };
+    const shown = order.filter((k) => part[k]).map((k) => [k, part[k]()]).filter(([, el]) => el);
+    const layout = design.layout || 'side_by_side';
+    const commandEl = shown.find(([k]) => k === 'command');
+    const rest = shown.filter(([k]) => k !== 'command').map(([, el]) => el);
+    if (layout === 'side_by_side' && commandEl && rest.length) {
+      main.append(h('div', { class: 'layout-side' }, h('div', { class: 'layout-text' }, rest), h('div', { class: 'layout-cmd' }, commandEl[1])));
+    } else if (layout === 'command_first' && commandEl) {
+      main.append(h('div', { class: 'layout-stack' }, commandEl[1], rest));
+    } else {
+      main.append(h('div', { class: 'layout-stack' }, shown.map(([, el]) => el)));
     }
 
     main.append(renderActions(view, step));
@@ -892,7 +950,7 @@
         d.instead, h('br'), h('span', { class: 'muted', text: 'Why: ' + d.why }))))));
     }
     const recorded = step.attempts.filter((a) => a.values && a.values.length);
-    if (recorded.length) {
+    if (recorded.length && order.includes('values')) {
       below.append(h('div', {}, h('h2', { text: 'Values recorded' }), recorded.map((a) => h('dl', { class: 'recorded' },
         recorded.length > 1 ? h('p', { class: 'note-meta', text: 'Attempt ' + a.number + (a.outcome ? ', ' + a.outcome : '') }) : null,
         a.values.flatMap((v) => [h('dt', { text: v.label }), h('dd', { text: v.value === 'true' ? 'Yes' : v.value === 'false' ? 'No' : v.value })])))));
@@ -2079,7 +2137,8 @@
         (view.flows || []).length ? h('button', { type: 'button', class: 'btn btn-outline btn-small rail-map', 'data-fk': 'rail:map', 'aria-pressed': String(!!S.mapOpen),
           text: S.mapOpen ? 'Hide the flow map' : 'Show the flow map',
           onclick: () => { S.mapOpen = !S.mapOpen; if (S.mapOpen) S.mapGroup = step && step.parent ? step.parent : null; render({ keepFocus: S.mapOpen ? 'flow-title' : 'rail:map' }); } }) : null,
-        renderRunVariables(view), renderRunPoints(view, step), renderRail(view, step, o.animate), renderPeople(view));
+        renderCover(view), renderRunVariables(view), renderRunPoints(view, step), renderRail(view, step, o.animate), renderPeople(view));
+      applyAccent(view);
       const hist = renderHistory(view);
       content.append(...arrangePanes(rail, S.mapOpen ? renderFlowMap(view) : step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
       content.classList.add('run-layout');

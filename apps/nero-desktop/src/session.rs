@@ -628,6 +628,28 @@ mod tests {
         assert!(!v.can_close && !v.can_cancel);
     }
     #[tokio::test]
+    async fn the_run_view_carries_the_runbooks_design() {
+        let e = env().await;
+        let s = &e.session;
+        let file = e._root.path().join("designed.yaml");
+        std::fs::write(
+            &file,
+            "id: 0193a5f0-0000-7000-8000-0000000000c9\ntitle: s\nrevision: 1\ndesign:\n  layout: one_column\n  sections: [command, expected]\n  accent: '#2F6F4E'\n  cover: {owner: Platform, tags: [db]}\nsteps:\n  - {id: copy, title: Copy, kind: shell, command: cp a b}\n",
+        )
+        .unwrap();
+        let v = s.start_run(file.to_str().unwrap()).await.expect("starts");
+        let design = v.design.expect("design");
+        assert_eq!(design.layout, nero_core::design::Layout::OneColumn);
+        assert_eq!(design.accent.as_deref(), Some("#2F6F4E"));
+        assert_eq!(design.cover.unwrap().owner.as_deref(), Some("Platform"));
+        let json = serde_json::to_value(s.cockpit(&v.run_id).await.unwrap()).unwrap();
+        assert_eq!(json["design"]["layout"], "one_column");
+        assert_eq!(json["design"]["sections"][0], "command");
+        let plain = s.start_run(DEMO).await.expect("starts");
+        assert!(plain.design.is_none());
+    }
+
+    #[tokio::test]
     async fn run_through_the_first_steps() {
         let e = env().await;
         let s = &e.session;

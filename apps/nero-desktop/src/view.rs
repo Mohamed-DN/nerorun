@@ -28,6 +28,8 @@ pub struct CockpitView {
     pub can_close: bool,
     /// The run has deviations or step notes that could go back into its runbook.
     pub has_lessons: bool,
+    /// How the runbook looks (layout, sections, cover, colours); `None` is the plain look.
+    pub design: Option<nero_core::design::Design>,
     /// Index into `steps` the interface should show first.
     pub focus: usize,
     pub steps: Vec<StepRow>,
@@ -369,6 +371,10 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
     CockpitView {
         variables,
         can_set_variables,
+        design: match run.events().first().map(|e| &e.payload) {
+            Some(nero_runbook::RunEvent::RunCreated { runbook, .. }) => runbook.design.clone(),
+            _ => None,
+        },
         flows: match run.events().first().map(|e| &e.payload) {
             Some(nero_runbook::RunEvent::RunCreated { runbook, .. }) => {
                 nero_core::flow::all_levels(runbook)

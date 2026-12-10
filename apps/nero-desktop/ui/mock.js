@@ -191,6 +191,14 @@
   };
   const missingIn = (d) => usedIn(d).filter((n) => (VARS.find((v) => v.id === n) || {}).required && !varOf(n));
 
+  // `?design=console|handbook|side` shows the demo run with one of the gallery's designs.
+  const DEMO_DESIGNS = {
+    side: { layout: 'side_by_side', accent: '#2F6F4E', cover: { owner: 'Platform team', team: 'Databases', tags: ['postgres', 'migration'], summary: 'Moves the demo schema with a short change freeze.' }, kinds: [{ kind: 'sql', colour: '#7A3E9D', icon: 'database' }, { kind: 'gate', colour: '#B45309', icon: 'flag' }] },
+    console: { layout: 'command_first', sections: ['command', 'expected', 'rollback', 'instructions'], accent: '#0E7490', kinds: [{ kind: 'shell', icon: 'terminal' }, { kind: 'sql', icon: 'database' }, { kind: 'gate', icon: 'flag' }] },
+    handbook: { layout: 'one_column', sections: ['instructions', 'expected', 'command'], dividers: true, accent: '#9F1239', cover: { owner: 'Service desk', summary: 'Read each step through before you act. Callouts mark what can go wrong.', tags: ['handbook'] } },
+  };
+  const demoDesign = DEMO_DESIGNS[new URLSearchParams(location.search).get('design')] || null;
+
   function view() {
     const rows = outline(undefined, '', 0, []).map(({ s, label, depth }, i) => {
       const gateDep = s.def.needs.map((d) => byId(d)).find((d) => d.gate);
@@ -218,7 +226,7 @@
     const focus = [find('running'), find('failed'), find('ready')].find((i) => i >= 0) ?? 0;
     const authors = new Set(history.map((h) => h.device));
     return {
-      run_id: RUN_ID, title: 'Synthetic database migration (demo)', revision: 1, verified: true,
+      run_id: RUN_ID, title: 'Synthetic database migration (demo)', revision: 1, verified: true, design: demoDesign,
       created_at: iso(T0), created_at_unix: T0, passed, total: leaves.length, counts: passed + ' of ' + leaves.length + ' passed',
       cancelled, closed, has_lessons: steps.some((s) => (s.deviations || []).length || s.notes.length), can_close: !cancelled && !closed && leaves.every((r) => r.state === 'passed' || r.state === 'skipped'), focus, steps: rows,
       participants: participants.map((p) => ({ device: p.device, short: short(p.device), role: p.role, you: p.device === me, creator: p.creator })),
