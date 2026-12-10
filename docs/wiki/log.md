@@ -59,3 +59,9 @@ replay. New runs are format 2; golden fixtures for v1 and v2. 169 tests. Next: k
 keyring 4 (pure Rust on Linux via zbus). `device.keyref` names the entry; `device.key` only with
 NERO_KEY_STORE=file or when it already exists; `nero key where|migrate`. A missing entry is an
 error, never a new identity. `.cargo/config.toml` sets NERO_KEY_STORE=file for tests and cargo run.
+
+## [2026-12-10] query | Evaluation of the universal-workspace proposal
+docs/evaluation/2026-12-universal-workspace.md: NERORUN stays provable operations; editor for
+runbooks moves up to M3; four security claims confirmed in code (identity race, hard-link
+dependency, no size caps, bundling off) and queued as phase 6a; plugin-compatibility layers,
+general editor/spreadsheet/SQL client/Second Brain rejected.

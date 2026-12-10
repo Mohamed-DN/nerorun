@@ -113,6 +113,7 @@ applies equally to the CLI, the cockpit, AI agents and replay. Details in
 | [docs/guide/vscode.md](docs/guide/vscode.md) | Runbook schema (validation, autocomplete), AI agent through VS Code MCP, tasks |
 | [docs/architecture.md](docs/architecture.md) | The architecture as built: crates, engine loop, data model, rules, trust boundaries |
 | [docs/roadmap.md](docs/roadmap.md) | What comes next, M2 to M5: device revocation, encrypted post-quantum mailbox, evidence for SOC 2 and DORA, live sync, a canvas that tidies hand-drawn architectures |
+| [docs/evaluation/2026-12-universal-workspace.md](docs/evaluation/2026-12-universal-workspace.md) | Which ideas of the "universal workspace" proposal are accepted, changed, deferred or rejected, and why |
 | [docs/adr/](docs/adr/) | Architecture decisions (0001–0008) |
 | [docs/design/ui-direction.md](docs/design/ui-direction.md) | Visual direction, tokens, themes and the anti-slop rules the UI follows |
 | [docs/ideas.md](docs/ideas.md) | Ideas to improve later, with a first assessment |

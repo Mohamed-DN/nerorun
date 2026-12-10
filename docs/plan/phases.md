@@ -19,21 +19,27 @@ each milestone, `llm-wiki` after each phase, `research` for any phase marked (re
 | 2 | **Risk ceiling for agents**: runbook field `agent_max_risk` (default `medium`); validation refuses `agent: true` on a step above it unless the step says `agent_override: "<reason>"` | validation tests; schema regenerated; fixtures still valid | done 823e7b1 |
 | 3 | **MCP hardening**: attempt budget per run and agent (configurable, default 50 writes), strict input limits (lengths, ids), every text written by someone else returned inside `untrusted` fields with a notice | stdio tests: budget refusal, oversize refusal, untrusted wrapping | done 4afde61 |
 | 4 | **Event format v2, crypto agility**: signatures as a list `{alg, key, sig}`; v1 stays readable; golden fixtures for both | golden v1 still verifies byte for byte; v2 golden added; mixed history refused | done e1905d5 |
-| 5 | **Keys in the OS key store** (`keyring`), file as explicit fallback with warning; `nero key migrate` | tests with a mock store; CLI test of the fallback | done |
+| 5 | **Keys in the OS key store** (`keyring`), file as explicit fallback with warning; `nero key migrate` | tests with a mock store; CLI test of the fallback | done 9b3ba81 |
+| 6a | **Safe writes and limits** (from the evaluation, P0): identity files created only if absent (no check-then-rename race); mailbox publish without depending on hard links (exclusive create of the final name, content verified by hash); size caps on runbook files (4 MB), mailbox files (16 MB), notes (64 KB); SECURITY.md | concurrent-create test; publish works with hard links disabled; oversize refused with a clear error | |
 | 6 | **Encrypted mailbox**, hybrid post-quantum (age, ML-KEM-768 + X25519 recipients per participant) (research: age 0.13 API) | mailbox files unreadable without a participant key; sync tests pass encrypted; golden encrypted file | |
 | 7 | **Sync model tests**: proptest-state-machine model of N devices; cargo-mutants on nero-sync and nero-log, kill the survivors that matter | model test in CI; mutation report in docs/wiki | |
 
-## M3 — Evidence an auditor accepts
+## M3 — Runbooks people fill in, then evidence an auditor accepts (editor first; see ../evaluation/2026-12-universal-workspace.md)
 
 | # | Phase | Done when | Status |
 |---|---|---|---|
+| 7a | **Evidence levels** (ADR 0011): identity, declared action, execution, result, history integrity; every step and report shows its level and never claims more | engine and report tests per level | |
+| 7b | **Markdown runbooks with round-trip**: import a Markdown runbook (headings = steps, fenced code = command, typed front matter) into the model and export it back; unknown blocks preserved | golden round-trip files, byte for byte | |
+| 7c | **Typed step fields** `fields:` (text, number, date-time, choice, checkbox) filled during the run and signed in the step's event | validation and replay tests; schema | |
+| 7d | **Runbook editor in the cockpit** (CodeMirror 6 after a spike): structured step blocks, source view, split view, undo, autosave to the YAML/Markdown file | cockpit tests; round-trip unchanged; screenshot | |
+| 7e | **Run record view**: fill fields, copy commands, attach output, see the evidence level per step | cockpit tests; screenshot | |
 | 8 | **Secret redaction** before anything is signed: patterns for cloud keys, URI passwords, JWTs, private keys; listed as removed, value never stored | redaction tests with synthetic secrets; note with a secret is stored redacted | |
 | 9 | **Evidence attachments**: `.nero/blobs/<blake3>`, hash/name/size in the signed event, redaction applied to text files | attach, verify, tampered blob detected | |
 | 10 | **Typed parameters** `params:` fixed in `RunCreated`, substituted in shown commands, masked in exports when secret | validation, substitution, masking tests | |
 | 11 | **Controls and DORA report**: `controls:` field; `nero run report --format json|html` with durations, detection to approval to resolution, approvers, controls | golden report files | |
 | 12 | **Browser verifier**: `nero-verify-web` (WASM), one static page, checks the golden pack | wasm build in CI; page verifies golden, refuses tampered | |
 | 13 | **Gate view against approval fatigue** in the cockpit: anomalies only before GO / NO-GO, `window_until` | cockpit view test; screenshot | |
-| 14 | **Release supply chain**: nextest, cargo-auditable, GitHub artifact attestations, dependency cooldown | CI green with them | |
+| 14 | **Release supply chain**: nextest, cargo-auditable, GitHub artifact attestations, dependency cooldown; desktop bundling enabled with signed installers and SBOM; benchmark harness (replay, merge, sync, cockpit start, memory) with regression alerts | CI green with them | |
 
 ## M4 — Live, together, guarded
 

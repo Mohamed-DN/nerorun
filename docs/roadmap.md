@@ -8,6 +8,10 @@ Decisions behind them: [ADR 0009](adr/0009-sync-of-runs.md) (sync),
 
 ## M2 — Several devices, safely (in progress)
 
+> Updated after the [evaluation](evaluation/2026-12-universal-workspace.md): the runbook editor moves
+> up to M3, a P0 hardening phase (safe writes, no hard-link dependency, size caps) comes before the
+> encrypted mailbox. The ordered queue is [plan/phases.md](plan/phases.md).
+
 Goal: a team can share a run through any folder (Dropbox, NAS, USB stick) without anyone who
 can read the folder learning or changing what happened.
 
