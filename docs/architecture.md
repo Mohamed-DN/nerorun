@@ -52,7 +52,7 @@ to the engine applies to the CLI, the cockpit and AI agents at once, and to repl
 | `nero-sync` | core, log, runbook | Sync between devices (ADR 0009): `merge` picks the canonical history of a forked run, `rebase` re-applies this device's own losing actions or notes them as conflicts, `reconcile` does both for one device; `Mailbox` is a create-only shared folder. Pure except the mailbox. |
 | `nero-workspace` | core, log, runbook, store, sync | A workspace folder: `init`/`open`, `start_run`, `record`, `load_run` (verify, run-id check, head check, remember head), `sync` (send first, then adopt the merged history). Device identity, seen heads and re-applied events in the device home. |
 | `apps/nero` | all | Command line: `init`, `whoami`, `validate`, `run …`, `step …`, `gate go/nogo`, `note`, `pack verify`, `sync [folder]`, `schema`. |
-| `apps/nero-mcp` | workspace, runbook | MCP server over stdio for AI agents: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`, `retry_step`, `add_note`, `run_timeline`. Never runs a step's command. |
+| `apps/nero-mcp` | workspace, runbook | MCP server over stdio for AI agents: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_step`, `retry_step`, `add_note`, `run_timeline`. Never runs a step's command. Text by others returned as `untrusted`; inputs checked; write budget per run from the signed history. |
 | `apps/nero-desktop` | workspace, runbook | Tauri 2 shell. `view.rs` turns a run into one plain `CockpitView` (pure, unit-tested); `session.rs` holds the open workspace; `ui/` is static HTML/CSS/JS with no framework. |
 
 ## 3. The engine loop

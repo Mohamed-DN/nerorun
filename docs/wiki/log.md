@@ -44,3 +44,8 @@ timeline and glossary. 159 tests. The train runs from docs/plan/phases.md.
 ## [2026-12-10] ingest | Phase 2: risk ceiling for agents
 `agent_max_risk` (default medium) and `agent_override: <why>`; checked when a runbook is loaded,
 not on stored runs, so old histories stay valid. Schema regenerated. 162 tests.
+
+## [2026-12-10] ingest | Phase 3: MCP hardening
+Write budget per agent and run (from the signed history, survives restarts), input checks before
+recording, others' text inside `untrusted` with a notice. Test lesson: a test must release the
+Turso store before the server process opens it (file lock on Windows).

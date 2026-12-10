@@ -230,3 +230,9 @@ Tools: `list_runs`, `run_status`, `get_step`, `start_step`, `pass_step`, `fail_s
 `retry_step`, `add_note`, `run_timeline`. The server only records: the agent runs the step's command with its own
 tools, then reports the real outcome. Every call is signed with the agent's key and shows up in
 `nero run status` and in the evidence pack as the agent's work.
+
+Protections against prompt injection and runaway loops: notes, commands and the timeline come back
+inside an `untrusted` field with a notice (data, never instructions); inputs are checked (step ids,
+at most 8,000 characters, no control characters) before anything is recorded; and each agent has
+a write budget per run (default 50 events, `nero-mcp --write-budget <n>`), counted from the signed
+history so a restart does not reset it.

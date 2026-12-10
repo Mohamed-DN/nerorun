@@ -14,13 +14,16 @@ use rmcp::{ServiceExt, transport::stdio};
 
 use crate::server::AgentServer;
 
-const USAGE: &str = "usage: nero-mcp [--workspace <dir>] [--home <dir>] [--whoami | --init]";
+const USAGE: &str =
+    "usage: nero-mcp [--workspace <dir>] [--home <dir>] [--write-budget <n>] [--whoami | --init]";
 
 /// What the command line asked for.
 #[derive(Debug, Default)]
 struct Args {
     workspace: Option<PathBuf>,
     home: Option<PathBuf>,
+    /// Events one agent may record in one run (default 50).
+    write_budget: Option<usize>,
     /// Print the agent's device id and exit (`--whoami` and `--init` both do this).
     print_id: bool,
 }
@@ -31,6 +34,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args> {
         match arg.as_str() {
             "--workspace" => out.workspace = Some(value(&mut args, &arg)?),
             "--home" => out.home = Some(value(&mut args, &arg)?),
+            "--write-budget" => {
+                let n = value(&mut args, &arg)?;
+                out.write_budget = Some(
+                    n.to_string_lossy()
+                        .parse()
+                        .map_err(|_| miette!("--write-budget needs a whole number\n{USAGE}"))?,
+                );
+            }
             "--whoami" | "--init" => out.print_id = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -65,7 +76,8 @@ async fn main() -> Result<()> {
         Some(dir) => dir,
         None => std::env::current_dir().into_diagnostic()?,
     };
-    let running = AgentServer::new(workspace, home)
+    let budget = args.write_budget.unwrap_or(server::DEFAULT_WRITE_BUDGET);
+    let running = AgentServer::new(workspace, home, budget)
         .serve(stdio())
         .await
         .into_diagnostic()?;
