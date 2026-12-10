@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use nero_core::{DeviceId, RunId, StepId};
 use nero_runbook::{Command, Decision, Role, Run, RunError, report};
-use nero_workspace::{Error, Workspace, identity, read_runbook};
+use nero_workspace::{Error, Workspace, identity};
 use serde::Serialize;
 
 use crate::view::{CockpitView, cockpit_view};
@@ -132,10 +132,14 @@ impl Session {
         } else {
             self.root.join(file)
         };
-        let runbook = read_runbook(&file).map_err(|e| explain(&e))?;
+        let (runbook, parts) =
+            nero_workspace::read_runbook_with_parts(&file).map_err(|e| explain(&e))?;
         let ws = self.workspace().await?;
         let key = ws.device_key().map_err(|e| explain(&e))?;
-        let run = ws.start_run(&key, runbook).await.map_err(|e| explain(&e))?;
+        let run = ws
+            .start_run_with_parts(&key, runbook, parts)
+            .await
+            .map_err(|e| explain(&e))?;
         Ok(cockpit_view(&run, self.me))
     }
 

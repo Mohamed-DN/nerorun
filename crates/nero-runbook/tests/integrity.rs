@@ -16,6 +16,7 @@ fn created(key: &DeviceKey) -> EventLog<RunEvent> {
         key,
         RunEvent::RunCreated {
             recipient: None,
+            parts: Vec::new(),
             run: RunId::new(),
             runbook_hash: rb.content_hash().to_hex().to_string(),
             runbook: rb,

@@ -615,9 +615,12 @@ async fn main() -> Result<()> {
 async fn run_cmd(cmd: RunCmd) -> Result<()> {
     match cmd {
         RunCmd::Start { file, quiet } => {
-            let runbook = read_runbook(&file)?;
+            let (runbook, parts) = nero_workspace::read_runbook_with_parts(&file)?;
             let key = identity::load(&home()?)?;
-            let run = workspace().await?.start_run(&key, runbook).await?;
+            let run = workspace()
+                .await?
+                .start_run_with_parts(&key, runbook, parts)
+                .await?;
             if quiet {
                 println!("{}", run.id());
             } else {

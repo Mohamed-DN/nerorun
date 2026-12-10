@@ -55,6 +55,8 @@ pub enum LifecycleCommand {
     },
     Publish {
         runbook: Runbook,
+        /// The part files it was joined from, recorded with the published revision.
+        parts: Vec<nero_core::parts::PartFile>,
     },
     OpenDraft,
     Retire {
@@ -89,6 +91,8 @@ pub enum LifecycleEvent {
         /// The device ids that approved this content; empty when published without review.
         approvers: Vec<DeviceId>,
         runbook: Runbook,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<nero_core::parts::PartFile>,
     },
     DraftOpened,
     Retired {
@@ -150,6 +154,8 @@ pub struct Lifecycle {
     title: String,
     path: String,
     published: Option<(Runbook, Vec<DeviceId>)>,
+    /// The part files of the published revision.
+    published_parts: Vec<nero_core::parts::PartFile>,
     draft_open: bool,
     review: Option<Review>,
     retired: bool,
@@ -184,6 +190,7 @@ impl Lifecycle {
             title,
             path,
             published: None,
+            published_parts: Vec::new(),
             draft_open: true,
             review: None,
             retired: false,
@@ -211,6 +218,7 @@ impl Lifecycle {
             title: title.clone(),
             path: path.clone(),
             published: None,
+            published_parts: Vec::new(),
             draft_open: true,
             review: None,
             retired: false,
@@ -262,6 +270,11 @@ impl Lifecycle {
     }
 
     /// The revision runs start from; `None` while only a draft exists, or once retired.
+    /// The part files the published revision was joined from (empty for a one-file runbook).
+    pub fn published_parts(&self) -> &[nero_core::parts::PartFile] {
+        &self.published_parts
+    }
+
     pub fn published(&self) -> Option<&Runbook> {
         (!self.retired)
             .then_some(self.published.as_ref())
@@ -391,7 +404,7 @@ impl Lifecycle {
                 }
                 LifecycleEvent::ChangesRequested { reason }
             }
-            LifecycleCommand::Publish { runbook } => {
+            LifecycleCommand::Publish { runbook, parts } => {
                 if stage == Stage::InUse {
                     return Err(LifecycleError::WrongStage(stage));
                 }
@@ -413,6 +426,7 @@ impl Lifecycle {
                     hash,
                     approvers,
                     runbook,
+                    parts,
                 }
             }
             LifecycleCommand::OpenDraft => {
@@ -453,10 +467,14 @@ impl Lifecycle {
             }
             LifecycleEvent::ChangesRequested { .. } => self.review = None,
             LifecycleEvent::Published {
-                runbook, approvers, ..
+                runbook,
+                approvers,
+                parts,
+                ..
             } => {
                 self.title.clone_from(&runbook.title);
                 self.published = Some((runbook.clone(), approvers.clone()));
+                self.published_parts.clone_from(parts);
                 self.review = None;
                 self.draft_open = false;
             }
@@ -475,7 +493,9 @@ fn lifecycle_command(event: &LifecycleEvent) -> Result<LifecycleCommand, Lifecyc
         } => LifecycleCommand::SubmitForReview { runbook, approvers },
         LifecycleEvent::Approved { hash } => LifecycleCommand::Approve { hash },
         LifecycleEvent::ChangesRequested { reason } => LifecycleCommand::RequestChanges { reason },
-        LifecycleEvent::Published { runbook, .. } => LifecycleCommand::Publish { runbook },
+        LifecycleEvent::Published { runbook, parts, .. } => {
+            LifecycleCommand::Publish { runbook, parts }
+        }
         LifecycleEvent::DraftOpened => LifecycleCommand::OpenDraft,
         LifecycleEvent::Retired { reason } => LifecycleCommand::Retire { reason },
     })

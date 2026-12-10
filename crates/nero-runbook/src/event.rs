@@ -198,6 +198,10 @@ pub enum RunEvent {
         /// created before encryption.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recipient: Option<String>,
+        /// The files a Markdown runbook was put together from (`include:`), with their BLAKE3. Their
+        /// text is already in `runbook`; this says where it came from.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parts: Vec<nero_core::parts::PartFile>,
     },
     StepStarted {
         step: StepId,

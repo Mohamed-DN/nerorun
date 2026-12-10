@@ -56,3 +56,46 @@ fn a_missing_part_is_named() {
     let err = read_runbook(&dir.path().join("rb.md")).unwrap_err();
     assert!(matches!(err, Error::Parts { .. }), "{err}");
 }
+
+#[tokio::test]
+async fn a_run_records_the_parts_it_was_joined_from_also_from_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let key = identity::load_or_create(&home).unwrap();
+    let root = dir.path().join("ws");
+    let ws = Workspace::init(&root, &home).await.unwrap();
+    let book = root.join("book");
+    std::fs::create_dir_all(book.join("parts")).unwrap();
+    std::fs::write(book.join("rb.md"), MAIN).unwrap();
+    std::fs::write(book.join("parts/day1.md"), PART).unwrap();
+    let hash = blake3::hash(PART.as_bytes()).to_hex().to_string();
+
+    let (rb, parts) = nero_workspace::read_runbook_with_parts(&book.join("rb.md")).unwrap();
+    let run = ws.start_run_with_parts(&key, rb, parts).await.unwrap();
+    let recorded = &ws.load_run(run.id()).await.unwrap().state().parts.clone();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].path, "parts/day1.md");
+    assert_eq!(recorded[0].hash, hash);
+    let pack = nero_runbook::report::evidence_pack(&run);
+    assert_eq!(pack["parts"][0]["path"], "parts/day1.md");
+    assert!(nero_runbook::report::timeline(&run).contains("parts/day1.md"));
+
+    let id = ws
+        .library_add(&key, &book.join("rb.md"))
+        .unwrap()
+        .runbook_id();
+    ws.library_publish_draft(&key, id).unwrap();
+    // A later edit of the part is not what was published.
+    std::fs::write(book.join("parts/day1.md"), "## Changed {#changed}\n").unwrap();
+    let from_library = ws.start_published(&key, id).await.unwrap();
+    assert_eq!(from_library.state().parts[0].hash, hash);
+    assert_eq!(
+        from_library
+            .state()
+            .step(&"export".into())
+            .unwrap()
+            .def
+            .title,
+        "Export the schema"
+    );
+}

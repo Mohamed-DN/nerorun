@@ -9,7 +9,7 @@ use nero_core::{RunbookDoc, RunbookId};
 use nero_log::{DeviceKey, SignedEvent};
 use nero_runbook::{Lifecycle, LifecycleCommand, LifecycleEvent, Run};
 
-use crate::{DIR, Error, Workspace, read_runbook};
+use crate::{DIR, Error, Workspace, read_runbook, read_runbook_with_parts};
 
 const LIBRARY: &str = "library";
 
@@ -188,8 +188,8 @@ impl Workspace {
         key: &DeviceKey,
         id: RunbookId,
     ) -> Result<Lifecycle, Error> {
-        let runbook = read_runbook(&self.draft_file(&self.library_entry(id)?))?;
-        self.library_change(key, id, LifecycleCommand::Publish { runbook })
+        let (runbook, parts) = read_runbook_with_parts(&self.draft_file(&self.library_entry(id)?))?;
+        self.library_change(key, id, LifecycleCommand::Publish { runbook, parts })
     }
 
     /// The draft file of a library entry, as an absolute path.
@@ -201,7 +201,8 @@ impl Workspace {
     pub async fn start_published(&self, key: &DeviceKey, id: RunbookId) -> Result<Run, Error> {
         let entry = self.library_entry(id)?;
         let runbook = entry.published().cloned().ok_or(Error::NotPublished(id))?;
-        self.start_run(key, runbook).await
+        self.start_run_with_parts(key, runbook, entry.published_parts().to_vec())
+            .await
     }
 }
 

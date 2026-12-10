@@ -55,7 +55,7 @@ pub fn evidence_pack(run: &Run) -> Value {
         })
         .collect();
 
-    json!({
+    let mut pack = json!({
         "format": FORMAT,
         "run": s.run,
         "runbook": {
@@ -71,7 +71,12 @@ pub fn evidence_pack(run: &Run) -> Value {
         "verified": nero_log::verify(run.events()).is_ok(),
         "steps": steps,
         "events": run.events(),
-    })
+    });
+    // Only for a runbook put together from several files, so other packs stay as they were.
+    if !s.parts.is_empty() {
+        pack["parts"] = json!(s.parts);
+    }
+    pack
 }
 
 /// Extracts the signed events from an evidence pack, for re-verification with [`Run::open`].
@@ -160,6 +165,18 @@ pub fn timeline(run: &Run) -> String {
         events.len(),
         authors.len(),
     );
+    if !s.parts.is_empty() {
+        out.push_str("Put together from these files, as they were when the run started:\n\n");
+        for p in &s.parts {
+            let _ = writeln!(
+                out,
+                "- `{}` (BLAKE3 `{}`)",
+                p.path,
+                &p.hash[..p.hash.len().min(16)]
+            );
+        }
+        out.push('\n');
+    }
     out.push_str("| # | Time (UTC) | After start | Who | Step | What |\n");
     out.push_str("|---|---|---|---|---|---|\n");
     for e in events {

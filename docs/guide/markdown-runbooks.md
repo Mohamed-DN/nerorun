@@ -143,6 +143,10 @@ with the file named.
   `--force` to replace part files that already exist.
 - `nero join rb.md -o whole.md` writes the runbook back as one file.
 
+A run records which files it was put together from and the BLAKE3 hash of each, as they were when
+the runbook was published (or, for a run started from a file, when it started). The evidence pack
+lists them under `parts`, and the timeline names them at the top.
+
 In the cockpit's editor, a group with a part says which file holds its sub-steps. Edit that file to
 change them.
 

@@ -27,6 +27,17 @@ impl Run {
         recipient: Option<String>,
         at: Timestamp,
     ) -> Self {
+        Self::create_with_parts(key, runbook, recipient, Vec::new(), at)
+    }
+
+    /// A new run that also records the part files its runbook was joined from.
+    pub fn create_with_parts(
+        key: &DeviceKey,
+        runbook: Runbook,
+        recipient: Option<String>,
+        parts: Vec<nero_core::parts::PartFile>,
+        at: Timestamp,
+    ) -> Self {
         let mut log = EventLog::new();
         let event = log.append(
             key,
@@ -36,6 +47,7 @@ impl Run {
                 runbook,
                 participants: vec![key.device_id()],
                 recipient,
+                parts,
             },
             at,
         );

@@ -349,3 +349,13 @@ not proven: that the work happened, that two devices are two people, and that th
 `NERO_WRITE_TIMELINES=1`, so only the wording changed and the events did not. The README has a
 section "What a pack proves". Phase 18 (signed checkpoints) moved up next to 9 (attachments), ahead
 of live P2P sync and the canvas.
+
+## 2026-12-10 Phase 7g2 (1): runs record their parts
+
+`RunCreated.parts: Vec<PartFile{path, hash}>` and `LifecycleEvent::Published.parts` are both
+`serde(default, skip if empty)`, so older events keep their bytes. `Run::create_with_parts`,
+`Workspace::start_run_with_parts` and `read_runbook_with_parts` carry them. Publishing records the
+parts read at that moment, and `start_published` / `start_child` pass them on. Editing a part after
+publishing therefore changes neither the published runbook nor the provenance its runs record.
+`RunState.parts`, the evidence pack `parts` (only when not empty, so older packs still verify) and a
+"Put together from these files" list in the timeline show them.

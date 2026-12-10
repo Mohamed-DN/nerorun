@@ -67,9 +67,12 @@ impl Workspace {
                 step.clone(),
             )));
         };
-        let runbook = self
-            .library_entry(link.id)
-            .ok()
+        let entry = self.library_entry(link.id).ok();
+        let parts = entry
+            .as_ref()
+            .map(|e| e.published_parts().to_vec())
+            .unwrap_or_default();
+        let runbook = entry
             .and_then(|e| e.published().cloned())
             .filter(|rb| rb.revision == link.revision)
             .ok_or_else(|| Error::LinkNotUsable {
@@ -79,7 +82,7 @@ impl Workspace {
                 reason: "it is no longer published at that revision".into(),
             })?;
         self.check_links(&runbook)?;
-        let child = self.new_run(key, runbook)?;
+        let child = self.new_run(key, runbook, parts)?;
         // The parent records the child first: if the engine refuses, no run is left behind.
         self.record(
             key,

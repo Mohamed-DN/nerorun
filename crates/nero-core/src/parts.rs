@@ -40,7 +40,7 @@ pub enum PartError {
 }
 
 /// One file that went into a joined runbook.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PartFile {
     /// Its path, relative to the runbook's folder, with `/`.
     pub path: String,

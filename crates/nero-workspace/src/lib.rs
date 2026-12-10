@@ -189,6 +189,13 @@ pub fn join_parts(path: &Path, src: &str) -> Result<nero_core::parts::Joined, Er
 
 /// Reads and validates a runbook file.
 pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
+    Ok(read_runbook_with_parts(path)?.0)
+}
+
+/// Reads and validates a runbook file, with the part files a Markdown runbook was joined from.
+pub fn read_runbook_with_parts(
+    path: &Path,
+) -> Result<(Runbook, Vec<nero_core::parts::PartFile>), Error> {
     let size = std::fs::metadata(path)
         .map_err(|source| Error::Io {
             path: path.to_path_buf(),
@@ -207,8 +214,8 @@ pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
         source,
     })?;
     if is_markdown(path) {
-        let src = join_parts(path, &src)?.text;
-        return nero_core::RunbookDoc::parse(&src)
+        let joined = join_parts(path, &src)?;
+        let runbook = nero_core::RunbookDoc::parse(&joined.text)
             .map_err(|source| Error::Markdown {
                 path: path.to_path_buf(),
                 source,
@@ -217,12 +224,14 @@ pub fn read_runbook(path: &Path) -> Result<Runbook, Error> {
             .map_err(|source| Error::Runbook {
                 path: path.to_path_buf(),
                 source,
-            });
+            })?;
+        return Ok((runbook, joined.parts));
     }
-    Runbook::from_yaml(&src).map_err(|source| Error::Runbook {
+    let runbook = Runbook::from_yaml(&src).map_err(|source| Error::Runbook {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+    Ok((runbook, Vec::new()))
 }
 
 /// Whether a runbook file is Markdown (`.md`, `.markdown`) rather than YAML.
@@ -317,14 +326,29 @@ impl Workspace {
     /// Starts a new run of `runbook`, signed by `key`. Every runbook it links to must be published
     /// at the revision it names.
     pub async fn start_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
+        self.start_run_with_parts(key, runbook, Vec::new()).await
+    }
+
+    /// Like [`Workspace::start_run`], recording the part files the runbook was joined from.
+    pub async fn start_run_with_parts(
+        &self,
+        key: &DeviceKey,
+        runbook: Runbook,
+        parts: Vec<nero_core::parts::PartFile>,
+    ) -> Result<Run, Error> {
         self.check_links(&runbook)?;
-        let run = self.new_run(key, runbook)?;
+        let run = self.new_run(key, runbook, parts)?;
         self.persist_new(&run).await?;
         Ok(run)
     }
 
     /// A run of `runbook`, not yet stored.
-    fn new_run(&self, key: &DeviceKey, runbook: Runbook) -> Result<Run, Error> {
+    fn new_run(
+        &self,
+        key: &DeviceKey,
+        runbook: Runbook,
+        parts: Vec<nero_core::parts::PartFile>,
+    ) -> Result<Run, Error> {
         // The runbook is copied into the run's first signed event: a secret in it is refused.
         if let Some(found) = nero_core::redact::scan_runbook(&runbook).into_iter().next() {
             return Err(Error::SecretInRunbook {
@@ -334,10 +358,11 @@ impl Workspace {
             });
         }
         let recipient = identity::mailbox_key(&self.home)?.recipient();
-        Ok(Run::create_with_recipient(
+        Ok(Run::create_with_parts(
             key,
             runbook,
             Some(recipient),
+            parts,
             jiff::Timestamp::now(),
         ))
     }

@@ -98,7 +98,14 @@ fn a_runbook_holding_a_secret_cannot_be_submitted_or_published() {
         }
         other => panic!("{other:?}"),
     }
-    let refused = lc.execute(&author, LifecycleCommand::Publish { runbook: rb }, at(2));
+    let refused = lc.execute(
+        &author,
+        LifecycleCommand::Publish {
+            runbook: rb,
+            parts: vec![],
+        },
+        at(2),
+    );
     assert!(
         matches!(refused, Err(LifecycleError::SecretInRunbook { .. })),
         "{refused:?}"

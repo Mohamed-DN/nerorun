@@ -169,6 +169,8 @@ pub struct RunState {
     pub revoked: Vec<Revocation>,
     /// Each participant's mailbox encryption key, where one was given.
     pub recipients: std::collections::BTreeMap<DeviceId, String>,
+    /// The part files the runbook was joined from, with their BLAKE3 (empty for one file).
+    pub parts: Vec<nero_core::parts::PartFile>,
     /// Steps in dependency order.
     pub steps: Vec<StepView>,
     pub cancelled: Option<String>,
@@ -195,6 +197,7 @@ impl RunState {
             runbook,
             participants,
             recipient,
+            parts,
         } = &event.payload
         else {
             return Err(RunError::NotARun);
@@ -212,6 +215,7 @@ impl RunState {
         }
         let mut state = Self::new(*run, runbook, runbook_hash.clone(), event.at, event.author);
         state.participants.clone_from(participants);
+        state.parts.clone_from(parts);
         if let Some(recipient) = recipient {
             check_recipient(recipient).map_err(|e| RunError::Corrupt(e.to_string()))?;
             state.recipients.insert(event.author, recipient.clone());
@@ -252,6 +256,7 @@ impl RunState {
             agents: Vec::new(),
             revoked: Vec::new(),
             recipients: std::collections::BTreeMap::new(),
+            parts: Vec::new(),
             steps,
             cancelled: None,
             variables: runbook.variables.clone(),

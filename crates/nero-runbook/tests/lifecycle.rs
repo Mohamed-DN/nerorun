@@ -56,6 +56,7 @@ fn a_draft_is_reviewed_published_changed_and_retired() {
         &author,
         LifecycleCommand::Publish {
             runbook: revision(1),
+            parts: vec![],
         },
         at(2),
     );
@@ -70,6 +71,7 @@ fn a_draft_is_reviewed_published_changed_and_retired() {
         &author,
         LifecycleCommand::Publish {
             runbook: revision(1),
+            parts: vec![],
         },
         at(4),
     )
@@ -91,6 +93,7 @@ fn a_draft_is_reviewed_published_changed_and_retired() {
         &author,
         LifecycleCommand::Publish {
             runbook: revision(1),
+            parts: vec![],
         },
         at(6),
     );
@@ -102,6 +105,7 @@ fn a_draft_is_reviewed_published_changed_and_retired() {
         &author,
         LifecycleCommand::Publish {
             runbook: revision(2),
+            parts: vec![],
         },
         at(7),
     )
@@ -180,7 +184,14 @@ fn changes_requested_send_the_draft_back_and_approvals_bind_to_the_content() {
         .unwrap();
     let mut other = revision(1);
     other.title = "something else".into();
-    let swapped = lc.execute(&author, LifecycleCommand::Publish { runbook: other }, at(6));
+    let swapped = lc.execute(
+        &author,
+        LifecycleCommand::Publish {
+            runbook: other,
+            parts: vec![],
+        },
+        at(6),
+    );
     assert!(
         matches!(swapped, Err(LifecycleError::NotWhatWasSubmitted)),
         "{swapped:?}"
@@ -195,6 +206,7 @@ fn a_tampered_history_does_not_open() {
         &author,
         LifecycleCommand::Publish {
             runbook: revision(1),
+            parts: vec![],
         },
         at(1),
     )
