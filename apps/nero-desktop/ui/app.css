@@ -524,3 +524,29 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
 .recorded > p { grid-column: 1 / -1; margin: 0; }
 .recorded dt { opacity: 0.75; }
 .recorded dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Side columns: resizable with a handle, hidden behind a slim strip */
+.pane-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; color: inherit;
+  cursor: pointer; border-radius: 8px; padding: 6px; opacity: 0.7; }
+.pane-toggle:hover, .pane-toggle:focus-visible { opacity: 1; background: var(--surface); }
+.pane-hide { float: right; margin: 2px 0 0 8px; }
+.hist-col > .pane-hide { float: left; margin: 2px 8px 0 0; }
+.splitter, .pane-strip { display: none; }
+@media (min-width: 1100px) {
+  .content.run-layout { gap: 0; }
+  .content.run-layout > .rail-col, .content.run-layout > .hist-col { flex-grow: 0; flex-shrink: 0; max-width: none; min-width: 0; }
+  .content.run-layout > .main-col { flex: 1 1 0; }
+  .splitter { display: block; flex: 0 0 24px; align-self: stretch; cursor: col-resize; position: relative; touch-action: none; outline: none; }
+  .splitter::after { content: ""; position: absolute; top: 0; bottom: 24px; left: 11px; width: 2px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity 120ms; }
+  .splitter:hover::after, .splitter.dragging::after { opacity: 0.25; }
+  .splitter:focus-visible::after { opacity: 0.6; }
+  .pane-strip { display: flex; flex: 0 0 40px; align-self: stretch; justify-content: center; }
+  .pane-strip .pane-toggle { flex-direction: column; align-self: flex-start; padding: 10px 6px; }
+  .pane-strip-label { writing-mode: vertical-rl; font-size: 13px; letter-spacing: 0.02em; }
+  .pane-strip-rail { margin-right: 16px; }
+  .pane-strip-hist { margin-left: 16px; }
+  .pane-strip-rail .pane-strip-label { transform: rotate(180deg); }
+}
+@media (max-width: 1099px) { .pane-hide { display: none; } .content > .rail-col, .content > .hist-col { flex-basis: auto !important; } }
+body.resizing { cursor: col-resize; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .splitter::after { transition: none; } }

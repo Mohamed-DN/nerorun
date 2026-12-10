@@ -1271,6 +1271,113 @@
       h('p', { text: 'Nothing was changed. Pick another run above, or keep a copy of the workspace folder before looking into it.' }));
   }
 
+  // ---- side columns: widths and hiding, kept on this device ---------------------------------
+  const PANES_KEY = 'nerorun.panes';
+  const PANE = { rail: { min: 200, max: 560, def: 300, name: 'steps' }, hist: { min: 220, max: 620, def: 320, name: 'signed history' } };
+  let panes = (() => {
+    try { return Object.assign({ rail: PANE.rail.def, hist: PANE.hist.def, railHidden: false, histHidden: false }, JSON.parse(localStorage.getItem(PANES_KEY) || '{}')); }
+    catch (_) { return { rail: PANE.rail.def, hist: PANE.hist.def, railHidden: false, histHidden: false }; }
+  })();
+  function savePanes() { try { localStorage.setItem(PANES_KEY, JSON.stringify(panes)); } catch (_) { /* keep it for this session */ } }
+  function clampPane(side, w) {
+    // A side column never leaves the middle one narrower than 420px.
+    const other = side === 'rail' ? (panes.histHidden ? 40 : panes.hist) : (panes.railHidden ? 40 : panes.rail);
+    const room = window.innerWidth - other - 48 - 64 - 420;
+    return Math.round(Math.max(PANE[side].min, Math.min(PANE[side].max, room, w)));
+  }
+  function setPaneHidden(side, hidden) {
+    panes[side + 'Hidden'] = hidden;
+    savePanes();
+    render({ keepFocus: (hidden ? 'pane-show:' : 'pane-hide:') + side });
+  }
+  const chevron = (dir) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', dir === 'left' ? 'M10 3 5 8l5 5' : 'M6 3l5 5-5 5');
+    p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    svg.append(p);
+    return svg;
+  };
+  // A slim strip standing in for a hidden side column.
+  function paneStrip(side) {
+    const label = side === 'rail' ? 'Steps' : 'History';
+    return h('div', { class: 'pane-strip pane-strip-' + side },
+      h('button', { type: 'button', class: 'pane-toggle', 'data-fk': 'pane-show:' + side, title: 'Show the ' + PANE[side].name + ' (Ctrl+' + (side === 'rail' ? '[' : ']') + ')',
+        'aria-label': 'Show the ' + PANE[side].name, 'aria-expanded': 'false', onclick: () => setPaneHidden(side, false) },
+        chevron(side === 'rail' ? 'right' : 'left'), h('span', { class: 'pane-strip-label', text: label })));
+  }
+  function hideButton(side) {
+    return h('button', { type: 'button', class: 'pane-toggle pane-hide', 'data-fk': 'pane-hide:' + side, title: 'Hide the ' + PANE[side].name + ' (Ctrl+' + (side === 'rail' ? '[' : ']') + ')',
+      'aria-label': 'Hide the ' + PANE[side].name, 'aria-expanded': 'true', onclick: () => setPaneHidden(side, true) }, chevron(side === 'rail' ? 'left' : 'right'));
+  }
+  // The handle between two columns: drag it, or focus it and use the arrow keys. Double-click resets.
+  function splitter(side) {
+    const el = h('div', { class: 'splitter', role: 'separator', tabindex: '0', 'data-fk': 'split:' + side, 'aria-orientation': 'vertical',
+      'aria-label': 'Width of the ' + PANE[side].name, 'aria-valuemin': String(PANE[side].min), 'aria-valuemax': String(PANE[side].max), 'aria-valuenow': String(panes[side]),
+      title: 'Drag to resize. Double-click to reset.' });
+    const col = () => document.querySelector(side === 'rail' ? '.content > .rail-col' : '.content > .hist-col');
+    const apply = (w) => { panes[side] = clampPane(side, w); const c = col(); if (c) c.style.flexBasis = panes[side] + 'px'; el.setAttribute('aria-valuenow', String(panes[side])); };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const x0 = e.clientX, w0 = panes[side];
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging');
+      document.body.classList.add('resizing');
+      const move = (ev) => apply(w0 + (side === 'rail' ? ev.clientX - x0 : x0 - ev.clientX));
+      const up = () => { el.removeEventListener('pointermove', move); el.classList.remove('dragging'); document.body.classList.remove('resizing'); savePanes(); };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up, { once: true });
+      el.addEventListener('pointercancel', up, { once: true });
+    });
+    el.addEventListener('dblclick', () => { apply(PANE[side].def); savePanes(); });
+    el.addEventListener('keydown', (e) => {
+      const grow = side === 'rail' ? 'ArrowRight' : 'ArrowLeft';
+      const shrink = side === 'rail' ? 'ArrowLeft' : 'ArrowRight';
+      const step = e.shiftKey ? 64 : 16;
+      if (e.key === grow) apply(panes[side] + step);
+      else if (e.key === shrink) apply(panes[side] - step);
+      else if (e.key === 'Home') apply(PANE[side].min);
+      else if (e.key === 'End') apply(PANE[side].max);
+      else if (e.key === 'Enter') { setPaneHidden(side, true); return; }
+      else return;
+      e.preventDefault();
+      savePanes();
+    });
+    return el;
+  }
+  function arrangePanes(rail, main, hist) {
+    rail.style.flexBasis = panes.rail + 'px';
+    hist.style.flexBasis = panes.hist + 'px';
+    rail.prepend(hideButton('rail'));
+    hist.prepend(hideButton('hist'));
+    return [
+      panes.railHidden ? paneStrip('rail') : rail,
+      panes.railHidden ? null : splitter('rail'),
+      main,
+      panes.histHidden ? null : splitter('hist'),
+      panes.histHidden ? paneStrip('hist') : hist,
+    ].filter(Boolean);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F6' && S.view && S.screen !== 'editor') {
+      // F6 and Shift+F6 move between the columns shown, as in most desktop apps.
+      const cols = [...document.querySelectorAll('.content > .rail-col, .content > .main-col, .content > .hist-col, .content > .pane-strip')];
+      if (!cols.length) return;
+      e.preventDefault();
+      const at = cols.findIndex((c) => c.contains(document.activeElement));
+      const next = cols[at < 0 ? 0 : (at + (e.shiftKey ? cols.length - 1 : 1)) % cols.length];
+      const target = next.querySelector('.rail-item, h1, button') || next;
+      if (!target.matches('button, a, input, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
+      target.focus();
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !S.view || S.screen === 'editor') return;
+    if (e.key === '[') { e.preventDefault(); setPaneHidden('rail', !panes.railHidden); }
+    else if (e.key === ']') { e.preventDefault(); setPaneHidden('hist', !panes.histHidden); }
+  });
+
   function render(opts) {
     const o = opts || {};
     const active = document.activeElement;
@@ -1304,7 +1411,8 @@
         h('h2', { class: 'sub', id: 'steps-h', text: 'Steps' }),
         h('p', { class: 'muted', text: view.counts + '. Started ' + fmtWhen(view.created_at) + '.' }),
         renderRail(view, step, o.animate), renderPeople(view));
-      content.append(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), renderHistory(view));
+      const hist = renderHistory(view);
+      content.append(...arrangePanes(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
       content.classList.add('run-layout');
       document.querySelector('.app').classList.add('fit');
       if (step && S.mainShows !== step.id) { delete scrolled['main-col']; S.mainShows = step.id; }
