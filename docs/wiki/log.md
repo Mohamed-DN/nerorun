@@ -108,3 +108,11 @@ Command::Pass/Fail and StepPassed/StepFailed (`values`, omitted when empty, so o
 files are unchanged), checked in decide (unknown field, bad value, required missing on pass only),
 kept on the Attempt. Gates and groups refuse fields. CLI `--value k=v`; MCP pass_step/fail_step take
 `values`; desktop sends none until 7e. Schema regenerated.
+
+## [2026-12-10] ingest | Phase 7d1, part 1: runbook library and lifecycle
+nero_runbook::Lifecycle: signed history per runbook (Added, SubmittedForReview with the content,
+Approved{hash}, ChangesRequested, Published{runbook, approvers}, DraftOpened, Retired), replayed
+through the same decide/apply rules like runs. Stage derived: Draft, InReview, InUse,
+BeingChanged, Retired. Approvals bind to the content hash; publishing without review is recorded
+as such (empty approvers). Workspace: `.nero/library/<id>.json`, start_published, library_new from
+a Markdown template (create-only). CLI `nero library`. Desktop dialogs and library view next.

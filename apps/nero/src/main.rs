@@ -1,5 +1,6 @@
 //! `nero` — run provable runbooks from the command line.
 
+mod library;
 mod status;
 mod sync;
 
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
-use nero_core::{DeviceId, RunId};
+use nero_core::{DeviceId, RunId, RunbookId};
 use nero_runbook::{Command, Decision, Role, Run, report};
 use nero_workspace::{Workspace, identity, read_runbook};
 
@@ -21,6 +22,36 @@ use nero_workspace::{Workspace, identity, read_runbook};
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
+}
+
+#[derive(Debug, Subcommand)]
+enum LibraryCmd {
+    /// List the runbooks of this workspace with their stage.
+    List,
+    /// Add an existing runbook file (YAML or Markdown) as a draft.
+    Add { file: PathBuf },
+    /// Write a new Markdown runbook from the starting template and add it as a draft.
+    New { file: PathBuf, title: String },
+    /// Show one runbook's stage, published revision and signed history.
+    Show { runbook: RunbookId },
+    /// Submit the draft file, as it is now, for review by the given devices.
+    Submit {
+        runbook: RunbookId,
+        #[arg(long = "approver", required = true, value_parser = parse_device)]
+        approvers: Vec<DeviceId>,
+    },
+    /// Approve the content under review (its hash is shown by `show`).
+    Approve { runbook: RunbookId, hash: String },
+    /// Send the draft back to its author.
+    RequestChanges { runbook: RunbookId, reason: String },
+    /// Publish the draft file, as it is now: runs start from this revision.
+    Publish { runbook: RunbookId },
+    /// Open a new draft of a published runbook; the published revision stays in use.
+    Edit { runbook: RunbookId },
+    /// Retire a runbook: kept for the record, starts no runs.
+    Retire { runbook: RunbookId, reason: String },
+    /// Start a run of the published revision. Prints the run id.
+    Start { runbook: RunbookId },
 }
 
 #[derive(Debug, Subcommand)]
@@ -55,6 +86,9 @@ enum Cmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// The runbook library: drafts, review, publishing, retiring.
+    #[command(subcommand)]
+    Library(LibraryCmd),
     /// Runs: start, list, status, verify, export, report.
     #[command(subcommand)]
     Run(RunCmd),
@@ -282,6 +316,7 @@ async fn main() -> Result<()> {
                 &rb.content_hash().to_hex()[..16]
             );
         }
+        Cmd::Library(cmd) => library::run(cmd).await?,
         Cmd::Run(cmd) => run_cmd(cmd).await?,
         Cmd::Step(cmd) => {
             let (run, command) = match cmd {
@@ -495,4 +530,10 @@ fn parse_value(s: &str) -> Result<(String, String), String> {
         .map(|(k, v)| (k.trim().to_owned(), v.to_owned()))
         .filter(|(k, _)| !k.is_empty())
         .ok_or_else(|| format!("`{s}` is not field=value"))
+}
+
+/// Reads a device id as `nero whoami` prints it.
+fn parse_device(s: &str) -> Result<DeviceId, String> {
+    DeviceId::from_hex(s.trim())
+        .ok_or_else(|| format!("`{s}` is not a device id (see nero whoami)"))
 }

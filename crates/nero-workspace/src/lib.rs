@@ -5,6 +5,7 @@
 //! and the result compared with the head this device saw last (truncation witness).
 
 pub mod identity;
+mod library;
 
 use std::path::{Path, PathBuf};
 
@@ -82,6 +83,18 @@ pub enum Error {
     TooLarge { what: String, size: u64, max: u64 },
     #[error("no run with id {0}")]
     NoSuchRun(RunId),
+    #[error("runbook {0} is not in this workspace's library")]
+    #[diagnostic(help("add it first: nero library add FILE"))]
+    NotInLibrary(nero_core::RunbookId),
+    #[error("runbook {0} is already in the library")]
+    AlreadyInLibrary(nero_core::RunbookId),
+    #[error("runbook {0} has no published revision, so it cannot start runs")]
+    #[diagnostic(help("publish it first: nero library publish ID"))]
+    NotPublished(nero_core::RunbookId),
+    #[error("the library entry {} is damaged: {reason}", .path.display())]
+    Library { path: PathBuf, reason: String },
+    #[error(transparent)]
+    Lifecycle(nero_runbook::LifecycleError),
     #[error("the history stored under {requested} belongs to run {found}")]
     WrongRun { requested: RunId, found: RunId },
     #[error("cannot open run {run}")]

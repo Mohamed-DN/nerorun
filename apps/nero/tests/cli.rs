@@ -372,3 +372,45 @@ fn markdown_runbooks_validate_start_and_convert_both_ways() {
     let stderr = String::from_utf8(err.stderr).unwrap();
     assert!(stderr.contains("front matter"), "{stderr}");
 }
+
+#[test]
+fn the_library_takes_a_runbook_from_draft_to_runs_to_retired() {
+    let env = Env::new();
+    let added = env.ok(&["library", "add", "migration.yaml"]);
+    assert!(added.contains("stage: draft"), "{added}");
+    let id = added.split_whitespace().next().unwrap().to_owned();
+
+    let refused = env
+        .nero(&["library", "start", &id])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("no published revision")
+    );
+
+    let published = env.ok(&["library", "publish", &id]);
+    assert!(
+        published.contains("published without review"),
+        "{published}"
+    );
+    let run = env.ok(&["library", "start", &id]);
+    env.ok(&["run", "status", run.trim()]);
+
+    assert!(env.ok(&["library", "edit", &id]).contains("being changed"));
+    assert!(env.ok(&["library", "list"]).contains("rev 1"));
+    let retired = env.ok(&["library", "retire", &id, "replaced"]);
+    assert!(retired.contains("stage: retired"), "{retired}");
+
+    let new = env.ok(&[
+        "library",
+        "new",
+        "drafts/restart.md",
+        "Restart the demo service",
+    ]);
+    assert!(new.contains("Restart the demo service"), "{new}");
+    env.ok(&["validate", "drafts/restart.md"]);
+}
