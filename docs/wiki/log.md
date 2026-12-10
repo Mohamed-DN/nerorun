@@ -252,3 +252,16 @@ unknown point or closing a point twice is refused. Agents may open points but no
 them in a collapsible **Open points** in the rail, with Raise, "About step N" and an inline close
 note. CLI: `nero point` and `nero close-point`. The execution record has an Open points table.
 Still open in 7f: (9) flow map.
+
+## 2026-12-10 Phase 7f (9): flow map; 7f done
+
+`nero_core::flow`. `level(runbook, group)` places the direct sub-steps of one group, or the top
+level, in columns by longest path. A dependency on any descendant is lifted to the sibling that
+holds it, edges are deduplicated, and rows follow file order. `all_levels` returns the top level
+plus every group. `mermaid` writes the whole runbook: groups as subgraphs, gates as `{}`, every
+declared `depends_on` as an arrow, and quotes as `#quot;`. The desktop computes `flows` from the
+runbook recorded in RunCreated, which is already flat. The interface draws the arrows as an SVG
+behind HTML buttons: the buttons are tabbable and their labels say what each step waits for.
+Choosing a group opens its level, and a path at the top goes back up. Lesson: `h()` flattens one
+level only, so map-of-pairs children need `.flat()`. With (3) variables, (6) planned days, (8)
+open points and (9) the flow map, phase 7f is complete.

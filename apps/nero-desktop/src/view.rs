@@ -38,6 +38,8 @@ pub struct CockpitView {
     pub variables: Vec<VariableRow>,
     /// This device may set variables now (an operator, the run not cancelled).
     pub can_set_variables: bool,
+    /// The flow map: the top level, then each group's sub-steps.
+    pub flows: Vec<nero_core::flow::FlowLevel>,
     /// Open points: the runbook's, then those raised during the run.
     pub points: Vec<PointRow>,
     /// This device may raise open points now.
@@ -328,6 +330,12 @@ pub fn cockpit_view_at(run: &Run, me: DeviceId, now: i64) -> CockpitView {
     CockpitView {
         variables,
         can_set_variables,
+        flows: match run.events().first().map(|e| &e.payload) {
+            Some(nero_runbook::RunEvent::RunCreated { runbook, .. }) => {
+                nero_core::flow::all_levels(runbook)
+            }
+            _ => Vec::new(),
+        },
         points,
         can_raise_points,
         can_close_points,

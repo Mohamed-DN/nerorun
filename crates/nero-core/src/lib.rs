@@ -4,6 +4,7 @@
 //! Everything that touches the network, the disk or the clock lives in other crates, so this
 //! code can run unchanged inside deterministic simulations.
 
+pub mod flow;
 pub mod ids;
 pub mod import;
 pub mod markdown;

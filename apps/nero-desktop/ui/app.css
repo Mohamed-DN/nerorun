@@ -662,3 +662,32 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .point-close input, .point-add input[type="text"] { flex: 1 1 10rem; min-width: 0; font: inherit; font-size: 14px; padding: 6px 8px;
   border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); }
 .point-about { font-size: 13px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+
+/* Flow map */
+.rail-map { margin: 0 0 10px; padding: 5px 10px; font-size: 13px; }
+.flow-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.flow-title { margin: 0; }
+.flow-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 8px; color: var(--muted); }
+.flow-crumbs .btn-quiet { padding: 4px 6px; }
+.flow-crumbs [aria-current="page"] { color: var(--text); font-weight: 600; }
+.flow-hint { margin: 4px 0 14px; font-size: 13px; }
+.flow-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.flow-canvas { position: relative; }
+.flow-svg { position: absolute; inset: 0; color: var(--line-strong); }
+.flow-edge { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.flow-edge.proven { stroke: var(--accent); }
+.flow-node { position: absolute; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 1px 8px; align-content: center;
+  padding: 6px 10px; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1.5px solid var(--line-strong);
+  border-left-width: 5px; border-radius: 10px; cursor: pointer; overflow: hidden; }
+.flow-node:hover { background: color-mix(in oklch, var(--surface), var(--text) 5%); }
+.flow-node:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.flow-node.is-group { border-style: double; border-width: 3px 3px 3px 5px; }
+.flow-node.is-gate { border-radius: 18px; }
+.flow-node.is-current { box-shadow: 0 0 0 2px var(--accent); }
+.flow-num { grid-row: 1 / span 2; font-size: 12px; font-weight: 600; color: var(--muted); align-self: center; }
+.flow-name { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-state { font-size: 12px; color: var(--muted); }
+.flow-node.s-passed { border-left-color: var(--accent); }
+.flow-node.s-running, .flow-node.s-failed { border-left-color: var(--signal); }
+.flow-node.s-ready { border-left-color: var(--text); }
+.flow-node.s-skipped, .flow-node.s-cancelled { opacity: .7; }

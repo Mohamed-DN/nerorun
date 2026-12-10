@@ -116,6 +116,17 @@ id`). A point is closed with a sentence on how it was settled (`nero close-point
 23:00"`). The signed history keeps who closed it and when. AI agents may raise points, but not
 close them. The execution record lists every point with its state.
 
+## Flow map
+
+**Show the flow map** (above the steps in the cockpit) draws the steps as boxes in columns: a
+step is placed one column after the furthest step it waits for, and an arrow runs from each step
+to the steps that wait for it. Arrows out of passed steps are drawn in the proof colour. The map
+shows one level at a time. A group is one box; choose it to see inside, and use the path at the
+top to go back up. Choosing a step takes you to it.
+
+`nero flow <file>` prints the whole runbook as a Mermaid diagram (groups as boxes, gates as
+diamonds), to paste into any Markdown viewer that draws Mermaid.
+
 ## Days of work
 
 A long change often spans days: the day before (exports, checks) and migration day. Make each day

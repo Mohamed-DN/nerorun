@@ -483,6 +483,78 @@
       open ? h('div', { class: 'vars-list' }, vars.map((v) => variableRow(view, v, { showUse: true }))) : null);
   }
 
+  // ---- flow map ------------------------------------------------------------------------------
+  // One level at a time (the top level, or one group's sub-steps), in columns by dependency.
+  // Boxes are buttons over an SVG of the arrows: Tab and Enter work, and a screen reader hears
+  // each step with what it waits for.
+  const MAP = { w: 196, h: 60, gx: 56, gy: 16, pad: 12 };
+  function renderFlowMap(view) {
+    const levels = view.flows || [];
+    const lvl = levels.find((l) => (l.group || null) === (S.mapGroup || null)) || levels[0];
+    const main = h('main', { class: 'main-col flow-col', 'aria-labelledby': 'flow-h' });
+    if (!lvl) { main.append(h('p', { text: 'This run has no flow map.' })); return main; }
+    const byId = new Map(view.steps.map((s) => [s.id, s]));
+    const group = lvl.group ? byId.get(lvl.group) : null;
+    const close = () => { S.mapOpen = false; render({ keepFocus: 'rail:map' }); };
+    const crumbs = [];
+    for (let g = group; g; g = g.parent ? byId.get(g.parent) : null) crumbs.unshift(g);
+    main.append(
+      h('div', { class: 'flow-head' },
+        h('h1', { class: 'step-title flow-title', id: 'flow-h', tabindex: '-1', 'data-fk': 'flow-title', text: 'Flow map' }),
+        h('button', { type: 'button', class: 'btn btn-outline', 'data-fk': 'flow:close', text: 'Back to the step', onclick: close })),
+      h('nav', { class: 'flow-crumbs', 'aria-label': 'Level shown' },
+        h('button', { type: 'button', class: 'btn btn-quiet', 'aria-current': group ? null : 'page', text: 'Whole runbook',
+          onclick: () => { S.mapGroup = null; render({ keepFocus: 'flow-title' }); } }),
+        crumbs.map((g) => [h('span', { 'aria-hidden': 'true', text: '/' }),
+          h('button', { type: 'button', class: 'btn btn-quiet', 'aria-current': g === group ? 'page' : null, text: g.outline + ' ' + g.title,
+            onclick: () => { S.mapGroup = g.id; render({ keepFocus: 'flow-title' }); } })]).flat()),
+      h('p', { class: 'muted flow-hint', text: 'Arrows go from a step to the steps that wait for it. Open a group to see inside it; choose a step to go to it.' }));
+    const cols = Math.max(1, ...lvl.nodes.map((n) => n.column + 1));
+    const rows = Math.max(1, ...lvl.nodes.map((n) => n.row + 1));
+    const W = MAP.pad * 2 + cols * MAP.w + (cols - 1) * MAP.gx;
+    const H = MAP.pad * 2 + rows * MAP.h + (rows - 1) * MAP.gy;
+    const pos = new Map(lvl.nodes.map((n) => [n.id, { x: MAP.pad + n.column * (MAP.w + MAP.gx), y: MAP.pad + n.row * (MAP.h + MAP.gy) }]));
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('aria-hidden', 'true'); svg.classList.add('flow-svg');
+    const defs = document.createElementNS(NS, 'defs');
+    defs.innerHTML = '<marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>';
+    svg.append(defs);
+    for (const [a, b] of lvl.edges) {
+      const p = pos.get(a), q = pos.get(b);
+      if (!p || !q) continue;
+      const x1 = p.x + MAP.w, y1 = p.y + MAP.h / 2, x2 = q.x - 2, y2 = q.y + MAP.h / 2, mx = (x1 + x2) / 2;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2);
+      path.setAttribute('marker-end', 'url(#flow-arrow)');
+      const from = byId.get(a);
+      path.setAttribute('class', 'flow-edge' + (from && from.state === 'passed' ? ' proven' : ''));
+      svg.append(path);
+    }
+    const waits = (id) => lvl.edges.filter((e) => e[1] === id).map((e) => byId.get(e[0])).filter(Boolean);
+    const boxes = lvl.nodes.map((n) => {
+      const s = byId.get(n.id);
+      if (!s) return null;
+      const p = pos.get(n.id);
+      const isGroup = s.kind === 'group';
+      const before = waits(n.id);
+      const label = (isGroup ? 'Group ' : 'Step ') + s.outline + ', ' + s.title + ', ' + s.state_label.toLowerCase()
+        + (before.length ? '. Waits for ' + before.map((b) => b.outline).join(', ') : '. Waits for nothing on this level')
+        + (isGroup ? '. Opens the group.' : '.');
+      return h('button', { type: 'button', class: 'flow-node s-' + s.state + (isGroup ? ' is-group' : '') + (s.kind === 'gate' ? ' is-gate' : '') + (s.id === S.picked ? ' is-current' : ''),
+        style: 'left:' + p.x + 'px;top:' + p.y + 'px;width:' + MAP.w + 'px;height:' + MAP.h + 'px', 'data-fk': 'flow:' + s.id, 'aria-label': label, title: s.title,
+        onclick: () => {
+          if (isGroup) { S.mapGroup = s.id; render({ keepFocus: 'flow-title' }); return; }
+          S.picked = s.id; S.mapOpen = false; render({ keepFocus: 'rail:' + s.id });
+        } },
+        h('span', { class: 'flow-num', text: s.outline }),
+        h('span', { class: 'flow-name', text: s.title }),
+        h('span', { class: 'flow-state', text: isGroup ? s.children + ' inside, ' + s.state_label.toLowerCase() : s.state_label }));
+    });
+    main.append(h('div', { class: 'flow-scroll' }, h('div', { class: 'flow-canvas', style: 'width:' + W + 'px;height:' + H + 'px' }, svg, boxes)));
+    return main;
+  }
+
   // ---- open points ---------------------------------------------------------------------------
   async function pointCall(cmd, args, key) {
     if (S.busy || !S.view) return false;
@@ -1730,9 +1802,12 @@
       const rail = h('section', { class: 'rail-col', 'aria-labelledby': 'steps-h' },
         h('h2', { class: 'sub', id: 'steps-h', text: 'Steps' }),
         h('p', { class: 'muted', text: view.counts + '. Started ' + fmtWhen(view.created_at) + '.' }),
+        (view.flows || []).length ? h('button', { type: 'button', class: 'btn btn-outline btn-small rail-map', 'data-fk': 'rail:map', 'aria-pressed': String(!!S.mapOpen),
+          text: S.mapOpen ? 'Hide the flow map' : 'Show the flow map',
+          onclick: () => { S.mapOpen = !S.mapOpen; if (S.mapOpen) S.mapGroup = step && step.parent ? step.parent : null; render({ keepFocus: S.mapOpen ? 'flow-title' : 'rail:map' }); } }) : null,
         renderRunVariables(view), renderRunPoints(view, step), renderRail(view, step, o.animate), renderPeople(view));
       const hist = renderHistory(view);
-      content.append(...arrangePanes(rail, step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
+      content.append(...arrangePanes(rail, S.mapOpen ? renderFlowMap(view) : step ? renderStep(view, step) : h('main', { class: 'main-col' }), hist));
       content.classList.add('run-layout');
       document.querySelector('.app').classList.add('fit');
       if (step && S.mainShows !== step.id) { delete scrolled['main-col']; S.mainShows = step.id; }

@@ -78,6 +78,9 @@ enum Cmd {
     Key(KeyCmd),
     /// Check a runbook file without running it.
     Validate { file: PathBuf },
+    /// Print a runbook's flow as a Mermaid diagram: groups as boxes, gates as diamonds, every
+    /// dependency as an arrow. Paste it into a Markdown file that draws Mermaid.
+    Flow { file: PathBuf },
     /// Print the JSON Schema of runbook files (for editors; see docs/guide/vscode.md).
     Schema,
     /// Turn a runbook written as plain text (parts between `====` lines, numbered sections between
@@ -367,6 +370,7 @@ async fn main() -> Result<()> {
                 &rb.content_hash().to_hex()[..16]
             );
         }
+        Cmd::Flow { file } => print!("{}", nero_core::flow::mermaid(&read_runbook(&file)?)),
         Cmd::Library(cmd) => library::run(cmd).await?,
         Cmd::Run(cmd) => run_cmd(cmd).await?,
         Cmd::Step(cmd) => {

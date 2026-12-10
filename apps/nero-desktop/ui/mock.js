@@ -217,6 +217,21 @@
         used_by: rows.filter((r) => r.variables_used.includes(v.id)).map((r) => r.outline) })),
       can_set_variables: !cancelled,
       can_raise_points: !cancelled, can_close_points: !cancelled,
+      flows: [null].concat(defs.filter((d) => d.kind === 'group').map((d) => d.id)).map((g) => {
+        const members = defs.filter((d) => (d.parent || null) === g).map((d) => d.id);
+        const owner = (id) => { for (let d = defs.find((x) => x.id === id); d; d = defs.find((x) => x.id === d.parent)) if (members.includes(d.id)) return d.id; return null; };
+        const edges = [];
+        for (const d of defs) {
+          const to = owner(d.id);
+          if (!to) continue;
+          for (const n of d.needs) { const from = owner(n); if (from && from !== to && !edges.some((e) => e[0] === from && e[1] === to)) edges.push([from, to]); }
+        }
+        const col = {};
+        for (const m of members) col[m] = 0;
+        for (let k = 0; k < members.length; k++) for (const [a, b] of edges) col[b] = Math.max(col[b], col[a] + 1);
+        const rowsAt = {};
+        return { group: g, edges, nodes: members.map((m) => ({ id: m, column: col[m], row: (rowsAt[col[m]] = (rowsAt[col[m]] || 0) + 1) - 1 })) };
+      }),
       points: points.map((p) => {
         const st = p.step ? rows.find((r) => r.id === p.step) : null;
         return { number: p.number, text: p.text, step: st ? st.outline + ' ' + st.title : null, step_id: p.step,
