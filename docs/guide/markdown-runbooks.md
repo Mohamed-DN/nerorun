@@ -169,6 +169,27 @@ as a labelled callout:
 > Stop the application before you restore.
 ```
 
+## Output and proof on each step
+
+When a step has started, **Attach output** keeps what its command printed. Paste it in the
+cockpit, or from the command line:
+
+```sh
+pg_dump -s demo | nero attach <run> dump -
+```
+
+The output is signed with the step's current attempt and shown in the execution record under
+**Output attached**. Text that looks like a token or a password is removed before it is signed.
+One attachment holds at most 64 KB; larger files come with evidence attachments.
+
+Each step that has an outcome shows what that outcome rests on:
+
+- **Two people**: one person started the step and another ended it.
+- **One person**: one person declared it.
+- **AI agent only**: only an AI agent declared it.
+
+Every level is signed. None of them proves the work happened in the real world.
+
 ## Done differently, final checks and closing a run
 
 When a step is done in another way than the runbook says, record it as a **deviation**: what

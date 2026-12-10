@@ -516,3 +516,27 @@ fn lessons_of_a_run_go_into_a_draft_of_its_runbook() {
         "{yaml}"
     );
 }
+
+#[test]
+fn output_is_attached_from_standard_input_and_shows_in_the_record() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("out.yaml"),
+        "id: 0193a5f0-0000-7000-8000-0000000000ca\ntitle: s\nrevision: 1\nsteps:\n  - {id: dump, title: Dump, kind: shell, command: echo hi}\n",
+    )
+    .unwrap();
+    let run = env
+        .ok(&["run", "start", "out.yaml", "--quiet"])
+        .trim()
+        .to_owned();
+    env.ok(&["step", "start", &run, "dump"]);
+    env.nero(&["attach", &run, "dump", "-"])
+        .write_stdin("schema dumped: 3 tables\n")
+        .assert()
+        .success();
+    let record = env.ok(&["run", "record", &run]);
+    assert!(
+        record.contains("## Output attached") && record.contains("schema dumped: 3 tables"),
+        "{record}"
+    );
+}

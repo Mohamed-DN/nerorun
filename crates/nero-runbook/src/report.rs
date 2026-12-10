@@ -56,6 +56,9 @@ pub fn evidence_pack(run: &Run) -> Value {
             if !v.deviations.is_empty() {
                 step["deviations"] = json!(v.deviations);
             }
+            if !v.outputs.is_empty() {
+                step["outputs"] = json!(v.outputs);
+            }
             step
         })
         .collect();
@@ -346,6 +349,38 @@ fn deviations_section(
     }
 }
 
+/// A section with the output attached to each step, in step order, each in a fenced block.
+fn outputs_section(
+    out: &mut String,
+    s: &crate::RunState,
+    name: &dyn Fn(&nero_core::StepId) -> String,
+) {
+    use std::fmt::Write;
+    let all: Vec<_> = s
+        .outline()
+        .into_iter()
+        .flat_map(|o| o.step.outputs.iter().map(move |x| (o.step, x)))
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    out.push_str("\n## Output attached\n");
+    for (step, x) in all {
+        // A fence longer than any run of backticks in the output, so it cannot be closed early.
+        let longest = x.text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+        let fence = "`".repeat(longest.max(2) + 1);
+        let _ = writeln!(
+            out,
+            "\n{}, attempt {}, by {} at {}:\n\n{fence}text\n{}\n{fence}",
+            name(&step.def.id),
+            x.attempt,
+            x.by.short(),
+            time(x.at),
+            x.text
+        );
+    }
+}
+
 /// What a verified history proves and what it cannot, in sentences (ADR 0011): first a summary,
 /// then one line per limit and per proof level found. Used by reports and by every verifier, so
 /// nobody reads more into a green check than there is.
@@ -620,13 +655,15 @@ pub fn execution_record(run: &Run) -> String {
         let _ = writeln!(out, "- The run was cancelled: {reason}.");
     }
     closing_line(&mut out, s);
-    deviations_section(&mut out, s, &|id| match s.label_of(id) {
+    let name = |id: &nero_core::StepId| match s.label_of(id) {
         Some(label) => format!(
             "{label} {}",
             s.step(id).map_or("", |v| v.def.title.as_str())
         ),
         None => format!("`{id}`"),
-    });
+    };
+    deviations_section(&mut out, s, &name);
+    outputs_section(&mut out, s, &name);
     if !s.open_points.is_empty() {
         out.push_str("\n## Open points\n\n| # | Point | State |\n|---|---|---|\n");
         for p in &s.open_points {

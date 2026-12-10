@@ -85,6 +85,18 @@ pub struct StepView {
     pub skip_reason: Option<String>,
     /// What was done differently from the runbook, as declared, in order.
     pub deviations: Vec<Deviation>,
+    /// Output attached to the step (what its command printed), in order.
+    pub outputs: Vec<Output>,
+}
+
+/// Output attached to a step: text pasted by whoever ran its command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Output {
+    /// The attempt it belongs to.
+    pub attempt: u32,
+    pub text: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
 }
 
 /// A declared deviation: the step was done differently from the runbook.
@@ -268,6 +280,7 @@ impl RunState {
                 gate: None,
                 skip_reason: None,
                 deviations: Vec::new(),
+                outputs: Vec::new(),
             })
             .collect();
         Self {
@@ -786,6 +799,32 @@ impl RunState {
                     why,
                 }
             }
+            Command::AttachOutput { step, text } => {
+                let view = self
+                    .step(&step)
+                    .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
+                if view
+                    .attempts
+                    .iter()
+                    .all(|a| a.started_at.is_none() && a.ended_at.is_none())
+                {
+                    return Err(RunError::OutputBeforeStart(step));
+                }
+                let text = text.trim_end().trim_start_matches(['\n', '\r']).to_owned();
+                if text.trim().is_empty() {
+                    return Err(RunError::EmptyOutput);
+                }
+                if text.len() > crate::MAX_OUTPUT {
+                    return Err(RunError::OutputTooLarge {
+                        max: crate::MAX_OUTPUT,
+                    });
+                }
+                RunEvent::OutputAttached {
+                    attempt: view.current_attempt(),
+                    step,
+                    text,
+                }
+            }
             Command::Close { note } => {
                 let waiting_on = self.unfinished();
                 if !waiting_on.is_empty() {
@@ -904,6 +943,7 @@ impl RunState {
             | Command::Pass { step, .. }
             | Command::Fail { step, .. }
             | Command::Deviate { step, .. }
+            | Command::AttachOutput { step, .. }
             | Command::Retry { step } => match self.step(step) {
                 Some(view) if view.def.agent => Ok(()),
                 Some(_) => deny(&format!(
@@ -1053,6 +1093,19 @@ impl RunState {
                     at,
                 };
                 self.step_mut(step)?.deviations.push(deviation);
+            }
+            RunEvent::OutputAttached {
+                step,
+                attempt,
+                text,
+            } => {
+                let output = Output {
+                    attempt: *attempt,
+                    text: text.clone(),
+                    by,
+                    at,
+                };
+                self.step_mut(step)?.outputs.push(output);
             }
             RunEvent::RunClosed { note } => {
                 self.closed = Some(Closure {

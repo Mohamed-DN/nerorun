@@ -17,6 +17,9 @@ pub use event::{Command, Decision, Role, RunEvent};
 pub use lifecycle::{Lifecycle, LifecycleCommand, LifecycleError, LifecycleEvent, Stage};
 pub use run::{Replay, Run};
 pub use state::{
-    Attempt, Closure, Deviation, GateRecord, Note, OpenPoint, OutlineEntry, PointClosure, Proof,
-    Revocation, RunState, StepView, VariableValue,
+    Attempt, Closure, Deviation, GateRecord, Note, OpenPoint, OutlineEntry, Output, PointClosure,
+    Proof, Revocation, RunState, StepView, VariableValue,
 };
+
+/// The most output, in bytes, attached to a step in one go. Larger output goes in a file.
+pub const MAX_OUTPUT: usize = 64 * 1024;

@@ -46,6 +46,12 @@ pub enum RunError {
     RunClosed,
     #[error("a deviation needs what was done instead and why")]
     EmptyDeviation,
+    #[error("the output is empty")]
+    EmptyOutput,
+    #[error("output is limited to {max} bytes: attach a file for more")]
+    OutputTooLarge { max: usize },
+    #[error("step `{0}` has not started: output is attached to a step that ran")]
+    OutputBeforeStart(StepId),
     #[error("the run cannot be closed yet: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]
     NotFinished { waiting_on: Vec<StepId> },
     #[error("inconsistent history: {0}")]

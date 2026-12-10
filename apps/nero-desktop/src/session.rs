@@ -361,6 +361,10 @@ pub fn command_for(
             instead: note.ok_or("Say what was done instead of what the runbook says.")?,
             why: rationale.ok_or("Say why it was done differently.")?,
         },
+        "attach" => Command::AttachOutput {
+            step: step_id()?,
+            text: note.ok_or("Paste the output to attach.")?,
+        },
         "close" => Command::Close { note },
         "cancel" => Command::Cancel {
             reason: note
@@ -627,6 +631,39 @@ mod tests {
         assert_eq!(v.closed.as_ref().unwrap().note.as_deref(), Some("all good"));
         assert!(!v.can_close && !v.can_cancel);
     }
+    #[tokio::test]
+    async fn output_is_attached_to_a_running_step_and_the_proof_shows_once_it_ends() {
+        let e = env().await;
+        let s = &e.session;
+        let file = e._root.path().join("out.yaml");
+        std::fs::write(
+            &file,
+            "id: 0193a5f0-0000-7000-8000-0000000000c9\ntitle: s\nrevision: 1\nsteps:\n  - {id: dump, title: Dump, kind: shell, command: echo hi}\n",
+        )
+        .unwrap();
+        let v = s.start_run(file.to_str().unwrap()).await.expect("starts");
+        let run = v.run_id.clone();
+        assert!(
+            !v.steps[0].actions.contains(&"attach"),
+            "not before it starts"
+        );
+        assert_eq!(v.steps[0].proof, None);
+        let act = |action: &'static str, note: Option<&'static str>| {
+            s.act(&run, action, Some("dump"), note, None, Default::default())
+        };
+        let v = act("start", None).await.expect("start");
+        assert!(v.steps[0].actions.contains(&"attach"));
+        assert!(act("attach", None).await.is_err(), "nothing to attach");
+        let v = act("attach", Some("hi\nthere")).await.expect("attach");
+        let out = &v.steps[0].outputs[0];
+        assert_eq!(
+            (out.text.as_str(), out.lines, out.you),
+            ("hi\nthere", 2, true)
+        );
+        let v = act("pass", None).await.expect("pass");
+        assert_eq!(v.steps[0].proof, Some("declared"));
+    }
+
     #[tokio::test]
     async fn the_run_view_carries_the_runbooks_design() {
         let e = env().await;

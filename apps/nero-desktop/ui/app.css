@@ -786,3 +786,13 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .ed-split-text .ed-source-text { min-height: 70vh; }
 .ed-split-toggle { margin-bottom: 8px; }
 @media (max-width: 1000px) { .ed-split { grid-template-columns: 1fr; } .ed-split-text { position: static; } }
+/* Proof level and attached output */
+.proof { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line-strong); color: var(--muted); cursor: help; }
+.proof-confirmed { color: var(--ok-text, var(--text)); border-color: var(--ok, var(--line-strong)); }
+.proof-agent_declared { border-style: dashed; }
+.outputs .output { margin: 0 0 12px; }
+.output-body { position: relative; }
+.output-text { margin: 4px 0 0; max-height: 320px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--code-bg); color: var(--code-text); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; white-space: pre; }
+.output-text:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.output-body .copy-block { position: absolute; top: 6px; right: 6px; }
+textarea.output-input { font-family: var(--font-mono); font-size: 13px; white-space: pre; }

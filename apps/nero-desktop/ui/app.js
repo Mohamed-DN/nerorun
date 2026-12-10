@@ -517,6 +517,13 @@
     return h('input', Object.assign(props, { type: 'text' }));
   }
 
+  // What a recorded outcome rests on (ADR 0011): a short label and what it means.
+  const PROOF_WORDS = {
+    confirmed: ['Two people', 'Started by one person and ended by another: two people stand behind this outcome. Both are signed.'],
+    declared: ['One person', 'Declared by one person and signed by them. Nothing else confirms it.'],
+    agent_declared: ['AI agent only', 'Declared only by an AI agent. No person recorded or confirmed it.'],
+  };
+
   // ---- current step -------------------------------------------------------------------------
   function copyText(text, button) {
     const done = () => { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy'; }, 1800); };
@@ -862,6 +869,7 @@
       h('h1', { class: 'step-title', id: 'step-h', tabindex: '-1', 'data-fk': 'step-title', text: step.title }));
     main.append(h('div', { class: 'status-row' },
       h('span', { class: 'pill pill-' + step.state, text: step.state_label }),
+      step.proof ? h('span', { class: 'proof proof-' + step.proof, title: PROOF_WORDS[step.proof][1], text: PROOF_WORDS[step.proof][0] }) : null,
       h('span', { class: 'status-text', text: step.sentence }),
       flagButton(view, step)));
     if (group) {
@@ -948,6 +956,15 @@
       below.append(h('div', { class: 'deviations' }, h('h2', { text: 'Done differently' }), h('ul', {}, step.deviations.map((d) => h('li', {},
         h('span', { class: 'note-meta', text: fmtWhen(d.at) + ', ' + d.by + (step.attempts.length > 1 ? ', attempt ' + d.attempt : '') }),
         d.instead, h('br'), h('span', { class: 'muted', text: 'Why: ' + d.why }))))));
+    }
+    if (step.outputs && step.outputs.length) {
+      below.append(h('div', { class: 'outputs' }, h('h2', { text: 'Output attached' }), step.outputs.map((o) => {
+        const copy = h('button', { type: 'button', class: 'copy-block', text: 'Copy', 'aria-label': 'Copy this output' });
+        copy.onclick = () => copyText(o.text, copy);
+        return h('figure', { class: 'output' },
+          h('figcaption', { class: 'note-meta', text: fmtWhen(o.at) + ', ' + o.by + (step.attempts.length > 1 ? ', attempt ' + o.attempt : '') + ', ' + o.lines + (o.lines === 1 ? ' line' : ' lines') }),
+          h('div', { class: 'output-body' }, h('pre', { class: 'output-text', tabindex: '0', text: o.text }), copy));
+      })));
     }
     const recorded = step.attempts.filter((a) => a.values && a.values.length);
     if (recorded.length && order.includes('values')) {
@@ -1086,6 +1103,23 @@
           h('p', { class: 'hint', text: 'A deviation is signed on its own and listed in the record. It does not pass or fail the step.' }),
           h('div', { class: 'btn-row' }, btn('btn-outline', 'act:deviate-save', 'Record the deviation', () => {
             if (requireText(step.id, 'dev-instead', 'Say what was done instead.') && requireText(step.id, 'dev-why', 'Say why it was done differently.')) doAct(step.id, 'deviate', { note: field(key('dev-instead')), rationale: field(key('dev-why')) });
+          }))));
+      }
+    }
+    if (has('attach')) {
+      const open = S.fields[key('out-open')] === '1';
+      const b = btn('btn-quiet', 'act:attach', 'Attach output', () => { S.fields[key('out-open')] = open ? '' : '1'; render({ keepFocus: 'act:attach', focusField: open ? null : key('out') }); });
+      b.setAttribute('aria-expanded', String(open));
+      if (row.isConnected || row.parentNode) row.append(b); else box.append(h('div', { class: 'btn-row' }, b));
+      if (open) {
+        const area = textInput(key('out'), 'Output to attach', 'Paste what the command printed', true);
+        area.rows = 8;
+        area.classList.add('output-input');
+        box.append(h('div', { class: 'field' },
+          h('label', { for: fid(key('out')), text: 'What the command printed' }), area,
+          h('p', { class: 'hint', text: 'Signed with this attempt and shown in the execution record. Secrets that look like tokens or passwords are removed first. Up to 64 KB.' }),
+          h('div', { class: 'btn-row' }, btn('btn-outline', 'act:attach-save', 'Attach this output', () => {
+            if (requireText(step.id, 'out', 'Paste the output to attach.')) doAct(step.id, 'attach', { note: S.fields[key('out')] });
           }))));
       }
     }

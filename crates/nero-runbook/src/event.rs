@@ -105,6 +105,13 @@ pub enum Command {
         instead: String,
         why: String,
     },
+    /// Attaches what a step's command printed, pasted by whoever ran it, to the step's current
+    /// attempt. Secrets the patterns recognise are removed before signing. At most
+    /// [`crate::MAX_OUTPUT`] bytes.
+    AttachOutput {
+        step: StepId,
+        text: String,
+    },
     /// Closes a run whose steps are all done and whose final checks passed. Nothing more can be
     /// recorded after it.
     Close {
@@ -175,6 +182,10 @@ impl Command {
             Command::Close { note } => Command::Close {
                 note: note.map(clean),
             },
+            Command::AttachOutput { step, text } => Command::AttachOutput {
+                step,
+                text: clean(text),
+            },
             other @ (Command::Start { .. }
             | Command::StartChild { .. }
             | Command::EndChild { .. }
@@ -197,6 +208,7 @@ impl Command {
             Command::ClosePoint { note, .. } => Some(note),
             Command::Deviate { instead, .. } => Some(instead),
             Command::Close { note } => note.as_deref(),
+            Command::AttachOutput { text, .. } => Some(text),
             Command::Start { .. }
             | Command::Retry { .. }
             | Command::StartChild { .. }
@@ -315,6 +327,11 @@ pub enum RunEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
+    OutputAttached {
+        step: StepId,
+        attempt: u32,
+        text: String,
+    },
 }
 
 impl RunEvent {
@@ -329,7 +346,8 @@ impl RunEvent {
             | RunEvent::ChildStarted { step, .. }
             | RunEvent::ChildEnded { step, .. }
             | RunEvent::GateDecided { step, .. }
-            | RunEvent::DeviationDeclared { step, .. } => Some(step),
+            | RunEvent::DeviationDeclared { step, .. }
+            | RunEvent::OutputAttached { step, .. } => Some(step),
             RunEvent::NoteAdded { step, .. } => step.as_ref(),
             RunEvent::RunCreated { .. }
             | RunEvent::RunCancelled { .. }
@@ -410,6 +428,10 @@ impl RunEvent {
                 step, instead, why, ..
             } => format!("declared a deviation on `{step}`: {instead} (because {why})"),
             RunEvent::RunClosed { note } => with("closed the run".into(), note),
+            RunEvent::OutputAttached { step, text, .. } => format!(
+                "attached {} line(s) of output to `{step}`",
+                text.lines().count()
+            ),
         }
     }
 
@@ -461,6 +483,7 @@ impl RunEvent {
                 step, instead, why, ..
             } => Command::Deviate { step, instead, why },
             RunEvent::RunClosed { note } => Command::Close { note },
+            RunEvent::OutputAttached { step, text, .. } => Command::AttachOutput { step, text },
         })
     }
 }

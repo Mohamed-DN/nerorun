@@ -163,6 +163,15 @@ enum Cmd {
         #[arg(long)]
         why: String,
     },
+    /// Attach what a step's command printed to the step, from a file or from standard input
+    /// (`-`): `pg_dump -s demo | nero attach <run> dump -`. Secrets the patterns recognise are
+    /// removed before it is signed; at most 64 KiB.
+    Attach {
+        run: RunId,
+        step: String,
+        /// The file holding the output, or `-` for standard input.
+        from: PathBuf,
+    },
     /// Close a run once every step passed or was skipped and its final checks passed.
     Close {
         run: RunId,
@@ -627,6 +636,25 @@ async fn main() -> Result<()> {
             )
             .await?;
             println!("deviation recorded");
+        }
+        Cmd::Attach { run, step, from } => {
+            let text = if from.as_os_str() == "-" {
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+                    .into_diagnostic()?;
+                text
+            } else {
+                std::fs::read_to_string(&from).into_diagnostic()?
+            };
+            record(
+                run,
+                Command::AttachOutput {
+                    step: step.into(),
+                    text,
+                },
+            )
+            .await?;
+            println!("output attached");
         }
         Cmd::Close { run, note } => {
             record(run, Command::Close { note }).await?;

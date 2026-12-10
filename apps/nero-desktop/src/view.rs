@@ -136,7 +136,7 @@ pub struct StepRow {
     /// Why this step could start, once it has.
     pub why_started: Option<String>,
     /// What this device may do with the step now: "start", "pass", "fail", "retry", "skip",
-    /// "gate_go", "gate_nogo", "note", and for a linked runbook "start_child", "end_child".
+    /// "gate_go", "gate_nogo", "note", "deviate", "attach", and for a linked runbook "start_child", "end_child".
     pub actions: Vec<&'static str>,
     /// For a `kind: runbook` step: the runbook it runs.
     pub link: Option<LinkRow>,
@@ -144,6 +144,21 @@ pub struct StepRow {
     pub is_final: bool,
     /// What was done differently from the runbook, as declared.
     pub deviations: Vec<DeviationRow>,
+    /// Output attached to the step, in order.
+    pub outputs: Vec<OutputRow>,
+    /// What the recorded outcome rests on (ADR 0011): "confirmed" (two people), "declared" (one
+    /// person) or "agent_declared". None while the step has no outcome.
+    pub proof: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OutputRow {
+    pub attempt: u32,
+    pub text: String,
+    pub lines: usize,
+    pub by: String,
+    pub you: bool,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -657,6 +672,23 @@ fn step_row(
                 at: d.at.to_string(),
             })
             .collect(),
+        outputs: step
+            .outputs
+            .iter()
+            .map(|x| OutputRow {
+                attempt: x.attempt,
+                lines: x.text.lines().count(),
+                text: x.text.clone(),
+                by: who(state, x.by, me),
+                you: x.by == me,
+                at: x.at.to_string(),
+            })
+            .collect(),
+        proof: state.proof(step).map(|p| match p {
+            nero_runbook::Proof::Confirmed => "confirmed",
+            nero_runbook::Proof::Declared => "declared",
+            nero_runbook::Proof::AgentDeclared => "agent_declared",
+        }),
         link: step.def.runbook.map(|l| LinkRow {
             runbook: l.id.to_string(),
             revision: l.revision,
@@ -677,7 +709,7 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
         .step(id)
         .and_then(|s| s.attempts.last())
         .and_then(|a| a.child_run);
-    let candidates: [(&'static str, Command); 11] = [
+    let candidates: [(&'static str, Command); 12] = [
         (
             "start_child",
             Command::StartChild {
@@ -747,6 +779,13 @@ fn actions(state: &RunState, id: &StepId, me: DeviceId) -> Vec<&'static str> {
                 step: step(),
                 instead: text(),
                 why: text(),
+            },
+        ),
+        (
+            "attach",
+            Command::AttachOutput {
+                step: step(),
+                text: text(),
             },
         ),
     ];
@@ -1046,6 +1085,10 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
         RunEvent::RunClosed { note } => {
             ("Run closed".to_owned(), note.as_deref().and_then(non_empty))
         }
+        RunEvent::OutputAttached { step, text, .. } => (
+            format!("Output attached to {}", step_label(state, step)),
+            Some(format!("{} line(s)", text.lines().count())),
+        ),
         RunEvent::ParticipantAdded { device, role, .. } => (
             format!(
                 "Added device {} as {}",
@@ -1185,7 +1228,7 @@ mod tests {
         assert_eq!(s.state, "running");
         assert_eq!(s.sentence, "Running for 4 min");
         assert!(!s.needs_verification);
-        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate"]);
+        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate", "attach"]);
         assert_eq!(v.focus, 0);
     }
 
@@ -1360,7 +1403,7 @@ mod tests {
         assert!(s.needs_verification);
         assert!(s.sentence.contains("Outcome unknown"), "{}", s.sentence);
         // Never offered as done on its own; a person may still record the result.
-        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate"]);
+        assert_eq!(s.actions, vec!["pass", "fail", "note", "deviate", "attach"]);
     }
 
     #[test]

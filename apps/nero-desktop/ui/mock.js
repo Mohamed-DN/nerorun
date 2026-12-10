@@ -35,7 +35,7 @@
   const hash = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0');
   const T0 = now0 - 40 * MIN;
 
-  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null, deviations: [] }));
+  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null, deviations: [], outputs: [] }));
   const byId = (id) => steps.find((s) => s.def.id === id);
   const history = [];
   const participants = [
@@ -137,6 +137,7 @@
     }
     if (s.state === 'ready' && !gate) a.push('start');
     if (s.state === 'running') a.push('pass', 'fail');
+    const ran = ['running', 'passed', 'failed'].includes(s.state);
     if (s.state === 'failed') a.push('retry');
     if (s.state === 'pending' || s.state === 'ready') a.push('skip');
     if (gate && s.state === 'ready') {
@@ -144,6 +145,7 @@
       if (!executedByMe) a.push('gate_go', 'gate_nogo');
     }
     a.push('note', 'deviate');
+    if (ran && !gate) a.push('attach');
     return a;
   }
 
@@ -215,6 +217,8 @@
           : null,
         actions: actionsFor(s), is_final: false,
         deviations: (s.deviations || []).map((d) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length }, d)),
+        outputs: (s.outputs || []).map((o) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length, lines: o.text.split('\n').length }, o)),
+        proof: ['passed', 'failed', 'skipped'].includes(s.state) ? (s.def.id === 'backup' ? 'confirmed' : 'declared') : null,
         link: s.def.link ? Object.assign({ child_run: s.child_run || null }, s.def.link) : null,
         variables_used: usedIn(s.def), variables_missing: missingIn(s.def),
         planned: s.def.planned || null, planned_label: s.def.planned ? new Date(s.def.planned + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '') : null,
@@ -273,6 +277,13 @@
       if (!a.note || !a.rationale) refuse('A deviation needs what was done instead and why.');
       d.deviations.push({ instead: a.note, why: a.rationale, at: iso(Math.floor(Date.now() / 1000)) });
       log('Deviation declared on step ' + num(a.step), a.note + ' (why: ' + a.rationale + ')');
+      return view();
+    }
+    if (a.action === 'attach') {
+      const d = byId(a.step);
+      if (!a.note || !a.note.trim()) refuse('The output is empty.');
+      d.outputs.push({ text: a.note.replace(/\s+$/, ''), at: iso(Math.floor(Date.now() / 1000)) });
+      log('Output attached to step ' + num(a.step), d.outputs[d.outputs.length - 1].text.split('\n').length + ' line(s)');
       return view();
     }
     if (a.action === 'cancel') { cancelled = a.note || a.rationale; log('Run cancelled', cancelled); steps.forEach((s) => { if (['pending', 'ready', 'running', 'blocked'].includes(s.state)) s.state = 'cancelled'; }); promote(); return view(); }

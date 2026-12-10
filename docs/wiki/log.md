@@ -491,3 +491,25 @@ Block edits re-render the text after their save.
 `editor_save_source(..).unwrap()`. That run was the full workspace suite under load, and the error
 text was not kept. It did not fail again in 21 runs of the library tests or 3 runs of the full
 suite. If it fails again, capture the `Err` text before changing anything.
+
+## 2026-12-10 Phase 7e: run record view (output and proof per step)
+
+- **Engine.** New `Command::AttachOutput{step,text}`, recorded as
+  `RunEvent::OutputAttached{step,attempt,text}`.
+  - It is refused on a step that never started (`OutputBeforeStart`), when the output is empty
+    (`EmptyOutput`), and above `MAX_OUTPUT` of 64 KiB (`OutputTooLarge`).
+  - The text is redacted like any free text. Leading blank lines and trailing whitespace are
+    trimmed.
+  - Agents may attach output only on agent steps.
+  - Each output lands in `StepView.outputs`. The pack gains `"outputs"` only on steps that have
+    some. The execution record gains `## Output attached`, with a fence longer than any backtick
+    run inside the output.
+- **Desktop.** `StepRow.outputs` and `StepRow.proof` (`confirmed` / `declared` /
+  `agent_declared`). New action `attach`, which shows on running and finished steps.
+- **CLI.** `nero attach RUN STEP FILE|-`.
+- **UI.**
+  - A proof badge next to the state pill, with its meaning in the tooltip.
+  - An "Output attached" list, each with a Copy button.
+  - An "Attach output" form.
+- **Already there before this phase.** Filling fields and copying commands.
+- **Checked** in the browser preview with mock.js.
