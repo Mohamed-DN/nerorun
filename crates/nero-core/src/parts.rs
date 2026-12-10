@@ -54,6 +54,9 @@ pub struct Joined {
     pub text: String,
     /// Every part read, in the order they were included.
     pub parts: Vec<PartFile>,
+    /// `(step id, part path)` for every step written in a part; steps of the main file are not
+    /// listed.
+    pub origin: Vec<(String, String)>,
 }
 
 /// A runbook cut into a main file and one file per top-level group.
@@ -69,7 +72,46 @@ pub struct Split {
 pub fn join(text: &str, load: &dyn Fn(&str) -> Option<String>) -> Result<Joined, PartError> {
     let mut parts = Vec::new();
     let text = expand(text, "", &mut Vec::new(), load, &mut parts)?;
-    Ok(Joined { text, parts })
+    // A part's own text holds only its own steps: nested parts are still `include:` lines there.
+    let origin = parts
+        .iter()
+        .flat_map(|p| {
+            let raw = load(&p.path).unwrap_or_default();
+            step_ids(&raw)
+                .into_iter()
+                .map(|id| (id, p.path.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    Ok(Joined {
+        text,
+        parts,
+        origin,
+    })
+}
+
+/// The ids of the step headings in `text`, outside code blocks.
+fn step_ids(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut open: Option<(char, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        if let Some((marker, len)) = open {
+            if let Some((m, l, info)) = fence(line)
+                && m == marker
+                && l >= len
+                && info.is_empty()
+            {
+                open = None;
+            }
+            continue;
+        }
+        if let Some((m, l, _)) = fence(line) {
+            open = Some((m, l));
+        } else if let Some((_, _, id)) = step_heading(line) {
+            out.push(id);
+        }
+    }
+    out
 }
 
 /// Whether the text names any part.

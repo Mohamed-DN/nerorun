@@ -359,3 +359,16 @@ parts read at that moment, and `start_published` / `start_child` pass them on. E
 publishing therefore changes neither the published runbook nor the provenance its runs record.
 `RunState.parts`, the evidence pack `parts` (only when not empty, so older packs still verify) and a
 "Put together from these files" list in the timeline show them.
+
+## 2026-12-10 Phase 7g2 (2): part tabs and the child window
+
+`Joined.origin` gives `(step id, part path)` for each step. It is read from each part's raw text,
+where nested parts are still only `include:` lines, so every step gets the file it is written in.
+`EditorView.parts` holds each part's path, text and base hash, and `EditorView.origin` the step
+origins. `editor_save_part` writes only a file the draft includes now, only while the draft may
+change, and only if the file's hash is still `base`. In the UI, a part tab is a source pane that
+lists the steps written in that file. `open_run_window(run, parent)` opens the window
+`run-<id>` with `index.html?run=..&parent=..`, or focuses it if already open. The capability now
+covers `["main", "run-*"]`, and `S.runId`/`S.parentOf` start from the URL. In the browser preview
+the command fails and the child run opens in the same window. The real second window was not
+clicked through in this session.

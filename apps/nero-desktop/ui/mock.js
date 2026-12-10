@@ -324,7 +324,9 @@
     const ids = new Set(e.doc.steps.map((s) => s.def.id));
     const problems = [];
     e.doc.steps.forEach((s) => (s.def.depends_on || []).forEach((d) => { if (!ids.has(d)) problems.push('step `' + s.def.id + '` depends on `' + d + '`, which does not exist'); }));
-    return { item, doc: JSON.parse(JSON.stringify(e.doc)), base: 'demo', markdown: true, editable: item.actions.includes('publish'), problems, source: '(the demo keeps no file text)' };
+    return { item, doc: JSON.parse(JSON.stringify(e.doc)), base: 'demo', markdown: true, editable: item.actions.includes('publish'), problems, source: '(the demo keeps no file text)',
+      parts: [{ path: 'parts/rollback.md', base: 'demo', text: '## Restore the backup {#restore}\n\nRestore backup.dump on the source database.\n\n## Tell the team {#tell}\n\nSay the change was rolled back.\n' }],
+      origin: [{ step: 'restore', file: 'parts/rollback.md' }, { step: 'tell', file: 'parts/rollback.md' }] };
   }
 
   const commands = {
@@ -416,6 +418,7 @@
       return editorView(e);
     },
     editor_save_source: () => refuse('The demo keeps no text. In the app the file is saved as typed.'),
+    editor_save_part: () => refuse('The demo keeps no text. In the app the part file is saved as typed.'),
     // A rough stand-in for the app's Markdown renderer, enough to show the preview in a browser.
     editor_preview: (a) => {
       const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

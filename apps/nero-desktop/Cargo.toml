@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 base64.workspace = true
+blake3.workspace = true
 nero-core.workspace = true
 nero-log.workspace = true
 nero-runbook.workspace = true

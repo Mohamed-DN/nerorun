@@ -140,6 +140,44 @@ async fn close_point(
     state.current()?.close_point(&run, number, &note).await
 }
 
+/// Opens a run in a window of its own (a linked runbook's child run, next to its parent), or
+/// brings that window forward when it is already open.
+#[tauri::command]
+async fn open_run_window(
+    app: tauri::AppHandle,
+    run: String,
+    parent: Option<String>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let id: nero_core::RunId = run
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{run}` is not a run id."))?;
+    let parent: Option<nero_core::RunId> = match parent {
+        Some(p) => Some(
+            p.trim()
+                .parse()
+                .map_err(|_| format!("`{p}` is not a run id."))?,
+        ),
+        None => None,
+    };
+    let label = format!("run-{}", id.to_string().replace('-', ""));
+    if let Some(window) = app.get_webview_window(&label) {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let mut url = format!("index.html?run={id}");
+    if let Some(p) = parent {
+        url.push_str(&format!("&parent={p}"));
+    }
+    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(url.into()))
+        .title(format!("nerorun: run {}", &id.to_string()[..8]))
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(640.0, 520.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot open a window for the run: {e}"))
+}
+
 #[tauri::command]
 async fn start_child(
     state: State<'_, AppState>,
@@ -338,6 +376,20 @@ async fn editor_save(
 }
 
 #[tauri::command]
+async fn editor_save_part(
+    state: State<'_, AppState>,
+    runbook: String,
+    path: String,
+    text: String,
+    base: String,
+) -> Result<EditorView, String> {
+    state
+        .current()?
+        .editor_save_part(&runbook, &path, &text, &base)
+        .await
+}
+
+#[tauri::command]
 async fn editor_save_source(
     state: State<'_, AppState>,
     runbook: String,
@@ -442,6 +494,7 @@ fn main() {
             close_point,
             start_child,
             end_child,
+            open_run_window,
             whoami,
             library,
             library_open_file,
@@ -453,6 +506,7 @@ fn main() {
             editor_load,
             editor_save,
             editor_save_source,
+            editor_save_part,
             editor_preview,
             library_import,
             editor_add_image

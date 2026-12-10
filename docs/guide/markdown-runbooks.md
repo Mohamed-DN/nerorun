@@ -147,8 +147,9 @@ A run records which files it was put together from and the BLAKE3 hash of each, 
 the runbook was published (or, for a run started from a file, when it started). The evidence pack
 lists them under `parts`, and the timeline names them at the top.
 
-In the cockpit's editor, a group with a part says which file holds its sub-steps. Edit that file to
-change them.
+In the cockpit's editor, each part opens in a tab of its own, next to the runbook's own file. A
+part's tab lists the steps written in it, and **Save** checks the whole runbook again with the new
+text. A group with a part says which file holds its sub-steps, with a button to open it.
 
 ## Linked runbooks
 
@@ -168,7 +169,7 @@ The step names a runbook of the library by id and revision. A run whose linked r
 the library, not published, or published at another revision does not start. Neither does one
 whose links loop back to a runbook already on the way. The message names the step.
 
-In the cockpit, the step offers **Start its run**. The child run opens. The parent step stays
+In the cockpit, the step offers **Start its run**. The child run opens in a window of its own, beside its parent. The parent step stays
 running and records the child run's id. Once the child is over, choose **Close with its result**
 on the parent step. It passes if every step of the child passed or was skipped, and fails if the
 child was cancelled. A failed step can be retried, which starts a new child run. From the CLI:

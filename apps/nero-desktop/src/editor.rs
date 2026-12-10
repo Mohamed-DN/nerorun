@@ -28,6 +28,56 @@ pub struct EditorView {
     pub problems: Vec<String>,
     /// The file as it is now, for the source view.
     pub source: String,
+    /// The part files this runbook includes (`include:`), each opened in its own tab.
+    pub parts: Vec<PartText>,
+    /// Which part file each step comes from; steps of the runbook's own file are not listed.
+    pub origin: Vec<StepOrigin>,
+}
+
+/// A part file as the editor shows it.
+#[derive(Clone, Debug, Serialize)]
+pub struct PartText {
+    /// Relative to the runbook's folder, with `/`.
+    pub path: String,
+    pub text: String,
+    /// BLAKE3 of the file as read: a save must name it.
+    pub base: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StepOrigin {
+    pub step: String,
+    pub file: String,
+}
+
+/// The parts a Markdown draft includes, read now, and where each step comes from. Empty when
+/// the draft names no part or its parts cannot be put together (that is listed as a problem).
+fn parts_of(path: &Path, text: &str) -> (Vec<PartText>, Vec<StepOrigin>) {
+    if !nero_core::parts::has_parts(text) {
+        return (Vec::new(), Vec::new());
+    }
+    let Ok(joined) = nero_workspace::join_parts(path, text) else {
+        return (Vec::new(), Vec::new());
+    };
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let parts = joined
+        .parts
+        .iter()
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(dir.join(&p.path)).ok()?;
+            Some(PartText {
+                path: p.path.clone(),
+                base: blake3::hash(text.as_bytes()).to_hex().to_string(),
+                text,
+            })
+        })
+        .collect();
+    let origin = joined
+        .origin
+        .into_iter()
+        .map(|(step, file)| StepOrigin { step, file })
+        .collect();
+    (parts, origin)
 }
 
 fn parse_id(id: &str) -> Result<RunbookId, String> {
@@ -100,7 +150,14 @@ impl Session {
         let entry = ws.library_entry(id).map_err(|e| explain(&e))?;
         let draft = ws.library_draft(id).map_err(|e| explain(&e))?;
         let (doc, problems) = read_blocks(&draft.text, draft.markdown, &draft.path);
+        let (parts, origin) = if draft.markdown {
+            parts_of(&draft.path, &draft.text)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         Ok(EditorView {
+            parts,
+            origin,
             editable: matches!(entry.stage(), Stage::Draft | Stage::BeingChanged),
             item: item(&entry),
             doc,
@@ -146,6 +203,40 @@ impl Session {
     }
 
     /// Saves the source text as typed in the source view.
+    /// Writes one part file of the draft. Only a file the draft includes now, only while the
+    /// draft may be changed, and only if the file is still as it was read (`base`).
+    pub async fn editor_save_part(
+        &self,
+        id: &str,
+        path: &str,
+        text: &str,
+        base: &str,
+    ) -> Result<EditorView, String> {
+        let runbook_id = parse_id(id)?;
+        let ws = self.workspace().await?;
+        let entry = ws.library_entry(runbook_id).map_err(|e| explain(&e))?;
+        if !matches!(entry.stage(), Stage::Draft | Stage::BeingChanged) {
+            return Err(
+                "This runbook is in use: choose Make changes to open a new draft first.".into(),
+            );
+        }
+        let draft = ws.library_draft(runbook_id).map_err(|e| explain(&e))?;
+        let (parts, _) = parts_of(&draft.path, &draft.text);
+        let part = parts
+            .iter()
+            .find(|p| p.path == path)
+            .ok_or_else(|| format!("`{path}` is not a part of this runbook."))?;
+        if part.base != base {
+            return Err(format!(
+                "`{path}` was changed elsewhere since you opened it. Your text is still in the editor: copy it, reload, and apply it again."
+            ));
+        }
+        let dir = draft.path.parent().unwrap_or(Path::new("."));
+        std::fs::write(dir.join(&part.path), text)
+            .map_err(|e| format!("Cannot write `{path}`: {e}"))?;
+        self.editor_load(id).await
+    }
+
     pub async fn editor_save_source(
         &self,
         id: &str,
@@ -338,6 +429,66 @@ mod tests {
             flagged.problems
         );
     }
+    #[tokio::test]
+    async fn parts_open_beside_the_runbook_and_save_with_their_own_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(root.join("parts")).unwrap();
+        let s = Session::open(&root, &dir.path().join("home"))
+            .await
+            .unwrap();
+        let item = s.library_new(&root.join("r.md"), "Split").await.unwrap();
+        let view = s.editor_load(&item.id).await.unwrap();
+        let main = format!(
+            "{}\n## Day one {{#day1}}\n\n```nero\nkind: group\ninclude: parts/day1.md\n```\n",
+            view.source.trim_end()
+        );
+        std::fs::write(
+            root.join("parts/day1.md"),
+            "## Export {#export}\n\nRun it.\n",
+        )
+        .unwrap();
+        let saved = s
+            .editor_save_source(&item.id, &main, &view.base)
+            .await
+            .unwrap();
+        assert!(saved.problems.is_empty(), "{:?}", saved.problems);
+        assert_eq!(saved.parts.len(), 1);
+        assert_eq!(saved.parts[0].path, "parts/day1.md");
+        assert!(saved.parts[0].text.contains("Export"));
+        assert_eq!(
+            saved
+                .origin
+                .iter()
+                .find(|o| o.step == "export")
+                .map(|o| o.file.as_str()),
+            Some("parts/day1.md")
+        );
+
+        let part = &saved.parts[0];
+        let edited = s
+            .editor_save_part(
+                &item.id,
+                &part.path,
+                "## Export it all {#export}\n",
+                &part.base,
+            )
+            .await
+            .unwrap();
+        assert!(edited.parts[0].text.contains("Export it all"));
+        // An old copy of the part, or a file that is not a part of this runbook, is refused.
+        assert!(
+            s.editor_save_part(&item.id, &part.path, "x", &part.base)
+                .await
+                .is_err()
+        );
+        assert!(
+            s.editor_save_part(&item.id, "r.md", "x", &edited.parts[0].base)
+                .await
+                .is_err()
+        );
+    }
+
     #[tokio::test]
     async fn pictures_are_copied_next_to_the_runbook_and_shown_in_the_preview() {
         let dir = tempfile::tempdir().unwrap();

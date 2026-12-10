@@ -112,6 +112,17 @@ fn a_part_may_include_another_part_relative_to_itself() {
     let dump = rb.step(&"dump".into()).unwrap();
     assert_eq!(dump.parent.as_ref().map(|p| p.as_str()), Some("export"));
     assert_eq!(joined.parts.len(), 2);
+    // Each step is said to come from the file it is written in.
+    let from = |id: &str| {
+        joined
+            .origin
+            .iter()
+            .find(|(s, _)| s == id)
+            .map(|(_, f)| f.as_str())
+    };
+    assert_eq!(from("export"), Some("parts/day1.md"));
+    assert_eq!(from("dump"), Some("parts/export.md"));
+    assert_eq!(from("day1"), None);
 }
 
 #[test]

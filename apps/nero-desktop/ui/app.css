@@ -733,3 +733,7 @@ body.resizing-rows { cursor: row-resize; user-select: none; }
 .ed-part-note code { font-family: var(--font-mono); font-size: 12.5px; }
 .link-note { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
 .btn-inline { padding: 2px 8px; font-size: 13.5px; }
+.ed-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.ed-tab { background: none; border: 1px solid transparent; border-radius: 6px 6px 0 0; padding: 6px 12px; font: inherit; font-family: var(--font-mono); font-size: 13px; color: var(--muted); cursor: pointer; }
+.ed-tab[aria-selected="true"] { color: var(--text); border-color: var(--line); border-bottom-color: var(--bg); background: var(--surface); }
+.ed-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

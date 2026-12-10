@@ -15,10 +15,13 @@
   }
 
   // ---- state ----------------------------------------------------------------------------
+  // A window opened on one run (a linked runbook's child run) starts on it.
+  const OPENED = new URLSearchParams(location.search);
   const S = {
     identity: null,
     runs: [],
-    runId: null,
+    runId: OPENED.get('run'),
+    parentOf: OPENED.get('run') && OPENED.get('parent') ? { [OPENED.get('run')]: { run: OPENED.get('parent'), title: null } } : {},
     view: null,
     loadError: null,
     picked: null, // step id the operator clicked; null follows the engine's suggestion
@@ -163,9 +166,19 @@
       const view = await call(command, { run: parent, step: step.id });
       S.busy = false;
       if (command === 'start_child') {
-        S.parentOf = Object.assign(S.parentOf || {}, { [view.run_id]: { run: parent, step: step.id, title: S.view.title } });
-        await selectRun(view.run_id);
-        S.banner = { kind: 'status', text: 'Started "' + view.title + '" for step ' + step.number + ' of "' + S.parentOf[view.run_id].title + '". When it is over, go back and close that step with its result.' };
+        S.parentOf = Object.assign(S.parentOf || {}, { [view.run_id]: { run: parent, title: S.view.title } });
+        // In the app the child run opens in a window of its own, beside its parent; where no
+        // window can open (the browser preview), it opens here.
+        let own = false;
+        try { await call('open_run_window', { run: view.run_id, parent }); own = true; } catch (_) { own = false; }
+        if (own) {
+          await refresh();
+          S.banner = { kind: 'status', text: 'Started "' + view.title + '" in its own window. When it is over, close step ' + step.number + ' here with its result.' };
+          render();
+        } else {
+          await selectRun(view.run_id);
+          S.banner = { kind: 'status', text: 'Started "' + view.title + '" for step ' + step.number + ' of "' + S.parentOf[view.run_id].title + '". When it is over, go back and close that step with its result.' };
+        }
       } else {
         S.view = view;
         render({ animate: step.id, refocus: true });
@@ -781,7 +794,8 @@
     if (step.agent) facts.push('an AI agent may run it');
     const parent = (S.parentOf || {})[view.run_id];
     if (parent) {
-      main.append(h('p', { class: 'link-note' }, 'This run does a step of "' + parent.title + '". ',
+      const title = parent.title || ((S.runs || []).find((r) => r.run_id === parent.run) || {}).title || 'another run';
+      main.append(h('p', { class: 'link-note' }, 'This run does a step of "' + title + '". ',
         h('button', { type: 'button', class: 'btn btn-quiet btn-inline', text: 'Back to that run', onclick: () => selectRun(parent.run) })));
     }
     const nav = stepNav(view, step);
@@ -1190,7 +1204,7 @@
     S.busy = true;
     try {
       const view = await call('editor_load', { runbook: item.id });
-      S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0, previews: new Set(view.editable ? [] : (view.doc ? view.doc.steps.map((s) => s.def.id) : [])), previewTimers: {} };
+      S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0, previews: new Set(view.editable ? [] : (view.doc ? view.doc.steps.map((s) => s.def.id) : [])), previewTimers: {}, part: null, partText: null, partDirty: false };
       S.screen = 'editor';
       S.banner = null;
     } catch (e) {
@@ -1284,6 +1298,54 @@
     const id = S.editor.view.item.id;
     S.editor = null;
     await openEditor({ id });
+  }
+
+  // ---- part files: a runbook split with `include:` opens each file in its own tab.
+  function renderPartTabs(E) {
+    const v = E.view;
+    if (!v.parts || !v.parts.length) return null;
+    const tab = (label, path) => h('button', { type: 'button', role: 'tab', class: 'ed-tab', 'aria-selected': String((E.part || null) === path), 'data-fk': 'tab:' + (path || 'main'), text: label,
+      onclick: async () => {
+        if (E.status === 'unsaved' && !E.part) await flushSave();
+        if (E.part && E.partDirty && !confirm('Leave ' + E.part + ' without saving your changes?')) return;
+        E.part = path; E.partText = null; E.partDirty = false; E.error = null; render({ keepFocus: 'tab:' + (path || 'main') });
+      } });
+    return h('div', { class: 'ed-tabs', role: 'tablist', 'aria-label': 'Files of this runbook' },
+      tab(v.item.file.split('/').pop(), null), v.parts.map((p) => tab(p.path, p.path)));
+  }
+
+  function renderPart(E, part, ro) {
+    if (E.partText === null || E.partText === undefined) E.partText = part.text;
+    const steps = (E.view.origin || []).filter((o) => o.file === part.path).map((o) => o.step);
+    return h('div', { class: 'ed-source' },
+      h('p', { class: 'hint', text: steps.length
+        ? 'Steps written in this file: ' + steps.join(', ') + '. Headings start at ## for the sub-steps of the group that includes it.'
+        : 'This file holds no steps of its own yet. Write them with ## headings.' }),
+      h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Source of ' + part.path, 'data-fk': 'part-source', spellcheck: 'false', readonly: ro || null, value: E.partText,
+        oninput: (e) => { E.partText = e.target.value; E.partDirty = true; E.status = 'unsaved'; renderSaveState(); } }),
+      ro ? null : h('div', { class: 'ed-source-tools' }, h('button', { type: 'button', class: 'btn btn-primary', text: 'Save ' + part.path, onclick: () => savePart(part) }),
+        h('p', { class: 'hint', text: 'The whole runbook is checked again with this file.' })),
+      E.error ? h('p', { class: 'error', role: 'alert', text: E.error }) : null);
+  }
+
+  async function savePart(part) {
+    const E = S.editor;
+    E.saving = true;
+    renderSaveState();
+    try {
+      const view = await call('editor_save_part', { runbook: E.view.item.id, path: part.path, text: E.partText, base: part.base });
+      E.view = view;
+      E.source = view.source;
+      if (view.doc) E.doc = JSON.parse(JSON.stringify(view.doc));
+      E.partText = null; E.partDirty = false;
+      E.status = 'saved';
+      E.error = view.problems.length ? 'Saved. The runbook still has problems: ' + view.problems.join(' ') : null;
+    } catch (e) {
+      E.status = 'error';
+      E.error = e.message;
+    }
+    E.saving = false;
+    render();
   }
 
   async function saveSource() {
@@ -1562,7 +1624,10 @@
       ? h('div', { class: 'ed-col ed-col-right ed-group-note' },
         h('p', { text: 'A group is never run itself: it passes when all its sub-steps pass.' }),
         s.include ? h('p', { class: 'ed-part-note' }, 'Its sub-steps are in another file: ', h('code', { text: s.include }),
-          '. Edit that file to change them; a run records them as they are when it starts.') : null,
+          '. A run records them as they are when it starts. ',
+          (S.editor.view.parts || []).some((p) => p.path.endsWith(s.include.replace(/^\.\//, '')))
+            ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline', text: 'Open that file', onclick: () => { const p = S.editor.view.parts.find((x) => x.path.endsWith(s.include.replace(/^\.\//, ''))); S.editor.part = p.path; S.editor.partText = null; render(); } })
+            : null) : null,
         h('div', { class: 'ed-field ed-planned' },
           h('label', { for: 'ed-' + key('planned'), text: 'Planned for (optional)' }),
           h('input', { type: 'date', id: 'ed-' + key('planned'), 'data-fk': key('planned'), value: d.planned || '', readonly: ro || null,
@@ -1626,13 +1691,19 @@
         h('button', { type: 'button', id: 'ed-undo', class: 'btn btn-quiet', text: 'Undo', title: 'Ctrl+Z', disabled: !E.undo.length || ro || null, onclick: () => undoRedo('undo', 'redo') }),
         h('button', { type: 'button', id: 'ed-redo', class: 'btn btn-quiet', text: 'Redo', title: 'Ctrl+Y', disabled: !E.redo.length || ro || null, onclick: () => undoRedo('redo', 'undo') }),
         h('div', { class: 'ed-mode', role: 'group', 'aria-label': 'View' },
-          h('button', { type: 'button', class: 'btn ' + (E.mode === 'blocks' ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'blocks'), disabled: !doc || null, text: 'Blocks', onclick: () => { E.mode = 'blocks'; render(); } }),
-          h('button', { type: 'button', class: 'btn ' + (E.mode === 'source' ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'source'), text: v.markdown ? 'Markdown' : 'YAML', onclick: async () => { if (E.status === 'unsaved') await flushSave(); E.mode = 'source'; render(); } }))));
+          h('button', { type: 'button', class: 'btn ' + (E.mode === 'blocks' && !E.part ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'blocks' && !E.part), disabled: !doc || null, text: 'Blocks', onclick: () => { E.mode = 'blocks'; E.part = null; render(); } }),
+          h('button', { type: 'button', class: 'btn ' + (E.mode === 'source' && !E.part ? 'btn-primary' : 'btn-outline'), 'aria-pressed': String(E.mode === 'source' && !E.part), text: v.markdown ? 'Markdown' : 'YAML', onclick: async () => { if (E.status === 'unsaved' && !E.part) await flushSave(); E.mode = 'source'; E.part = null; render(); } }))));
     const notice = ro ? h('p', { class: 'ed-readonly' }, v.item.stage === 'retired' ? 'This runbook is retired and kept as it was.' : 'This revision is in use, so it is not changed in place. ',
       v.item.actions.includes('edit') ? h('button', { type: 'button', class: 'btn btn-outline', text: 'Make changes in a new draft', onclick: () => libraryCall('library_act', { runbook: v.item.id, action: 'edit' }, () => reloadEditor()) }) : null) : null;
 
+    const tabs = renderPartTabs(E);
+    if (E.part) {
+      const part = v.parts.find((p) => p.path === E.part);
+      if (part) return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice, renderPart(E, part, ro));
+      E.part = null;
+    }
     if (E.mode === 'source' || !doc) {
-      return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, notice,
+      return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,
         h('div', { class: 'ed-source' },
           !doc ? h('p', { class: 'error', role: 'alert', text: 'The blocks view cannot show this file: ' + (v.problems[0] || 'it is not a runbook') + '. Fix it here, then save.' }) : null,
           h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Runbook source', 'data-fk': 'source', spellcheck: 'false', readonly: ro || null, value: E.source, oninput: (e) => { E.source = e.target.value; E.status = 'unsaved'; renderSaveState(); } }),
@@ -1654,7 +1725,7 @@
       cards.push(renderStepCard(doc, i, nums));
     });
     cards.push(addBetween(doc, doc.steps.length, 0));
-    return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, notice,
+    return h('section', { class: 'editor', 'aria-label': 'Runbook editor' }, top, tabs, notice,
       h('div', { class: 'ed-body' }, renderOutline(doc, nums), h('div', { class: 'ed-canvas' }, head, cards)));
   }
 
@@ -1663,7 +1734,7 @@
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
-    if (k === 's') { e.preventDefault(); if (S.editor.mode === 'source') saveSource(); else flushSave(); }
+    if (k === 's') { e.preventDefault(); const E = S.editor; const p = E.part && E.view.parts.find((x) => x.path === E.part); if (p) savePart(p); else if (E.mode === 'source') saveSource(); else flushSave(); }
     else if (k === 'z' && !e.shiftKey && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('undo', 'redo'); }
     else if ((k === 'y' || (k === 'z' && e.shiftKey)) && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('redo', 'undo'); }
     else if (k === 'e') { e.preventDefault(); S.editor.mode = S.editor.mode === 'blocks' && S.editor.doc ? 'source' : 'blocks'; if (!S.editor.doc) S.editor.mode = 'source'; render(); }
