@@ -452,7 +452,10 @@ mod tests {
         let s = Session::open(&root, &dir.path().join("home"))
             .await
             .unwrap();
-        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let item = s
+            .library_new(&root.join("r.md"), "Restart", None)
+            .await
+            .unwrap();
 
         let view = s.editor_load(&item.id).await.unwrap();
         assert!(view.editable && view.markdown && view.problems.is_empty());
@@ -511,7 +514,10 @@ mod tests {
         let s = Session::open(&root, &dir.path().join("home"))
             .await
             .unwrap();
-        let item = s.library_new(&root.join("r.md"), "Split").await.unwrap();
+        let item = s
+            .library_new(&root.join("r.md"), "Split", None)
+            .await
+            .unwrap();
         let view = s.editor_load(&item.id).await.unwrap();
         let main = format!(
             "{}\n## Day one {{#day1}}\n\n```nero\nkind: group\ninclude: parts/day1.md\n```\n",
@@ -571,7 +577,10 @@ mod tests {
         let s = Session::open(&root, &dir.path().join("home"))
             .await
             .unwrap();
-        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let item = s
+            .library_new(&root.join("r.md"), "Restart", None)
+            .await
+            .unwrap();
         let view = s.editor_load(&item.id).await.unwrap();
         let mut doc = view.doc.clone().unwrap();
         assert!(doc.design.is_none());
@@ -606,7 +615,10 @@ mod tests {
         let s = Session::open(&root, &dir.path().join("home"))
             .await
             .unwrap();
-        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let item = s
+            .library_new(&root.join("r.md"), "Restart", None)
+            .await
+            .unwrap();
         let view = s.editor_load(&item.id).await.unwrap();
         let on_disk = std::fs::read_to_string(root.join("r.md")).unwrap();
 
@@ -652,7 +664,10 @@ mod tests {
         let s = Session::open(&root, &dir.path().join("home"))
             .await
             .unwrap();
-        let item = s.library_new(&root.join("r.md"), "Restart").await.unwrap();
+        let item = s
+            .library_new(&root.join("r.md"), "Restart", None)
+            .await
+            .unwrap();
         let picture = dir.path().join("Network Diagram.PNG");
         std::fs::write(&picture, b"not really a png").unwrap();
 

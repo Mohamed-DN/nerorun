@@ -605,3 +605,30 @@ suite. If it fails again, capture the `Err` text before changing anything.
 - **CLI.** `nero checkpoint sign|witness|keep`. `nero run verify` lists the checkpoints and fails
   on one that does not hold.
 - **Not done.** No cockpit UI for checkpoints yet, and checkpoints do not travel with sync.
+
+## 2026-12-11 Runbook templates and the Darknero look
+
+- **Templates.** 30 starting runbooks in `crates/nero-workspace/templates/`, in six categories:
+  databases, Linux servers, containers and virtualization, incidents and security, releases and
+  changes, recovery and access. Every one is synthetic (example hosts, no real names) and passes
+  `nero validate`.
+  - `templates.rs` builds them into the binary. `all`, `find` and `instantiate` give a copy a new
+    id and title and replace its `# Title` heading.
+  - `library_new_from(key, file, title, template)` creates a runbook from a template. The error
+    for an unknown name is `NoTemplate`, and no file is written.
+- **CLI.** `nero library templates` lists the templates. `nero library new <file> <title>
+  --template <slug>` creates a runbook from one.
+- **Cockpit.**
+  - The library has a template gallery: categories, search, cards with the step count, and a
+    name that follows the template until it is changed. The new runbook opens in the editor.
+  - There is a new Tauri command, `library_templates`. `library_new` takes an optional
+    `template`.
+- **Look (Darknero).** Darknero is the new default theme. It is near black with 1 px hairlines,
+  cyan for proof and amber for attention.
+  - Corners are square through `--radius`. Labels are mono capitals, the title font is
+    condensed, and tabs and the status bar work as in an editor.
+  - A saved choice older than this change is moved to Darknero once (`v: 2` in `nerorun.look`).
+  - `docs/design/ui-direction.md` records the new rules.
+- **Not done.** The three typefaces (IBM Plex Sans, JetBrains Mono, Big Shoulders Display, all
+  OFL) are not bundled yet. Until they are, the font stacks fall back to Segoe UI, Cascadia Mono
+  and Bahnschrift.

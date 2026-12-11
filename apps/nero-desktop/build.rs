@@ -25,6 +25,7 @@ fn main() {
         "library",
         "library_open_file",
         "library_new",
+        "library_templates",
         "library_act",
         "library_start",
         "library_open_in_editor",

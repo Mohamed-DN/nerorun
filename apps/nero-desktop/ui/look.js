@@ -28,6 +28,7 @@
   // Built into the stylesheet (data-theme); their colours are read from it.
   const BUILT_IN = [
     { id: 'system', name: 'Match the system' },
+    { id: 'darknero', name: 'Darknero', dark: true },
     { id: 'film', name: 'Film', dark: false },
     { id: 'night', name: 'Night', dark: true },
     { id: 'contrast', name: 'High contrast', dark: false },
@@ -48,7 +49,8 @@
   const DERIVED = ['--bg', '--surface', '--field', '--text', '--text-2', '--muted', '--line', '--line-strong', '--future', '--neutral-tint',
     '--code-bg', '--code-text', '--code-line', '--dark-btn', '--on-dark-btn'];
 
-  const blank = () => ({ theme: 'system', accent: null, signal: null, custom: [] });
+  // v2 (2026-12-11): Darknero became the default look; a choice saved before it is moved to it once.
+  const blank = () => ({ v: 2, theme: 'darknero', accent: null, signal: null, custom: [] });
   let look = load();
   let report = {};
   let checks = [];
@@ -58,9 +60,11 @@
   }
   function load() {
     try {
-      const saved = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}'));
+      const stored = JSON.parse(localStorage.getItem(KEY) || '{}');
+      const saved = Object.assign(blank(), stored);
       saved.custom = Array.isArray(saved.custom) ? saved.custom.filter((t) => t && t.id && validColours(t.c)) : [];
-      if (!findTheme(saved.theme, saved.custom)) saved.theme = 'system';
+      if (stored.v !== 2 || !findTheme(saved.theme, saved.custom)) saved.theme = 'darknero';
+      saved.v = 2;
       for (const role of ROLES) if (!HEX.test(saved[role] || '')) saved[role] = null;
       return saved;
     } catch (_) {

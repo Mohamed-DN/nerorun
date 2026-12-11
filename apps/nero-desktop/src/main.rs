@@ -246,6 +246,12 @@ fn picked(path: Option<tauri_plugin_dialog::FilePath>) -> Result<Option<PathBuf>
         .transpose()
 }
 
+/// The ready-made runbooks a new one can start from.
+#[tauri::command]
+fn library_templates() -> Vec<library::TemplateItem> {
+    library::templates()
+}
+
 #[tauri::command]
 async fn library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, String> {
     state.current()?.library().await
@@ -350,6 +356,7 @@ async fn library_new(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     title: String,
+    template: Option<String>,
 ) -> Result<Option<LibraryItem>, String> {
     let session = state.current()?;
     let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
@@ -369,7 +376,10 @@ async fn library_new(
     else {
         return Ok(None);
     };
-    session.library_new(&file, &title).await.map(Some)
+    session
+        .library_new(&file, &title, template.as_deref())
+        .await
+        .map(Some)
 }
 
 #[tauri::command]
@@ -567,6 +577,7 @@ fn main() {
             library,
             library_open_file,
             library_new,
+            library_templates,
             library_act,
             library_start,
             library_open_in_editor,

@@ -452,6 +452,26 @@
     const lib = $('library-toggle');
     lib.setAttribute('aria-pressed', String(onLibrary()));
     lib.textContent = S.screen === 'editor' ? 'Runbooks' : onLibrary() && S.runs.length ? 'Back to the run' : 'Runbooks';
+    renderStatusbar();
+  }
+
+  // One line at the foot of the window, as in an editor: where the work is and what holds.
+  function renderStatusbar() {
+    const bar = $('statusbar');
+    if (!bar) return;
+    const cell = (cls, ...kids) => h('span', { class: cls || '' }, ...kids);
+    const parts = [];
+    parts.push(cell('', S.identity ? 'Workspace ' + S.identity.workspace : 'No workspace'));
+    if (S.screen === 'editor' && S.editor) parts.push(cell('sb-grow', 'Editing a runbook'));
+    else if (onLibrary()) parts.push(cell('sb-grow', (S.library || []).length + ' runbooks in the library'));
+    else if (S.view) {
+      const step = S.view.steps.find((s) => s.id === S.picked) || S.view.steps[S.view.focus];
+      parts.push(cell('sb-grow', S.view.title + ', revision ' + S.view.revision + (step ? '  /  ' + step.title : '')));
+      parts.push(cell('sb-hide-narrow', S.view.counts));
+      parts.push(cell(S.view.verified ? 'sb-ok' : 'sb-warn', h('span', { class: 'sb-dot', 'aria-hidden': 'true' }), S.view.verified ? 'History verified' : 'History does not verify'));
+    } else parts.push(cell('sb-grow', S.loadError ? 'The run could not be loaded' : ''));
+    if (S.identity) parts.push(cell('sb-hide-narrow', 'Device ' + S.identity.short));
+    bar.replaceChildren(...parts);
   }
 
   function renderBanner() {
@@ -1353,11 +1373,76 @@
       render({ focusField: 'lib:new-title' });
       return;
     }
-    libraryCall('library_new', { title }, (item) => {
+    const template = S.template || null;
+    libraryCall('library_new', { title, template }, (item) => {
       if (!item) return; // the Save dialog was cancelled
       delete S.fields['lib:new-title'];
-      S.banner = { kind: 'status', text: 'Created "' + item.title + '" in ' + item.file + '. It opens in preparation: edit the file, then publish it.' };
+      const from = template ? (S.templates || []).find((t) => t.slug === template) : null;
+      S.template = null;
+      S.tplOpen = false;
+      S.banner = { kind: 'status', text: 'Created "' + item.title + '" in ' + item.file + (from ? ', from the template "' + from.title + '"' : '') + '. It opens in preparation: change what does not fit, then publish it.' };
+      openEditor(item);
     });
+  }
+
+  // The starting templates, asked for once. The list is built into the app, so it does not change.
+  function loadTemplates() {
+    if (S.templates || S.templatesAsked) return;
+    S.templatesAsked = true;
+    call('library_templates').then((list) => { S.templates = list || []; render({ keepFocus: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null }); },
+      () => { S.templates = []; });
+  }
+
+  function pickTemplate(t) {
+    const before = (S.templates || []).find((x) => x.slug === S.template);
+    const typed = field('lib:new-title');
+    S.template = t ? t.slug : null;
+    // The name follows the template until the operator writes their own.
+    if (!typed || (before && typed === before.title)) S.fields['lib:new-title'] = t ? t.title : '';
+    S.errors.libNew = null;
+    render({ focusField: 'lib:new-title' });
+  }
+
+  function renderTemplates() {
+    loadTemplates();
+    const all = S.templates || [];
+    const cats = [];
+    for (const t of all) if (!cats.includes(t.category)) cats.push(t.category);
+    const cat = cats.includes(S.tplCat) ? S.tplCat : null;
+    const q = field('lib:tpl-q').toLowerCase();
+    const match = (t) => !q || (t.title + ' ' + t.summary + ' ' + t.category + ' ' + t.slug).toLowerCase().includes(q);
+    const shown = all.filter((t) => (!cat || t.category === cat) && match(t));
+    const catButton = (name, value, n) => h('button', { type: 'button', class: 'tpl-cat', 'aria-pressed': String(cat === value), 'data-fk': 'tpl:cat:' + (value || 'all'),
+      onclick: () => { S.tplCat = value; render({ keepFocus: 'tpl:cat:' + (value || 'all') }); } },
+    h('span', { text: name }), h('span', { class: 'n', text: String(n) }));
+    const side = h('div', { class: 'tpl-side', role: 'group', 'aria-label': 'Template categories' },
+      h('input', { type: 'search', class: 'tpl-search', 'data-fk': 'lib:tpl-q', 'aria-label': 'Search the templates', placeholder: 'Search templates',
+        value: S.fields['lib:tpl-q'] || '', oninput: (e) => { S.fields['lib:tpl-q'] = e.target.value; render({ keepFocus: 'lib:tpl-q' }); } }),
+      catButton('All templates', null, all.filter(match).length),
+      cats.map((c) => catButton(c, c, all.filter((t) => t.category === c && match(t)).length)));
+    const card = (t) => h('button', { type: 'button', class: 'tpl-card', 'aria-pressed': String(S.template === t.slug), 'data-fk': 'tpl:' + t.slug, onclick: () => pickTemplate(t) },
+      h('span', { class: 'k', text: t.category + ' / ' + t.steps + ' steps' }),
+      h('span', { class: 't', text: t.title }),
+      h('span', { class: 's', text: t.summary.replace(/`/g, '') }));
+    const blank = h('button', { type: 'button', class: 'tpl-card tpl-blank', 'aria-pressed': String(!S.template), 'data-fk': 'tpl:blank', onclick: () => pickTemplate(null) },
+      h('span', { class: 'k', text: 'Empty / 3 steps' }),
+      h('span', { class: 't', text: 'Blank runbook' }),
+      h('span', { class: 's', text: 'Three example steps to replace: a manual check, a command and a gate.' }));
+    const picked = all.find((t) => t.slug === S.template);
+    const foot = h('form', { class: 'tpl-foot lib-new', onsubmit: (e) => { e.preventDefault(); newRunbook(); } },
+      h('label', { for: 'lib-new-title', text: picked ? 'Name of the new runbook, from "' + picked.title + '"' : 'Name of the new runbook' }),
+      h('div', { class: 'lib-new-row' },
+        h('input', { id: 'lib-new-title', type: 'text', 'data-fk': 'lib:new-title', value: S.fields['lib:new-title'] || '', placeholder: 'Restart the payment service', oninput: (e) => { S.fields['lib:new-title'] = e.target.value; } }),
+        h('button', { type: 'submit', class: 'btn btn-primary', text: 'Create and choose where to save' })),
+      S.errors.libNew ? h('p', { class: 'error', role: 'alert', text: S.errors.libNew }) : null,
+      h('p', { class: 'hint', text: picked
+        ? 'The copy gets its own id and your name; every step, check and rollback of the template is yours to change. You pick the folder and file in the next window.'
+        : 'You pick the folder and file name in the next window.' }));
+    const grid = S.templates === undefined || S.templates === null
+      ? h('p', { class: 'tpl-empty', text: 'Loading the templates...' })
+      : h('div', { class: 'tpl-grid' }, q || cat ? null : blank, shown.map(card),
+        !shown.length ? h('p', { class: 'tpl-empty', text: 'No template matches "' + field('lib:tpl-q') + '".' }) : null);
+    return h('section', { class: 'tpl', 'aria-label': 'Start a new runbook' }, side, h('div', { class: 'tpl-main' }, grid, foot));
   }
 
   function addFile() {
@@ -1448,21 +1533,20 @@
     const intro = items.length
       ? 'Prepare a runbook, publish it, then start runs from it. Runs always use the published revision, never a draft.'
       : 'Your runbooks live here. Write a new one from a starting template, or add a YAML or Markdown file you already have.';
-    const create = h('form', { class: 'lib-new', onsubmit: (e) => { e.preventDefault(); newRunbook(); } },
-      h('label', { for: 'lib-new-title', text: 'New runbook' }),
-      h('div', { class: 'lib-new-row' },
-        h('input', { id: 'lib-new-title', type: 'text', 'data-fk': 'lib:new-title', value: S.fields['lib:new-title'] || '', placeholder: 'Restart the payment service', oninput: (e) => { S.fields['lib:new-title'] = e.target.value; } }),
-        h('button', { type: 'submit', class: 'btn btn-primary', text: 'Create and choose where to save' })),
-      S.errors.libNew ? h('p', { class: 'error', role: 'alert', text: S.errors.libNew }) : null,
-      h('p', { class: 'hint', text: 'You pick the folder and file name in the next window. The file starts with three example steps to change.' }));
+    // With no runbook yet the templates are the first thing shown; afterwards they open on demand.
+    const galleryOpen = !items.length || S.tplOpen;
     const other = h('div', { class: 'lib-other' },
+      items.length ? h('button', { type: 'button', class: 'btn ' + (galleryOpen ? 'btn-outline' : 'btn-primary'), 'data-fk': 'lib:tpl-toggle', 'aria-expanded': String(galleryOpen),
+        text: galleryOpen ? 'Close the templates' : 'New runbook',
+        onclick: () => { S.tplOpen = !galleryOpen; render({ focusField: S.tplOpen ? 'lib:tpl-q' : 'lib:tpl-toggle' }); } }) : null,
       h('button', { type: 'button', class: 'btn btn-outline', text: 'Add a file you already have', onclick: addFile }),
       h('button', { type: 'button', class: 'btn btn-outline', text: 'Import a runbook written as text', title: 'Parts between ==== lines and numbered sections between ---- lines become groups and steps', onclick: importText }),
       h('button', { type: 'button', class: 'btn btn-quiet', text: 'Open another workspace folder', onclick: chooseFolder }));
     return h('section', { class: 'library', 'aria-labelledby': 'library-h' },
       h('div', { class: 'lib-top' },
         h('div', {}, h('h1', { id: 'library-h', text: 'Runbooks' }), h('p', { class: 'muted', text: intro })),
-        h('div', { class: 'lib-tools' }, create, other)),
+        other),
+      galleryOpen ? renderTemplates() : null,
       items.length ? h('ul', { class: 'lib-list' }, items.map(renderLibraryItem)) : null,
       S.identity ? h('p', { class: 'hint lib-where', text: 'Workspace: ' + S.identity.workspace }) : null);
   }

@@ -27,6 +27,7 @@
     "allow-library",
     "allow-library-open-file",
     "allow-library-new",
+    "allow-library-templates",
     "allow-library-act",
     "allow-library-start",
     "allow-library-open-in-editor",

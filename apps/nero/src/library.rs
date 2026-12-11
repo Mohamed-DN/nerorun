@@ -54,6 +54,17 @@ fn describe(event: &LifecycleEvent) -> String {
 }
 
 pub async fn run(cmd: LibraryCmd) -> Result<()> {
+    if let LibraryCmd::Templates = cmd {
+        let mut category = "";
+        for t in nero_workspace::templates::all() {
+            if t.category != category {
+                category = t.category;
+                println!("\n{category}");
+            }
+            println!("  {:<30} {:>2} steps  {}", t.slug, t.steps, t.title);
+        }
+        return Ok(());
+    }
     let ws = workspace().await?;
     let key = || identity::load(&home()?).map_err(miette::Report::from);
     let entry = match cmd {
@@ -80,7 +91,12 @@ pub async fn run(cmd: LibraryCmd) -> Result<()> {
         }
         LibraryCmd::Show { runbook } => ws.library_entry(runbook)?,
         LibraryCmd::Add { file } => ws.library_add(&key()?, &file)?,
-        LibraryCmd::New { file, title } => ws.library_new(&key()?, &file, &title)?,
+        LibraryCmd::New {
+            file,
+            title,
+            template,
+        } => ws.library_new_from(&key()?, &file, &title, template.as_deref())?,
+        LibraryCmd::Templates => unreachable!("handled above"),
         LibraryCmd::Submit { runbook, approvers } => {
             ws.library_submit_draft(&key()?, runbook, approvers)?
         }

@@ -30,8 +30,16 @@ enum LibraryCmd {
     List,
     /// Add an existing runbook file (YAML or Markdown) as a draft.
     Add { file: PathBuf },
-    /// Write a new Markdown runbook from the starting template and add it as a draft.
-    New { file: PathBuf, title: String },
+    /// Write a new Markdown runbook and add it as a draft: from a ready-made template
+    /// (`--template`, see `templates`), or from a blank one with three steps.
+    New {
+        file: PathBuf,
+        title: String,
+        #[arg(long)]
+        template: Option<String>,
+    },
+    /// List the ready-made runbooks a new one can start from.
+    Templates,
     /// Show one runbook's stage, published revision and signed history.
     Show { runbook: RunbookId },
     /// Submit the draft file, as it is now, for review by the given devices.

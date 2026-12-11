@@ -1,4 +1,10 @@
-# UI direction (draft, 2026-12-09, themes 2026-12-10)
+# UI direction (draft, 2026-12-09, themes 2026-12-10, Darknero 2026-12-11)
+
+> **2026-12-11: Darknero.** The owner asked for a squared, technical look, taken from the style of
+> their own site and from code editors (VSCodium, Notepad++), because the rounded cards read as
+> generated. Darknero is now the default theme and the shape rules changed for every theme:
+> square corners, 1 px hairlines, mono capital labels, a condensed display face for the few big
+> titles, an editor status bar. The tokens below still name the light Film theme, which stays.
 
 First screen designed: the **run cockpit**, the place where a runbook is executed. Everything
 else (editor, knowledge graph, AI chat) will inherit its tokens.
@@ -45,7 +51,8 @@ swaps values; components never name a hex.
 
 | Theme | Ground / ink / proof | For |
 |---|---|---|
-| Film (default light) | `#E9EDEA` / `#18202B` / `#2448B8` | Daylight desks |
+| Darknero (default) | `#030508` / `#F1F4F2` / `#5FF0EA`, attention `#FFC27A` | The default: near black, hairlines, cyan |
+| Film (light) | `#E9EDEA` / `#18202B` / `#2448B8` | Daylight desks |
 | Night | `#121820` / `#E4EAE6` / `#7F9CFF` | Control rooms, late cutovers |
 | High contrast | `#FFFFFF` / `#000000` / `#0033CC` | Low vision, projectors, bright sun |
 | Match the system | Film or Night, following the OS | Default choice |
@@ -59,12 +66,19 @@ colour is too faint for step marks (below 3:1). Choices stay on the device and n
 States differ by **shape and lightness**, not hue alone: filled circle = passed, diamond = gate,
 ring with dot = running, hollow ring = pending. Device authors: circle (you) vs square (others).
 
-Type: **Geologica** (UI and headings, weights 400/500/600) and **Martian Mono** only for real code:
-commands, rollback statements, hashes. No monospace for labels.
+Type, three roles, each a token: `--font-ui` **IBM Plex Sans** for sentences, `--font-mono`
+**JetBrains Mono** for code, hashes, buttons and the small labels, `--font-display`
+**Big Shoulders Display** (condensed, capitals) for the screen title and the current step only.
+Until the faces are bundled the stacks fall back to Segoe UI, Cascadia Mono and Bahnschrift.
+
+Shape: `--radius: 0` on everything; only status dots stay round, because roundness there is
+meaning. Lines are 1 px (`--hair`). The selected thing is marked by a 2 px accent line on one
+edge (left for list rows, top for tabs and template cards), never by a filled pill.
 
 ## Rules
 
-- Sentence case everywhere; no all-caps labels, no eyebrow labels above headings.
+- Sentences in sentence case. Small labels (column names, section names, metadata, step kind) are
+  mono capitals tracked 0.14em: they are signposts, not prose. Buttons are mono, sentence case.
 - Numbers on steps only because steps are a real sequence.
 - The words describe the operator's world: "Mark passed", "Signed history", "If it goes wrong" —
   never "event", "payload", "chain" on screen.
@@ -87,11 +101,12 @@ Checked against three public design skills that list the tells of generated inte
 code. This is an operating tool, so the "operate" rules apply: scanability and precision before
 expression.
 
-- Every colour and font through a token; one theme block per theme.
-- No gradients as decoration, no gradient text, no glow, no `rounded-2xl shadow-lg` everywhere:
-  hairlines and spacing separate things, one radius per nesting level (20 / 12 / 10).
+- Every colour, font and the radius through a token; one theme block per theme.
+- No gradients as decoration, no gradient text, no glow, no `rounded-2xl shadow-lg` anywhere:
+  hairlines and spacing separate things, corners are square.
+- Tiles that sit side by side share their dividers (one line between two tiles, never two).
 - No cards inside cards, no icon tiles above headings, no emoji as icons.
-- No eyebrow labels, no tracked capitals, no monospace for labels (only for real code and hashes).
+- Tracked capitals only for the mono labels described above, never for sentences.
 - No invented numbers: every figure on screen comes from the run.
 - One primary button style; labels are verb + object ("Mark passed", "Export evidence pack").
 - One action appears once: export lives with the signed history, not also in the header.

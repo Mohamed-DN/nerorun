@@ -6,6 +6,71 @@
   'use strict';
   if (window.__TAURI__) return;
 
+  // The starting templates, as `nero library templates` lists them (generated from
+  // crates/nero-workspace/templates).
+  const TEMPLATES = [
+    { slug: 'postgres-major-upgrade', category: 'Databases', title: 'PostgreSQL major version upgrade', steps: 9,
+      summary: 'An in-place upgrade with `pg_upgrade --link` on one host. Downtime lasts from the stop of the old cluster to the start of the new one, usually minutes. Read the whole runbook before the window.' },
+    { slug: 'postgres-restore-drill', category: 'Databases', title: 'PostgreSQL restore drill', steps: 6,
+      summary: 'Proves a backup can be restored, and measures how long it takes. Runs on a scratch host, never on production. Record the times: they are the real recovery time.' },
+    { slug: 'postgres-switchover', category: 'Databases', title: 'PostgreSQL planned switchover (Patroni)', steps: 6,
+      summary: 'Moves the leader role to a replica in a controlled way, for maintenance of the current leader. Writes pause for a few seconds.' },
+    { slug: 'oracle-dataguard-switchover', category: 'Databases', title: 'Oracle Data Guard switchover', steps: 6,
+      summary: 'Swaps the primary and standby roles with the broker. Planned, no data loss. The application reconnects through a role-based service.' },
+    { slug: 'oracle-rman-restore-drill', category: 'Databases', title: 'Oracle RMAN restore drill', steps: 6,
+      summary: 'Restores the newest backup on a test instance to prove it works and to measure the time it takes. Never point this at the production instance.' },
+    { slug: 'mysql-replica-rebuild', category: 'Databases', title: 'MySQL replica rebuild', steps: 4,
+      summary: 'Rebuilds a broken replica from a fresh copy of the source with the clone plugin.' },
+    { slug: 'db-slow-query-triage', category: 'Databases', title: 'Database slow query triage', steps: 6,
+      summary: 'When users report the application is slow and the database is the suspect. Find the query, decide, act, then write down what you learned.' },
+    { slug: 'db-schema-change', category: 'Databases', title: 'Database schema change with rollback', steps: 5,
+      summary: 'A schema change applied in a window, with its rollback tested before it is needed.' },
+    { slug: 'linux-patching', category: 'Linux servers', title: 'Linux server patching', steps: 7,
+      summary: 'Monthly operating system updates for one server, with a reboot. For a fleet, run one copy of this runbook per server, or start with the least important ones.' },
+    { slug: 'disk-full-triage', category: 'Linux servers', title: 'Disk almost full', steps: 7,
+      summary: 'A full disk stops databases, logs and package managers, and can freeze virtual machines whose disks live on it. Free space first, then find out why it filled up.' },
+    { slug: 'tls-certificate-renewal', category: 'Linux servers', title: 'TLS certificate renewal', steps: 4,
+      summary: 'For a certificate that is not renewed on its own, or when automatic renewal failed.' },
+    { slug: 'ssh-key-rotation', category: 'Linux servers', title: 'SSH key rotation', steps: 5,
+      summary: 'Replaces an SSH key on every server it opens, without locking anyone out: the new key goes in first, the old one comes out only after the new one has been tried everywhere.' },
+    { slug: 'server-onboarding', category: 'Linux servers', title: 'New Linux server: first setup and hardening', steps: 10,
+      summary: 'The baseline every new server gets before it carries anything.' },
+    { slug: 'ntp-time-drift', category: 'Linux servers', title: 'Clock drift on a server', steps: 4,
+      summary: 'Wrong clocks break TLS, Kerberos, cluster leases and log timelines.' },
+    { slug: 'k8s-node-maintenance', category: 'Containers and virtualization', title: 'Kubernetes node maintenance', steps: 6,
+      summary: 'Takes one node out of the cluster for maintenance and brings it back, without stopping workloads that have enough replicas.' },
+    { slug: 'k8s-rollout-rollback', category: 'Containers and virtualization', title: 'Kubernetes deployment rollout', steps: 5,
+      summary: 'Rolls out a new image and watches it, with the way back written down before starting.' },
+    { slug: 'docker-host-upgrade', category: 'Containers and virtualization', title: 'Docker Compose stack update', steps: 5,
+      summary: 'Pulls new images for a Compose stack and restarts it, keeping the old images for a quick way back.' },
+    { slug: 'proxmox-node-maintenance', category: 'Containers and virtualization', title: 'Proxmox node maintenance', steps: 6,
+      summary: 'Updates a single Proxmox node and reboots it. On a single node the guests stop: plan the window.' },
+    { slug: 'zfs-pool-nearly-full', category: 'Containers and virtualization', title: 'ZFS pool nearly full', steps: 6,
+      summary: 'Over 90 % a ZFS pool slows down; at 100 % writes fail and virtual machines on it pause or crash.' },
+    { slug: 'incident-major', category: 'Incidents and security', title: 'Major incident response', steps: 9,
+      summary: 'For an outage that affects customers. Roles first, then mitigation, then the cause. Write as you go: the history of this run is the incident timeline.' },
+    { slug: 'service-down-triage', category: 'Incidents and security', title: 'Service down: first checks', steps: 5,
+      summary: 'The first ten minutes when a monitored service stops answering.' },
+    { slug: 'leaked-credential', category: 'Incidents and security', title: 'Leaked secret: revoke and rotate', steps: 6,
+      summary: 'A password, token or key was pasted somewhere public, committed to a repository or sent to the wrong person. Revoke first, ask questions after.' },
+    { slug: 'compromised-host', category: 'Incidents and security', title: 'Suspected compromised host', steps: 6,
+      summary: 'Contain first, keep the evidence, rebuild rather than clean.' },
+    { slug: 'release-canary', category: 'Releases and changes', title: 'Application release with canary', steps: 8,
+      summary: 'Sends a small share of traffic to the new version first, and the rest only when it holds.' },
+    { slug: 'feature-flag-rollout', category: 'Releases and changes', title: 'Feature flag rollout', steps: 5,
+      summary: 'Turns a feature on step by step, watching each step before the next.' },
+    { slug: 'dr-site-failover', category: 'Recovery and access', title: 'Disaster recovery: fail over to the second site', steps: 10,
+      summary: 'When the primary site is lost or will be for longer than the recovery time objective.' },
+    { slug: 'backup-restore-test', category: 'Recovery and access', title: 'File backup restore test', steps: 4,
+      summary: 'A backup that was never restored is a hope. Restore a sample, compare it, and write down the time.' },
+    { slug: 'access-offboarding', category: 'Recovery and access', title: 'Leaver: remove access', steps: 8,
+      summary: 'Removes every access of someone who leaves, on their last day, and hands over what they owned.' },
+    { slug: 'access-review', category: 'Recovery and access', title: 'Quarterly access review', steps: 4,
+      summary: 'Every quarter, each owner confirms who still needs access to their systems.' },
+    { slug: 'team-onboarding', category: 'Recovery and access', title: 'New team member: first week', steps: 5,
+      summary: 'Gives a new colleague the accesses and the context they need, and nothing more.' },
+  ];
+
   const RUN_ID = '0193a5f0-7a2e-7000-8000-00000000d3a1';
   const MIN = 60;
   const asApprover = new URLSearchParams(location.search).get('demo') === 'gate';
@@ -433,8 +498,10 @@
     export_pack: () => 'demo only, nothing written: evidence-' + RUN_ID + '.json',
     // The library, in memory: same item shape and stage rules as the app (src/library.rs).
     library: () => library.map(libItem),
+    library_templates: () => TEMPLATES,
     library_new: (a) => {
       if (!(a.title || '').trim()) refuse('Give the new runbook a name.');
+      if (a.template && !TEMPLATES.some((t) => t.slug === a.template)) refuse('there is no runbook template named `' + a.template + '`');
       const entry = { id: 'demo-' + (library.length + 1), title: a.title.trim(), file: 'drafts/' + a.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.md', published: null, draftOpen: true, retired: false };
       library.push(entry);
       return libItem(entry);

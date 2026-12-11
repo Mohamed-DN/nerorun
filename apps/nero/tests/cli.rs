@@ -616,3 +616,32 @@ fn a_witnessed_checkpoint_travels_in_the_pack_and_catches_a_cut_short_copy() {
         .failure()
         .stderr(predicate::str::contains("cut short"));
 }
+
+#[test]
+fn a_new_runbook_starts_from_a_listed_template() {
+    let env = Env::new();
+    let list = env.ok(&["library", "templates"]);
+    assert!(list.contains("Databases"), "{list}");
+    assert!(list.contains("postgres-major-upgrade"), "{list}");
+
+    let added = env.ok(&[
+        "library",
+        "new",
+        "upgrade.md",
+        "Upgrade the demo database",
+        "--template",
+        "postgres-major-upgrade",
+    ]);
+    assert!(added.contains("stage: draft"), "{added}");
+    let text = std::fs::read_to_string(env.path().join("upgrade.md")).unwrap();
+    assert!(
+        text.contains("title: \"Upgrade the demo database\""),
+        "{text}"
+    );
+    assert!(text.contains("pg_upgradecluster"), "{text}");
+
+    env.nero(&["library", "new", "x.md", "X", "--template", "nope"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no runbook template named"));
+}

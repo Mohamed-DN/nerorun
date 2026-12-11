@@ -10,6 +10,7 @@ pub mod identity;
 mod lessons;
 mod library;
 mod linked;
+pub mod templates;
 pub use checkpoints::{CheckpointCheck, CheckpointProblem};
 pub use files::{FileCheck, FileProblem, Kept, MAX_FILE};
 pub use lessons::{Lesson, Proposal};
@@ -70,6 +71,9 @@ pub enum Error {
     #[error("device key at {} is damaged", .0.display())]
     #[diagnostic(help("restore the file from a backup; it was not replaced"))]
     DamagedKey(PathBuf),
+    #[error("there is no runbook template named `{0}`")]
+    #[diagnostic(help("`nero library templates` lists them"))]
+    NoTemplate(String),
     #[error("cannot find a home directory for the device key")]
     #[diagnostic(help("set NERO_HOME to a folder for this device's key"))]
     NoHome,

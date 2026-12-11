@@ -10,6 +10,30 @@ use serde::Serialize;
 use crate::session::{Session, explain};
 use crate::view::{CockpitView, cockpit_view};
 
+/// A ready-made runbook the "New runbook" gallery offers.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct TemplateItem {
+    pub slug: String,
+    pub category: String,
+    pub title: String,
+    pub summary: String,
+    pub steps: usize,
+}
+
+/// Every template, in gallery order.
+pub fn templates() -> Vec<TemplateItem> {
+    nero_workspace::templates::all()
+        .iter()
+        .map(|t| TemplateItem {
+            slug: t.slug.into(),
+            category: t.category.into(),
+            title: t.title.clone(),
+            summary: t.summary.clone(),
+            steps: t.steps,
+        })
+        .collect()
+}
+
 /// One runbook as the library screen shows it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct LibraryItem {
@@ -122,8 +146,14 @@ impl Session {
         self.library_add(target).await
     }
 
-    /// Writes a new runbook from the template where the Save dialog said, and adds it.
-    pub async fn library_new(&self, file: &Path, title: &str) -> Result<LibraryItem, String> {
+    /// Writes a new runbook where the Save dialog said, from the template named `template` or the
+    /// blank one, and adds it.
+    pub async fn library_new(
+        &self,
+        file: &Path,
+        title: &str,
+        template: Option<&str>,
+    ) -> Result<LibraryItem, String> {
         let title = title.trim();
         if title.is_empty() {
             return Err("Give the new runbook a name.".into());
@@ -131,7 +161,8 @@ impl Session {
         let ws = self.workspace().await?;
         let key = ws.device_key().map_err(|e| explain(&e))?;
         Ok(item(
-            &ws.library_new(&key, file, title).map_err(|e| explain(&e))?,
+            &ws.library_new_from(&key, file, title, template)
+                .map_err(|e| explain(&e))?,
         ))
     }
 
@@ -300,11 +331,11 @@ mod tests {
         assert!(retired.actions.is_empty());
 
         let new = s
-            .library_new(&root.join("new.md"), "Restart the demo service")
+            .library_new(&root.join("new.md"), "Restart the demo service", None)
             .await
             .unwrap();
         assert_eq!(new.stage_label, "In preparation");
         assert_eq!(s.library().await.unwrap().len(), 2);
-        assert!(s.library_new(&root.join("x.md"), " ").await.is_err());
+        assert!(s.library_new(&root.join("x.md"), " ", None).await.is_err());
     }
 }

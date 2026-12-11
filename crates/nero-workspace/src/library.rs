@@ -14,7 +14,7 @@ use crate::{DIR, Error, Workspace, read_runbook, read_runbook_with_parts};
 const LIBRARY: &str = "library";
 
 /// The Markdown a new runbook starts from.
-fn template(id: RunbookId, title: &str) -> String {
+fn blank(id: RunbookId, title: &str) -> String {
     let title = title.replace(['\n', '\r'], " ");
     format!(
         "---\nid: {id}\ntitle: {title:?}\nrevision: 1\n---\n\n\
@@ -135,7 +135,26 @@ impl Workspace {
         file: &Path,
         title: &str,
     ) -> Result<Lifecycle, Error> {
-        let text = template(RunbookId::new(), title);
+        self.library_new_from(key, file, title, None)
+    }
+
+    /// Like [`Workspace::library_new`], starting from the template named `template` (see
+    /// [`crate::templates`]) instead of the blank one.
+    pub fn library_new_from(
+        &self,
+        key: &DeviceKey,
+        file: &Path,
+        title: &str,
+        template: Option<&str>,
+    ) -> Result<Lifecycle, Error> {
+        let text = match template {
+            None => blank(RunbookId::new(), title),
+            Some(slug) => {
+                let t = crate::templates::find(slug)
+                    .ok_or_else(|| Error::NoTemplate(slug.to_owned()))?;
+                crate::templates::instantiate(t.text, RunbookId::new(), title)
+            }
+        };
         debug_assert!(RunbookDoc::parse(&text).is_ok());
         if let Some(parent) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(Self::io(parent))?;
