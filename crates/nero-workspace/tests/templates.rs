@@ -21,7 +21,7 @@ fn every_template_is_a_valid_runbook_with_a_summary() {
             t.slug
         );
         assert!(t.steps >= 4, "template `{}` has {} steps", t.slug, t.steps);
-        assert!(!t.category.is_empty());
+        assert!(!t.section.is_empty());
     }
 }
 
@@ -42,13 +42,18 @@ fn slugs_and_ids_are_unique() {
 }
 
 #[test]
-fn every_category_is_one_of_the_known_ones() {
+fn every_template_is_in_a_known_job_and_section() {
     for t in templates::all() {
+        let sections = templates::JOBS
+            .iter()
+            .find(|(job, _)| *job == t.job)
+            .map(|(_, s)| *s)
+            .unwrap_or_else(|| panic!("template `{}`: unknown job `{}`", t.slug, t.job));
         assert!(
-            templates::CATEGORIES.contains(&t.category),
-            "template `{}`: unknown category `{}`",
+            sections.contains(&t.section),
+            "template `{}`: unknown section `{}`",
             t.slug,
-            t.category
+            t.section
         );
     }
 }

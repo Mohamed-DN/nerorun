@@ -55,11 +55,16 @@ fn describe(event: &LifecycleEvent) -> String {
 
 pub async fn run(cmd: LibraryCmd) -> Result<()> {
     if let LibraryCmd::Templates = cmd {
-        let mut category = "";
+        let (mut job, mut section) = ("", "");
         for t in nero_workspace::templates::all() {
-            if t.category != category {
-                category = t.category;
-                println!("\n{category}");
+            if t.job != job {
+                job = t.job;
+                section = "";
+                println!("\n{}", job.to_uppercase());
+            }
+            if t.section != section {
+                section = t.section;
+                println!("\n {section}");
             }
             println!("  {:<30} {:>2} steps  {}", t.slug, t.steps, t.title);
         }

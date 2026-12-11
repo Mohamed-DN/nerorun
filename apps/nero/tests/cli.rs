@@ -621,7 +621,8 @@ fn a_witnessed_checkpoint_travels_in_the_pack_and_catches_a_cut_short_copy() {
 fn a_new_runbook_starts_from_a_listed_template() {
     let env = Env::new();
     let list = env.ok(&["library", "templates"]);
-    assert!(list.contains("Databases"), "{list}");
+    assert!(list.contains("POSTGRESQL DBA"), "{list}");
+    assert!(list.contains(" Upgrades and migrations"), "{list}");
     assert!(list.contains("postgres-major-upgrade"), "{list}");
 
     let added = env.ok(&[

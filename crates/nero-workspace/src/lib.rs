@@ -10,6 +10,7 @@ pub mod identity;
 mod lessons;
 mod library;
 mod linked;
+mod template_list;
 pub mod templates;
 pub use checkpoints::{CheckpointCheck, CheckpointProblem};
 pub use files::{FileCheck, FileProblem, Kept, MAX_FILE};

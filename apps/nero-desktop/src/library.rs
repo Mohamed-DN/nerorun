@@ -14,7 +14,8 @@ use crate::view::{CockpitView, cockpit_view};
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct TemplateItem {
     pub slug: String,
-    pub category: String,
+    pub job: String,
+    pub section: String,
     pub title: String,
     pub summary: String,
     pub steps: usize,
@@ -26,7 +27,8 @@ pub fn templates() -> Vec<TemplateItem> {
         .iter()
         .map(|t| TemplateItem {
             slug: t.slug.into(),
-            category: t.category.into(),
+            job: t.job.into(),
+            section: t.section.into(),
             title: t.title.clone(),
             summary: t.summary.clone(),
             steps: t.steps,

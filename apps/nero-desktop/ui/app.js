@@ -1443,22 +1443,32 @@
   function renderTemplates() {
     loadTemplates();
     const all = S.templates || [];
-    const cats = [];
-    for (const t of all) if (!cats.includes(t.category)) cats.push(t.category);
-    const cat = cats.includes(S.tplCat) ? S.tplCat : null;
+    // Jobs and their sections, in the order the templates come (the Rust side groups them).
+    const jobs = [];
+    for (const t of all) {
+      let j = jobs.find((x) => x.name === t.job);
+      if (!j) jobs.push(j = { name: t.job, sections: [] });
+      if (!j.sections.includes(t.section)) j.sections.push(t.section);
+    }
+    const job = jobs.some((j) => j.name === S.tplJob) ? S.tplJob : null;
+    const section = job && jobs.find((j) => j.name === job).sections.includes(S.tplSection) ? S.tplSection : null;
     const q = field('lib:tpl-q').toLowerCase();
-    const match = (t) => !q || (t.title + ' ' + t.summary + ' ' + t.category + ' ' + t.slug).toLowerCase().includes(q);
-    const shown = all.filter((t) => (!cat || t.category === cat) && match(t));
-    const catButton = (name, value, n) => h('button', { type: 'button', class: 'tpl-cat', 'aria-pressed': String(cat === value), 'data-fk': 'tpl:cat:' + (value || 'all'),
-      onclick: () => { S.tplCat = value; render({ keepFocus: 'tpl:cat:' + (value || 'all') }); } },
-    h('span', { text: name }), h('span', { class: 'n', text: String(n) }));
-    const side = h('div', { class: 'tpl-side', role: 'group', 'aria-label': 'Template categories' },
-      h('input', { type: 'search', class: 'tpl-search', 'data-fk': 'lib:tpl-q', 'aria-label': 'Search the templates', placeholder: 'Search templates',
+    const match = (t) => !q || (t.title + ' ' + t.summary + ' ' + t.job + ' ' + t.section + ' ' + t.slug).toLowerCase().includes(q);
+    const shown = all.filter((t) => (!job || t.job === job) && (!section || t.section === section) && match(t));
+    const pick = (j, sec, key) => () => { S.tplJob = j; S.tplSection = sec; render({ keepFocus: key }); };
+    const sideButton = (name, n, pressed, key, onclick, sub) => h('button', { type: 'button', class: 'tpl-cat' + (sub ? ' tpl-sub' : ''), 'aria-pressed': String(pressed), 'data-fk': key, onclick },
+      h('span', { text: name }), h('span', { class: 'n', text: String(n) }));
+    const side = h('div', { class: 'tpl-side', role: 'group', 'aria-label': 'Templates by job' },
+      h('input', { type: 'search', class: 'tpl-search', 'data-fk': 'lib:tpl-q', 'aria-label': 'Search the templates', placeholder: 'Search ' + all.length + ' templates',
         value: S.fields['lib:tpl-q'] || '', oninput: (e) => { S.fields['lib:tpl-q'] = e.target.value; render({ keepFocus: 'lib:tpl-q' }); } }),
-      catButton('All templates', null, all.filter(match).length),
-      cats.map((c) => catButton(c, c, all.filter((t) => t.category === c && match(t)).length)));
+      sideButton('All jobs', all.filter(match).length, !job, 'tpl:job:all', pick(null, null, 'tpl:job:all')),
+      jobs.map((j) => [
+        sideButton(j.name, all.filter((t) => t.job === j.name && match(t)).length, job === j.name && !section, 'tpl:job:' + j.name, pick(j.name, null, 'tpl:job:' + j.name)),
+        job === j.name ? j.sections.map((sec) => sideButton(sec, all.filter((t) => t.job === j.name && t.section === sec && match(t)).length,
+          section === sec, 'tpl:sec:' + sec, pick(j.name, sec, 'tpl:sec:' + sec), true)) : null,
+      ]).flat(2));
     const card = (t) => h('button', { type: 'button', class: 'tpl-card', 'aria-pressed': String(S.template === t.slug), 'data-fk': 'tpl:' + t.slug, onclick: () => pickTemplate(t) },
-      h('span', { class: 'k', text: t.category + ' / ' + t.steps + ' steps' }),
+      h('span', { class: 'k', text: (job ? '' : t.job + ' / ') + t.steps + ' steps' }),
       h('span', { class: 't', text: t.title }),
       h('span', { class: 's', text: t.summary.replace(/`/g, '') }));
     const blank = h('button', { type: 'button', class: 'tpl-card tpl-blank', 'aria-pressed': String(!S.template), 'data-fk': 'tpl:blank', onclick: () => pickTemplate(null) },
@@ -1477,9 +1487,24 @@
         : 'You pick the folder and file name in the next window.' }));
     const grid = S.templates === undefined || S.templates === null
       ? h('p', { class: 'tpl-empty', text: 'Loading the templates...' })
-      : h('div', { class: 'tpl-grid' }, q || cat ? null : blank, shown.map(card),
+      : h('div', { class: 'tpl-grid' }, q || job ? null : blank, grouped(shown, !job, card),
         !shown.length ? h('p', { class: 'tpl-empty', text: 'No template matches "' + field('lib:tpl-q') + '".' }) : null);
     return h('section', { class: 'tpl', 'aria-label': 'Start a new runbook' }, side, h('div', { class: 'tpl-main' }, grid, foot));
+  }
+
+  // The cards with a heading wherever the section changes: "Job / Section" when every job shows.
+  function grouped(list, withJob, card) {
+    const out = [];
+    let last = null;
+    for (const t of list) {
+      const key = t.job + '\u0000' + t.section;
+      if (key !== last) {
+        out.push(h('h4', { class: 'tpl-group', text: withJob ? t.job + ' / ' + t.section : t.section }));
+        last = key;
+      }
+      out.push(card(t));
+    }
+    return out;
   }
 
   function addFile() {
@@ -2722,7 +2747,7 @@
       if ((S.view.flows || []).length) add('View', S.mapOpen ? 'Hide the flow map' : 'Show the flow map', () => { S.mapOpen = !S.mapOpen; render({}); });
       add('View', 'Focus on the current step', () => setFocusMode(!panes.focus), 'Ctrl+Shift+F');
     }
-    for (const t of (S.templates || [])) add('Template', t.title, () => { S.tplOpen = true; S.screen = 'library'; pickTemplate(t); }, t.category + ', ' + t.steps + ' steps');
+    for (const t of (S.templates || [])) add('Template', t.title, () => { S.tplOpen = true; S.screen = 'library'; pickTemplate(t); }, t.job + ' / ' + t.section + ', ' + t.steps + ' steps');
     if (NL()) {
       for (const t of NL().themes()) add('Theme', t.name, () => NL().setTheme(t.id), NL().theme().id === t.id ? 'in use' : '');
       add('Type', 'Bigger text', () => NL().stepSize(1), 'Ctrl +');

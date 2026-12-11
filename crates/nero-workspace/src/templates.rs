@@ -6,23 +6,18 @@ use std::sync::LazyLock;
 
 use nero_core::RunbookId;
 
-/// The categories, in the order a gallery shows them.
-pub const CATEGORIES: [&str; 6] = [
-    "Databases",
-    "Linux servers",
-    "Containers and virtualization",
-    "Incidents and security",
-    "Releases and changes",
-    "Recovery and access",
-];
+pub use crate::template_list::JOBS;
+use crate::template_list::SOURCES;
 
 /// A runbook to start from.
 #[derive(Clone, Debug)]
 pub struct Template {
     /// Short name, used to pick it: `postgres-major-upgrade`.
     pub slug: &'static str,
-    /// One of [`CATEGORIES`].
-    pub category: &'static str,
+    /// Who it is for: one of the jobs of [`JOBS`].
+    pub job: &'static str,
+    /// The section of that job it belongs to.
+    pub section: &'static str,
     /// The title written in the template.
     pub title: String,
     /// The first paragraph of its introduction.
@@ -33,63 +28,13 @@ pub struct Template {
     pub text: &'static str,
 }
 
-macro_rules! templates {
-    ($($category:literal => [$($slug:literal),+ $(,)?]),+ $(,)?) => {
-        &[$($(($slug, $category, include_str!(concat!("../templates/", $slug, ".md")))),+),+]
-    };
-}
-
-const SOURCES: &[(&str, &str, &str)] = templates! {
-    "Databases" => [
-        "postgres-major-upgrade",
-        "postgres-restore-drill",
-        "postgres-switchover",
-        "oracle-dataguard-switchover",
-        "oracle-rman-restore-drill",
-        "mysql-replica-rebuild",
-        "db-slow-query-triage",
-        "db-schema-change",
-    ],
-    "Linux servers" => [
-        "linux-patching",
-        "disk-full-triage",
-        "tls-certificate-renewal",
-        "ssh-key-rotation",
-        "server-onboarding",
-        "ntp-time-drift",
-    ],
-    "Containers and virtualization" => [
-        "k8s-node-maintenance",
-        "k8s-rollout-rollback",
-        "docker-host-upgrade",
-        "proxmox-node-maintenance",
-        "zfs-pool-nearly-full",
-    ],
-    "Incidents and security" => [
-        "incident-major",
-        "service-down-triage",
-        "leaked-credential",
-        "compromised-host",
-    ],
-    "Releases and changes" => [
-        "release-canary",
-        "feature-flag-rollout",
-    ],
-    "Recovery and access" => [
-        "dr-site-failover",
-        "backup-restore-test",
-        "access-offboarding",
-        "access-review",
-        "team-onboarding",
-    ],
-};
-
 static ALL: LazyLock<Vec<Template>> = LazyLock::new(|| {
     SOURCES
         .iter()
-        .map(|&(slug, category, text)| Template {
+        .map(|&(slug, job, section, text)| Template {
             slug,
-            category,
+            job,
+            section,
             title: front_value(text, "title").unwrap_or_default(),
             summary: summary(text),
             steps: text.lines().filter(|l| is_step_heading(l)).count(),
@@ -98,7 +43,7 @@ static ALL: LazyLock<Vec<Template>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Every template, grouped by category in the order of [`CATEGORIES`].
+/// Every template, grouped by job and section in the order of [`JOBS`].
 pub fn all() -> &'static [Template] {
     &ALL
 }
@@ -195,9 +140,19 @@ mod tests {
     }
 
     #[test]
-    fn every_category_has_a_template() {
-        for c in CATEGORIES {
-            assert!(all().iter().any(|t| t.category == c), "{c}");
+    fn every_section_has_a_template_and_they_come_in_gallery_order() {
+        let order: Vec<(&str, &str)> = JOBS
+            .iter()
+            .flat_map(|(job, sections)| sections.iter().map(move |s| (*job, *s)))
+            .collect();
+        for pair in &order {
+            assert!(
+                all().iter().any(|t| (t.job, t.section) == *pair),
+                "{pair:?}"
+            );
         }
+        let mut seen: Vec<(&str, &str)> = all().iter().map(|t| (t.job, t.section)).collect();
+        seen.dedup();
+        assert_eq!(seen, order);
     }
 }

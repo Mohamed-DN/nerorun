@@ -712,3 +712,27 @@ suite. If it fails again, capture the `Err` text before changing anything.
 - Checked in the real app through WebView2 remote debugging on a copy of the demo: the dialog's
   owner is the cockpit window; cancel clears the notice; create opens the editor.
 - Phase 24 (M6) added to the plan: the interface in other languages.
+
+## 2026-12-11 — 222 templates by job and section, the mark
+
+- **Templates.** 192 new templates, 222 in all, for 14 jobs, each split in sections:
+  - Oracle DBA (59): daily checks, space, performance, backup and recovery, Data Guard and RAC,
+    network, security, patching and upgrades, multitenant, data movement, capacity, incidents,
+    lifecycle. Written from the operator's own lab runbooks (`dba_oracle_lab`) and Oracle MAA
+    guidance.
+  - PostgreSQL DBA (30), from the `PG-DN_scripts` procedures: health check, locks, vacuum and
+    wraparound, WAL growth, replication, Patroni, pgBackRest, Barman, PITR, upgrades, security.
+  - Other databases (MySQL, SQL Server, MongoDB, Redis, Elasticsearch), Systems, Network, Cloud
+    and DevOps, Incidents and SRE, Security.
+  - For the people around them: Project management, Service desk, Legal, Consulting, Compliance
+    and privacy, Business operations. The GDPR breach template follows article 33 (72 hours).
+- **How they are made.** `crates/nero-workspace/templates-src/*.spec` hold the templates in a
+  compact line format; `perl gen.pl` writes `templates/<slug>.md`, `src/template_list.rs` (jobs,
+  sections, `include_str!` table; run through rustfmt) and the browser preview's
+  `apps/nero-desktop/ui/mock-templates.js`. `existing.map` places the 30 hand-written ones.
+  Every generated file is a valid runbook (`nero validate` on all 222).
+- **API change.** `Template.category` and `CATEGORIES` became `job`, `section` and `JOBS`; the CLI
+  prints jobs and sections; the gallery lists jobs, then the sections of the chosen job, with
+  sticky section headings in the grid.
+- **Mark.** A squared cursor block running along a track of steps, in the header (CSS animation,
+  still under reduced motion) and as `docs/design/logo.svg`.
