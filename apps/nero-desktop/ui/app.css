@@ -159,7 +159,7 @@ ol, ul { list-style: none; }
   font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1;
   text-transform: uppercase; letter-spacing: 0.04em; font-stretch: condensed;
 }
-.brand::after { content: "_"; color: var(--accent-text); }
+.brand span::after { content: "_"; color: var(--accent-text); }
 .picker { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 460px; }
 .picker-label { font-size: 14px; color: var(--muted); }
 #run-picker {
@@ -1128,3 +1128,24 @@ textarea.code-ta::selection { background: var(--syn-sel); color: transparent; }
 .keys-body dd { margin: 0; font-size: 13px; }
 kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border: var(--hair) solid var(--line-strong); border-bottom-width: 2px; background: var(--field); color: var(--text); }
 .pal-info { cursor: default; color: var(--muted); }
+
+/* ---- The mark: a squared cursor block running along a track of steps ---------------------- */
+.brand { display: flex; align-items: center; gap: 10px; }
+.mark { width: 40px; height: 27px; flex: none; overflow: hidden; }
+.mark-runner { fill: var(--accent); transform-box: fill-box; transform-origin: 50% 100%;
+  transform: skewX(-10deg); animation: mark-stride 0.42s steps(2, jump-none) infinite alternate; }
+.mark-eye { fill: var(--bg); animation: mark-stride-eye 0.42s steps(2, jump-none) infinite alternate; }
+.mark-trail rect { fill: var(--accent-text); animation: mark-streak 0.6s linear infinite; }
+.mark-trail .t2 { animation-delay: -0.2s; }
+.mark-trail .t3 { animation-delay: -0.4s; }
+.mark-track rect { fill: var(--line-strong); }
+.mark-track { animation: mark-track 0.6s linear infinite; }
+@keyframes mark-stride { from { transform: skewX(-10deg) translateY(0); } to { transform: skewX(-14deg) translateY(-2px); } }
+@keyframes mark-stride-eye { from { transform: translate(0, 0); } to { transform: translate(-1px, -2px); } }
+@keyframes mark-streak { 0% { transform: translateX(4px); opacity: 1; } 100% { transform: translateX(-12px); opacity: 0; } }
+@keyframes mark-track { from { transform: translateX(0); } to { transform: translateX(-12px); } }
+/* Runs while something runs: still when the cockpit is idle would be calmer, but the brand runs
+   always; people who asked the system for less motion get a still mark. */
+@media (prefers-reduced-motion: reduce) {
+  .mark-runner, .mark-eye, .mark-trail rect, .mark-track { animation: none; }
+}

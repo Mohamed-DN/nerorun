@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48" width="440" height="96" role="img" aria-label="NERORUN">
+  <!-- The mark: a squared cursor block running along a track of steps, trailing speed lines.
+       The cockpit draws the same shapes in apps/nero-desktop/ui/index.html with CSS animation. -->
+  <rect width="220" height="48" fill="#030508"/>
+  <g transform="translate(6 8)">
+    <g fill="#34434A">
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="-12 0" dur="0.6s" repeatCount="indefinite"/>
+      <rect x="0" y="28" width="6" height="2"/><rect x="12" y="28" width="6" height="2"/>
+      <rect x="24" y="28" width="6" height="2"/><rect x="36" y="28" width="6" height="2"/>
+      <rect x="48" y="28" width="6" height="2"/>
+    </g>
+    <g fill="#5FF0EA">
+      <rect x="2" y="8" width="14" height="3"><animate attributeName="x" values="6;-10" dur="0.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="0.6s" repeatCount="indefinite"/></rect>
+      <rect x="6" y="14" width="10" height="3"><animate attributeName="x" values="10;-6" dur="0.6s" begin="-0.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="0.6s" begin="-0.2s" repeatCount="indefinite"/></rect>
+      <rect x="0" y="20" width="16" height="3"><animate attributeName="x" values="4;-12" dur="0.6s" begin="-0.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="0.6s" begin="-0.4s" repeatCount="indefinite"/></rect>
+    </g>
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 -2" dur="0.42s" calcMode="discrete" repeatCount="indefinite"/>
+      <path d="M22 4 H40 L46 10 V24 H22 Z" fill="#5FF0EA" transform="skewX(-10) translate(5 0)"/>
+      <rect x="36" y="9" width="4" height="4" fill="#030508" transform="skewX(-10) translate(5 0)"/>
+    </g>
+  </g>
+  <text x="66" y="34" font-family="'Big Shoulders Display', Bahnschrift, 'Arial Narrow', sans-serif" font-weight="700" font-size="28" letter-spacing="1" fill="#F1F4F2">NERORUN<tspan fill="#5FF0EA">_</tspan></text>
+</svg>
