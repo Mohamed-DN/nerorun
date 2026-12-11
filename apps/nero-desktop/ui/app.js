@@ -1378,17 +1378,26 @@
     render();
   }
 
-  async function libraryCall(cmd, args, done) {
-    if (S.busy) return;
+  // `waiting`, when the command opens a system dialog: said at once, so a dialog that is slow to
+  // appear does not look like a button that does nothing.
+  async function libraryCall(cmd, args, done, waiting) {
+    if (S.busy) {
+      if (S.waiting) { S.banner = { kind: 'status', text: S.waiting }; render(); }
+      return;
+    }
     S.busy = true;
-    S.banner = null;
+    S.waiting = waiting || null;
+    S.banner = waiting ? { kind: 'status', text: waiting } : null;
+    if (waiting) render();
     try {
       const result = await call(cmd, args);
       if (done) await done(result);
+      if (result == null && waiting) S.banner = null; // the dialog was cancelled
     } catch (e) {
       S.banner = { kind: 'error', text: e.message };
     }
     S.busy = false;
+    S.waiting = null;
     try { S.library = await call('library'); } catch (_) { /* shown on the next refresh */ }
     render();
   }
@@ -1410,7 +1419,7 @@
       S.tplOpen = false;
       S.banner = { kind: 'status', text: 'Created "' + item.title + '" in ' + item.file + (from ? ', from the template "' + from.title + '"' : '') + '. It opens in preparation: change what does not fit, then publish it.' };
       openEditor(item);
-    });
+    }, 'Choose where to save the new runbook in the Save window. It can take a moment to open.');
   }
 
   // The starting templates, asked for once. The list is built into the app, so it does not change.
@@ -1485,7 +1494,7 @@
       if (!item) return;
       S.banner = { kind: 'status', text: 'Imported "' + item.title + '" into ' + item.file + '. Check the kinds, risks and order of the steps, then publish it.' };
       openEditor(item);
-    });
+    }, 'Pick the text file to import in the Open window, then where to save the runbook.');
   }
 
   function chooseFolder() {

@@ -71,6 +71,12 @@ each milestone, `llm-wiki` after each phase, `research` for any phase marked (re
 | 22 | Constraint inference and solving (Cassowary) | near-aligned boxes become aligned; undo restores | |
 | 23 | Canvas in the cockpit; diagram boxes linked to steps | cockpit test; screenshot | |
 
+## M6 — Languages
+
+| # | Phase | Done when | Status |
+|---|---|---|---|
+| 24 | **Interface in other languages**: the cockpit, the CLI messages and the template gallery translated, picked in Appearance, the operating system language by default. First Italian, Spanish, Portuguese, French and German; then Arabic (right-to-left layout), Chinese and Japanese (CJK fonts and line breaking); then others the users ask for (Dutch, Polish, Turkish, Russian, Hindi, Korean are the next candidates). Runbooks keep their own language; signed records never translated. Research first: a message catalogue format (Fluent or gettext) | every string comes from the catalogue; a right-to-left screenshot; a test that no language misses a key | |
+
 ## Done
 
 (phases move here with their commit)

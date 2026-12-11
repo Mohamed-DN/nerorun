@@ -230,12 +230,23 @@ async fn export_pack(state: State<'_, AppState>, run: String) -> Result<String, 
 // The Open and Save dialogs are opened here, in Rust: the window itself gets no file-system or
 // dialog permission, only the path the person picked comes back.
 
+/// A file dialog owned by the main window: it opens in front of it and keeps it waiting, so it
+/// cannot end up hidden behind the cockpit while the cockpit waits for it.
+fn file_dialog(app: &tauri::AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    let dialog = app.dialog().file();
+    match app.get_webview_window("main") {
+        Some(window) => dialog.set_parent(&window),
+        None => dialog,
+    }
+}
+
 fn runbook_dialog(
     app: &tauri::AppHandle,
     root: &std::path::Path,
 ) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
-    use tauri_plugin_dialog::DialogExt;
-    app.dialog().file().set_directory(root).add_filter(
+    file_dialog(app).set_directory(root).add_filter(
         "Runbook (Markdown or YAML)",
         &["md", "markdown", "yaml", "yml"],
     )
@@ -266,12 +277,10 @@ async fn attach_file(
     run: String,
     step: String,
 ) -> Result<Option<CockpitView>, String> {
-    use tauri_plugin_dialog::DialogExt;
     let session = state.current()?;
     let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
     let Some(file) = picked(
-        app.dialog()
-            .file()
+        file_dialog(&app)
             .set_directory(&root)
             .set_title("Attach a file as evidence")
             .blocking_pick_file(),
@@ -318,12 +327,10 @@ async fn library_import(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<LibraryItem>, String> {
-    use tauri_plugin_dialog::DialogExt;
     let session = state.current()?;
     let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
     let Some(source) = picked(
-        app.dialog()
-            .file()
+        file_dialog(&app)
             .set_directory(&root)
             .set_title("Import a runbook written as text")
             .add_filter("Text", &["txt", "text", "md"])
@@ -493,7 +500,6 @@ async fn editor_add_image(
     state: State<'_, AppState>,
     runbook: String,
 ) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
     let session = state.current()?;
     let dir = session
         .library_file(&runbook)
@@ -502,8 +508,7 @@ async fn editor_add_image(
         .map(std::path::Path::to_path_buf)
         .unwrap_or_default();
     let Some(file) = picked(
-        app.dialog()
-            .file()
+        file_dialog(&app)
             .set_directory(dir)
             .set_title("Insert a picture")
             .add_filter("Picture", &["png", "jpg", "jpeg", "gif", "webp"])
@@ -521,10 +526,8 @@ async fn choose_workspace(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<Identity>, String> {
-    use tauri_plugin_dialog::DialogExt;
     let Some(folder) = picked(
-        app.dialog()
-            .file()
+        file_dialog(&app)
             .set_title("Open a workspace folder")
             .blocking_pick_folder(),
     )?

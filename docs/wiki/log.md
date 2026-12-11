@@ -701,3 +701,14 @@ suite. If it fails again, capture the `Err` text before changing anything.
   - New commands: the recent runbooks and runs (`nerorun.recent`, last 8), "Edit" for every
     runbook, and the editor commands (save, find, replace, blocks or text, close, its steps).
   - A keyboard shortcuts sheet.
+
+## 2026-12-11 — Save dialog in front of the cockpit; languages planned
+
+- **Create and choose where to save** looked dead in the desktop app. The Save dialog had no
+  owner window: it could open late or behind the cockpit while the page waited, and further
+  clicks were ignored in silence because the page was busy. Every file dialog is now owned by the
+  main window (`file_dialog` in `apps/nero-desktop/src/main.rs`), and the page says "Choose where
+  to save the new runbook in the Save window" while one is open (also for Import).
+- Checked in the real app through WebView2 remote debugging on a copy of the demo: the dialog's
+  owner is the cockpit window; cancel clears the notice; create opens the editor.
+- Phase 24 (M6) added to the plan: the interface in other languages.
