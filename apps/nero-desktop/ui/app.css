@@ -429,7 +429,10 @@ h2.sec { margin: 32px 0 10px; }
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .look-themes { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; min-width: 220px; }
-.look-themes legend, .colour-field label { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 6px; }
+.look-themes legend, .look-type legend, .colour-field label {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em;
+  color: var(--muted); padding: 0; margin-bottom: 8px;
+}
 .theme-choice { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; cursor: pointer; }
 .theme-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .swatch { width: 34px; height: 22px; border-radius: var(--radius); border: 1px solid var(--line-strong); flex: 0 0 auto; }
@@ -561,7 +564,7 @@ textarea.ed-code { background: var(--code-bg); color: var(--code-text); border-c
 /* A run fills the window and its three columns scroll on their own (wide windows only: narrow
    ones stack the columns and the page scrolls as a whole). */
 @media (min-width: 1100px) {
-  .app.fit { height: 100vh; min-height: 0; overflow: hidden; }
+  .app.fit { height: calc(100vh / var(--zoom, 1)); min-height: 0; overflow: hidden; }
   .content.run-layout { flex-wrap: nowrap; min-height: 0; padding-bottom: 0; overflow: hidden; }
   .content.run-layout > .rail-col,
   .content.run-layout > .main-col,
@@ -966,3 +969,76 @@ textarea.output-input { font-family: var(--font-mono); font-size: 13px; white-sp
 .tpl-foot .lib-new-row input { flex: 1 1 260px; }
 .tpl-empty { padding: 24px 16px; color: var(--muted); font-size: 13px; }
 @media (max-width: 760px) { .tpl { grid-template-columns: 1fr; } .tpl-side { border-right: 0; border-bottom: var(--hair) solid var(--line); } }
+
+/* Type: the size scales the whole window (like an editor's zoom); spacing has three steps. */
+/* Lengths inside a zoomed box are zoomed too, so a box meant to fill the window divides the
+   window height by the zoom. */
+.app, .pal-shade { zoom: var(--zoom, 1); }
+.app { min-height: calc(100vh / var(--zoom, 1)); }
+:root[data-ligatures="off"] code, :root[data-ligatures="off"] pre, :root[data-ligatures="off"] .cmd code,
+:root[data-ligatures="off"] textarea { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+:root[data-density="compact"] .content { gap: 12px; padding: 12px 12px 20px; }
+:root[data-density="compact"] .main-col { padding: 20px 24px 28px; }
+:root[data-density="compact"] .rail-text { padding-bottom: 10px; }
+:root[data-density="compact"] .rail-item { min-height: 34px; padding-top: 4px; }
+:root[data-density="compact"] .btn { min-height: 32px; padding: 5px 12px; }
+:root[data-density="compact"] .btn-primary, :root[data-density="compact"] .btn-dark, :root[data-density="compact"] .btn-big { min-height: 36px; }
+:root[data-density="compact"] input[type="text"], :root[data-density="compact"] input[type="search"], :root[data-density="compact"] select { min-height: 32px; padding: 5px 8px; }
+:root[data-density="compact"] h2.sec { margin-top: 22px; }
+:root[data-density="compact"] .hist .body { padding-bottom: 8px; }
+:root[data-density="compact"] .tpl-card { min-height: 92px; padding: 10px 12px 12px; }
+:root[data-density="roomy"] .content { gap: 28px; padding: 28px 32px 44px; }
+:root[data-density="roomy"] .main-col { padding: 44px 56px 56px; }
+:root[data-density="roomy"] .rail-text { padding-bottom: 28px; }
+:root[data-density="roomy"] .btn { min-height: 46px; padding: 10px 20px; }
+:root[data-density="roomy"] h2.sec { margin-top: 40px; }
+
+.look-type { border: 0; margin: 0; padding: 0; display: grid; gap: 14px; flex: 1 1 100%; min-width: 0; padding-top: 18px; border-top: var(--hair) solid var(--line); }
+.type-row { display: grid; grid-template-columns: 220px minmax(200px, 300px) minmax(0, 1fr); gap: 6px 18px; align-items: center; }
+.type-row > label { display: grid; gap: 2px; }
+.type-pick { display: grid; gap: 6px; }
+.type-sample { margin: 0; padding: 6px 10px; border-left: 2px solid var(--line-strong); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.type-sample-ui { font-family: var(--font-ui); font-size: 14px; }
+.type-sample-mono { font-family: var(--font-mono); font-size: 13px; }
+.type-sample-display { font-family: var(--font-display); font-size: 22px; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
+.type-inline { grid-template-columns: 220px auto minmax(0, 1fr); }
+.type-liga { font-size: 13px; }
+.seg { display: inline-flex; border: var(--hair) solid var(--line-strong); }
+.seg-b {
+  font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.04em; background: none; color: var(--text-2); border: 0;
+  border-right: var(--hair) solid var(--line-strong); padding: 6px 10px; min-height: 32px; cursor: pointer;
+}
+.seg-b:last-child { border-right: 0; }
+.seg-b:hover { background: var(--hover); color: var(--text); }
+.seg-b[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+@media (max-width: 900px) { .type-row, .type-inline { grid-template-columns: 1fr; } }
+
+/* Command palette: a box at the top of the window, as in a code editor. */
+.pal-shade { position: fixed; inset: 0; z-index: 60; background: color-mix(in oklch, var(--bg) 55%, transparent); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
+.pal { width: min(680px, calc(100vw - 32px)); background: var(--surface); border: var(--hair) solid var(--line-strong); box-shadow: 0 0 0 1px var(--bg), 0 24px 60px rgb(0 0 0 / 0.45); display: grid; }
+.pal-head { display: flex; align-items: center; border-bottom: var(--hair) solid var(--line); box-shadow: inset 2px 0 0 var(--accent); }
+.pal-input { border: 0 !important; box-shadow: none !important; background: transparent !important; min-height: 46px !important; padding: 10px 14px !important; font-size: 15px; }
+.pal-count { font-family: var(--font-mono); font-size: 11px; color: var(--muted); padding: 0 14px; white-space: nowrap; }
+.pal-list { max-height: min(56vh, 480px); overflow: auto; padding: 4px 0; }
+.pal-item { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 7px 14px; cursor: pointer; }
+.pal-item[aria-selected="true"] { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.pal-group { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.pal-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-label mark { background: none; color: var(--accent-text); font-weight: 600; }
+.pal-detail { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.pal-none { padding: 14px; color: var(--muted); font-size: 13px; }
+.pal-foot { display: flex; gap: 18px; padding: 6px 14px; border-top: var(--hair) solid var(--line); font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
+.statusbar .sb-cmd { color: var(--accent-text); border-left: var(--hair) solid var(--line); }
+
+/* The bars above the columns keep their own height when the window is short or zoomed. */
+.top, .demo-note, .banner, .run-tabs, #look-panel { flex-shrink: 0; }
+@media (min-width: 900px) {
+  .top { flex-wrap: nowrap; }
+  .picker { flex: 0 1 460px; min-width: 160px; }
+  .top-actions { flex-wrap: nowrap; flex: none; }
+  .verified { min-width: 0; white-space: nowrap; overflow: hidden; }
+  .verified > span { overflow: hidden; text-overflow: ellipsis; }
+}
+/* Text hidden for screen readers is placed inside the column that scrolls, so it never makes the
+   page itself taller than the window. */
+.rail-col, .main-col, .hist-col { position: relative; }

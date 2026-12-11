@@ -50,7 +50,25 @@
     '--code-bg', '--code-text', '--code-line', '--dark-btn', '--on-dark-btn'];
 
   // v2 (2026-12-11): Darknero became the default look; a choice saved before it is moved to it once.
-  const blank = () => ({ v: 2, theme: 'darknero', accent: null, signal: null, custom: [] });
+  const blank = () => ({ v: 2, theme: 'darknero', accent: null, signal: null, custom: [], type: blankType() });
+  // Type: three faces, a size and a density. `null` for a face means the theme's own stack.
+  const blankType = () => ({ ui: null, mono: null, display: null, size: 100, density: 'normal', ligatures: true });
+  const SIZES = [80, 90, 100, 110, 125, 140, 160];
+  const DENSITIES = [['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']];
+  // The stacks of the stylesheet, kept after a chosen face so a missing glyph still has a home.
+  const STACKS = {
+    ui: '"IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif',
+    mono: '"JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, "SF Mono", monospace',
+    display: '"Big Shoulders Display", "Bahnschrift SemiCondensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif',
+  };
+  // Faces offered for each role. Only the ones installed on this device can be picked; any other
+  // installed face can be typed by name.
+  const FACES = {
+    ui: ['IBM Plex Sans', 'Segoe UI Variable Text', 'Segoe UI', 'Aptos', 'Inter', 'Roboto', 'Source Sans 3', 'Noto Sans', 'Open Sans', 'Calibri', 'Verdana', 'Tahoma', 'Arial', 'Georgia', 'Bahnschrift'],
+    mono: ['JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Fira Code', 'Source Code Pro', 'IBM Plex Mono', 'Hack', 'Iosevka', 'Ubuntu Mono', 'Consolas', 'Lucida Console', 'Courier New'],
+    display: ['Big Shoulders Display', 'Bahnschrift SemiCondensed', 'Bahnschrift Condensed', 'Bahnschrift', 'Oswald', 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', 'Impact', 'Segoe UI Black'],
+  };
+  const ROLE_WORDS = { ui: ['Text', 'Sentences, lists, fields.'], mono: ['Code and labels', 'Commands, hashes, buttons, small labels.'], display: ['Titles', 'The screen title and the current step.'] };
   let look = load();
   let report = {};
   let checks = [];
@@ -65,6 +83,10 @@
       saved.custom = Array.isArray(saved.custom) ? saved.custom.filter((t) => t && t.id && validColours(t.c)) : [];
       if (stored.v !== 2 || !findTheme(saved.theme, saved.custom)) saved.theme = 'darknero';
       saved.v = 2;
+      saved.type = Object.assign(blankType(), saved.type || {});
+      if (!SIZES.includes(saved.type.size)) saved.type.size = 100;
+      if (!DENSITIES.some(([d]) => d === saved.type.density)) saved.type.density = 'normal';
+      for (const r of ['ui', 'mono', 'display']) if (typeof saved.type[r] !== 'string' || !safeFace(saved.type[r])) saved.type[r] = null;
       for (const role of ROLES) if (!HEX.test(saved[role] || '')) saved[role] = null;
       return saved;
     } catch (_) {
@@ -139,6 +161,51 @@
     };
   }
 
+  // ---- type ----------------------------------------------------------------------------------
+  // A face name goes into a CSS value, so only letters, digits, spaces and - are let through.
+  function safeFace(name) { return /^[\p{L}\p{N} \-]{1,60}$/u.test(String(name).trim()); }
+  // Whether a face is installed: text set in it measures differently from the generic fallbacks.
+  let probe = null;
+  const installedCache = {};
+  function installed(name) {
+    if (name in installedCache) return installedCache[name];
+    if (!probe) probe = document.createElement('canvas').getContext('2d');
+    if (!probe) return true;
+    const sample = 'mmmmmmmmmmlli10OQ@#WwJj';
+    let found = false;
+    for (const generic of ['monospace', 'serif', 'sans-serif']) {
+      probe.font = '72px ' + generic;
+      const base = probe.measureText(sample).width;
+      probe.font = '72px "' + name + '", ' + generic;
+      if (probe.measureText(sample).width !== base) { found = true; break; }
+    }
+    installedCache[name] = found;
+    return found;
+  }
+  function applyType() {
+    const t = look.type;
+    for (const r of ['ui', 'mono', 'display']) {
+      if (t[r] && safeFace(t[r])) root.style.setProperty('--font-' + r, '"' + t[r].trim() + '", ' + STACKS[r]);
+      else root.style.removeProperty('--font-' + r);
+    }
+    root.style.setProperty('--zoom', String(t.size / 100));
+    root.dataset.density = t.density;
+    root.dataset.ligatures = t.ligatures ? 'on' : 'off';
+  }
+  function setType(change) {
+    Object.assign(look.type, change);
+    save();
+    applyType();
+    syncType();
+    document.dispatchEvent(new CustomEvent('nero-look'));
+  }
+  function stepSize(dir) {
+    const i = SIZES.indexOf(look.type.size);
+    const next = dir === 0 ? 100 : SIZES[Math.max(0, Math.min(SIZES.length - 1, i + dir))];
+    if (next !== look.type.size) setType({ size: next });
+    return look.type.size;
+  }
+
   // ---- applying ------------------------------------------------------------------------------
   function setRole(role, base, surface, text) {
     root.style.setProperty('--' + role, base);
@@ -175,6 +242,7 @@
       if (base) report[role] = setRole(role, base, surface, text);
     }
     checks = theme.c ? themeChecks(theme.c) : [];
+    applyType();
   }
 
   // What the contrast checks found for a theme, in words.
@@ -245,10 +313,10 @@
   function preview(t) {
     let c = t.c;
     if (!c) {
-      const known = { film: ['#E9EDEA', '#F7F9F7', '#18202B', '#5A6572', '#2448B8', '#C2410C'], night: ['#121820', '#1A222C', '#E4EAE6', '#95A1AB', '#7F9CFF', '#F07A3E'],
+      const known = { darknero: ['#030508', '#070C10', '#F1F4F2', '#8F9EA3', '#5FF0EA', '#FFC27A'], film: ['#E9EDEA', '#F7F9F7', '#18202B', '#5A6572', '#2448B8', '#C2410C'], night: ['#121820', '#1A222C', '#E4EAE6', '#95A1AB', '#7F9CFF', '#F07A3E'],
         contrast: ['#FFFFFF', '#FFFFFF', '#000000', '#2E2E2E', '#0033CC', '#B02A00'] };
       if (t.id === 'system') return el('span', { class: 'tp tp-system', 'aria-hidden': 'true' });
-      const k = known[t.id];
+      const k = known[t.id] || known.film;
       c = { bg: k[0], surface: k[1], text: k[2], muted: k[3], accent: k[4], signal: k[5] };
     }
     return el('span', { class: 'tp', 'aria-hidden': 'true', style: 'background:' + c.bg },
@@ -394,10 +462,73 @@
     });
   }
 
+  // The type section: a face for each role (installed ones only, or one typed by name), the size,
+  // the density, ligatures in code. A sample line shows each face as it is set.
+  function renderType() {
+    const box = $('look-type');
+    if (!box) return;
+    const t = look.type;
+    const faceRow = (r) => {
+      const [label, hint] = ROLE_WORDS[r];
+      const id = 'type-' + r;
+      const custom = t[r] && !FACES[r].includes(t[r]);
+      const sel = el('select', { id, onchange: (e) => {
+        const v = e.target.value;
+        if (v === '__other') { const other = $(id + '-other'); other.hidden = false; other.focus(); return; }
+        setType({ [r]: v || null });
+      } },
+      el('option', { value: '', text: 'Theme default' }),
+      FACES[r].map((f) => el('option', { value: f, text: installed(f) ? f : f + ' (not installed)', disabled: !installed(f), selected: t[r] === f })),
+      el('option', { value: '__other', text: 'Another installed font...', selected: custom }));
+      if (!t[r]) sel.value = '';
+      const other = el('input', { type: 'text', id: id + '-other', class: 'type-other', hidden: !custom, value: custom ? t[r] : '', placeholder: 'Font name, as Windows lists it', spellcheck: 'false',
+        onchange: (e) => {
+          const v = e.target.value.trim();
+          if (!v) { setType({ [r]: null }); return; }
+          if (!safeFace(v)) { typeMessage('A font name has only letters, digits, spaces and dashes.'); return; }
+          if (!installed(v)) { typeMessage('"' + v + '" is not installed on this device.'); return; }
+          setType({ [r]: v });
+          typeMessage('Using "' + v + '" for ' + label.toLowerCase() + '.');
+        } });
+      const sample = r === 'mono' ? 'kubectl drain node-03 --ignore-daemonsets  0O 1lI => !=' : r === 'display' ? 'Apply schema migration' : 'Check the replica lag, then record the result.';
+      return el('div', { class: 'type-row' },
+        el('label', { for: id }, el('span', { class: 'te-label', text: label }), el('span', { class: 'hint', text: hint })),
+        el('div', { class: 'type-pick' }, sel, other),
+        el('p', { class: 'type-sample type-sample-' + r, text: sample }));
+    };
+    box.replaceChildren(
+      el('legend', { text: 'Type' }),
+      faceRow('ui'), faceRow('mono'), faceRow('display'),
+      el('div', { class: 'type-row type-inline' },
+        el('span', { class: 'te-label', id: 'type-size-l', text: 'Size' }),
+        el('div', { class: 'seg', role: 'group', 'aria-labelledby': 'type-size-l' },
+          SIZES.map((s) => el('button', { type: 'button', class: 'seg-b', 'aria-pressed': String(t.size === s), text: s + '%', onclick: () => setType({ size: s }) }))),
+        el('span', { class: 'hint', text: 'Ctrl + and Ctrl - change it anywhere, Ctrl 0 goes back to 100%.' })),
+      el('div', { class: 'type-row type-inline' },
+        el('span', { class: 'te-label', id: 'type-density-l', text: 'Spacing' }),
+        el('div', { class: 'seg', role: 'group', 'aria-labelledby': 'type-density-l' },
+          DENSITIES.map(([d, w]) => el('button', { type: 'button', class: 'seg-b', 'aria-pressed': String(t.density === d), text: w, onclick: () => setType({ density: d }) })))),
+      el('label', { class: 'check type-liga' },
+        el('input', { type: 'checkbox', checked: !!t.ligatures, onchange: (e) => setType({ ligatures: e.target.checked }) }),
+        ' Join symbols in code, like => and != (for fonts that have ligatures)'),
+      el('div', { class: 'theme-actions' },
+        el('button', { type: 'button', class: 'btn btn-quiet', text: 'Use the theme type', onclick: () => { look.type = blankType(); save(); applyType(); syncType(); document.dispatchEvent(new CustomEvent('nero-look')); } })),
+      el('p', { class: 'hint', id: 'type-message', role: 'status' }));
+  }
+  function typeMessage(text) { const m = $('type-message'); if (m) m.textContent = text; }
+  function syncType() {
+    const box = $('look-type');
+    if (!box || ($('look-panel') && $('look-panel').hidden)) return;
+    const active = document.activeElement && document.activeElement.id;
+    renderType();
+    if (active && $(active)) $(active).focus();
+  }
+
   function syncPanel() {
     const panel = $('look-panel');
     if (!panel) return;
     renderThemes();
+    renderType();
     renderEditor();
     for (const role of ROLES) {
       $(role + '-input').value = (look[role] ? toHex(rgb(look[role])) : themeColour(role)).toLowerCase();
@@ -445,5 +576,16 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
   else wire();
 
-  window.NeroLook = { contrast, readable, parseTheme, presets: PRESETS.map((p) => p.id) };
+  window.NeroLook = {
+    contrast, readable, parseTheme, presets: PRESETS.map((p) => p.id),
+    // For the command palette and the status bar.
+    themes: () => BUILT_IN.concat(PRESETS, look.custom).map((t) => ({ id: t.id, name: t.name })),
+    theme: () => { const t = resolved(); return { id: look.theme, name: (findTheme(look.theme) || t).name }; },
+    setTheme: (id) => { if (findTheme(id)) { update({ theme: id }); document.dispatchEvent(new CustomEvent('nero-look')); } },
+    size: () => look.type.size,
+    stepSize,
+    density: () => look.type.density,
+    setDensity: (d) => { if (DENSITIES.some(([x]) => x === d)) setType({ density: d }); },
+    open: () => setOpen(true),
+  };
 })();

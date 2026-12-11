@@ -632,3 +632,33 @@ suite. If it fails again, capture the `Err` text before changing anything.
 - **Not done.** The three typefaces (IBM Plex Sans, JetBrains Mono, Big Shoulders Display, all
   OFL) are not bundled yet. Until they are, the font stacks fall back to Segoe UI, Cascadia Mono
   and Bahnschrift.
+
+## 2026-12-11 Cockpit: fonts, text size, spacing and a command palette
+
+- **Appearance panel** (it was called Colours). A new Type section, with each choice kept on the
+  device (`type` in `nerorun.look`):
+  - One face for each of the three roles: text, code and labels, titles.
+  - A face can be picked only when it is installed. Installed means that text set in it
+    measures differently from the generic fonts. Any other installed face can be typed by name.
+    A name may hold only letters, digits, spaces and dashes, because it goes into a CSS value.
+  - Text size from 80% to 160%. Ctrl +, Ctrl - and Ctrl 0 change it anywhere.
+  - Spacing: compact, normal or roomy.
+  - Ligatures in code can be turned on or off.
+- **Zoom.** The size zooms `.app`. A box that fills the window divides `100vh` by the zoom,
+  because lengths inside a zoomed box are zoomed too.
+- **Command palette.** Ctrl+Shift+P or Ctrl+K. It lists:
+  - places: runbooks, the run, other runs;
+  - every step of the run;
+  - the 30 templates;
+  - every theme;
+  - size and spacing;
+  - the layout menu.
+  Letters match in order, word starts rank first, and with two words the first may name the
+  group ("theme nord").
+- **Status bar.** It shows the theme in use and the text size, both clickable, and a Commands
+  button.
+- **Fixes.**
+  - The Darknero card in the theme list had no preview colours, so the list failed to build.
+  - Inside a column that scrolls, text hidden for screen readers could make the whole page
+    taller than the window. The three run columns are now `position: relative`.
+  - On a short or zoomed window the header no longer shrinks or wraps over the row below.

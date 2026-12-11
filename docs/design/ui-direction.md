@@ -75,6 +75,10 @@ Shape: `--radius: 0` on everything; only status dots stay round, because roundne
 meaning. Lines are 1 px (`--hair`). The selected thing is marked by a 2 px accent line on one
 edge (left for list rows, top for tabs and template cards), never by a filled pill.
 
+The operator can change all three faces (installed fonts only), the text size (80 to 160 %, Ctrl
++ / - / 0) and the spacing (compact, normal, roomy) in the Appearance panel; the defaults above are
+what a new device starts with.
+
 ## Rules
 
 - Sentences in sentence case. Small labels (column names, section names, metadata, step kind) are

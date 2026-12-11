@@ -471,6 +471,12 @@
       parts.push(cell(S.view.verified ? 'sb-ok' : 'sb-warn', h('span', { class: 'sb-dot', 'aria-hidden': 'true' }), S.view.verified ? 'History verified' : 'History does not verify'));
     } else parts.push(cell('sb-grow', S.loadError ? 'The run could not be loaded' : ''));
     if (S.identity) parts.push(cell('sb-hide-narrow', 'Device ' + S.identity.short));
+    const look = window.NeroLook;
+    if (look) {
+      parts.push(h('button', { type: 'button', class: 'sb-hide-narrow', title: 'Change the theme, fonts and colours', text: look.theme().name, onclick: () => look.open() }));
+      parts.push(h('button', { type: 'button', title: 'Text size. Click for 100%; Ctrl + and Ctrl - change it', text: look.size() + '%', onclick: () => look.stepSize(0) }));
+    }
+    parts.push(h('button', { type: 'button', class: 'sb-cmd', title: 'Every command, step, run, template and theme', text: 'Ctrl+Shift+P  Commands', onclick: openPalette }));
     bar.replaceChildren(...parts);
   }
 
@@ -2644,6 +2650,144 @@
       }
     }
   }
+
+  // ---- command palette ------------------------------------------------------------------------
+  // Ctrl+Shift+P or Ctrl+K, as in code editors: every place and every action of the window,
+  // found by typing a few letters of it. Letters match in order, so "nrt" finds "New runbook
+  // from template".
+  const NL = () => window.NeroLook;
+  function paletteCommands() {
+    const out = [];
+    const add = (group, label, run, detail) => out.push({ group, label, run, detail: detail || '' });
+    add('Go to', onLibrary() ? 'Back to the run' : 'Runbooks', () => { if (S.screen === 'editor') closeEditor(); else showScreen(onLibrary() ? 'runs' : 'library'); });
+    add('Runbook', 'New runbook from a template', () => { S.tplOpen = true; S.screen = 'library'; render({ focusField: 'lib:tpl-q' }); });
+    for (const r of S.runs) if (r.run_id !== S.runId) add('Open run', r.title, () => { S.screen = 'runs'; selectRun(r.run_id); }, r.counts || '');
+    if (S.view && S.screen !== 'editor') {
+      for (const s of S.view.steps) add('Step', (s.outline || s.number) + '  ' + s.title, () => { S.screen = 'runs'; goStep(S.view, s.id); }, s.sentence || s.state || '');
+      if ((S.view.flows || []).length) add('View', S.mapOpen ? 'Hide the flow map' : 'Show the flow map', () => { S.mapOpen = !S.mapOpen; render({}); });
+      add('View', 'Focus on the current step', () => setFocusMode(!panes.focus), 'Ctrl+Shift+F');
+    }
+    for (const t of (S.templates || [])) add('Template', t.title, () => { S.tplOpen = true; S.screen = 'library'; pickTemplate(t); }, t.category + ', ' + t.steps + ' steps');
+    if (NL()) {
+      for (const t of NL().themes()) add('Theme', t.name, () => NL().setTheme(t.id), NL().theme().id === t.id ? 'in use' : '');
+      add('Type', 'Bigger text', () => NL().stepSize(1), 'Ctrl +');
+      add('Type', 'Smaller text', () => NL().stepSize(-1), 'Ctrl -');
+      add('Type', 'Text at 100%', () => NL().stepSize(0), 'Ctrl 0');
+      for (const [d, w] of [['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']]) add('Type', w + ' spacing', () => NL().setDensity(d), NL().density() === d ? 'in use' : '');
+      add('Appearance', 'Fonts, theme and colours...', () => NL().open());
+    }
+    add('View', 'Layout of the columns...', () => openLayoutMenu());
+    return out;
+  }
+  // Letters in order; earlier and word-start matches rank higher.
+  function fuzzy(q, text) {
+    if (!q) return { score: 0, hits: [] };
+    const t = text.toLowerCase();
+    let at = 0, score = 0, last = -2;
+    const hits = [];
+    for (const ch of q.toLowerCase()) {
+      if (ch === ' ') continue;
+      const i = t.indexOf(ch, at);
+      if (i < 0) return null;
+      score += (i === last + 1 ? 3 : 0) + (i === 0 || /[\s\-/(]/.test(t[i - 1]) ? 4 : 0) - Math.min(i - at, 12) * 0.5;
+      hits.push(i);
+      last = i;
+      at = i + 1;
+    }
+    return { score, hits };
+  }
+  function marked(text, hits) {
+    if (!hits.length) return [text];
+    const parts = [];
+    let from = 0;
+    for (const i of hits) {
+      if (i > from) parts.push(text.slice(from, i));
+      parts.push(h('mark', { text: text[i] }));
+      from = i + 1;
+    }
+    parts.push(text.slice(from));
+    return parts;
+  }
+  function openPalette() {
+    if (document.getElementById('palette')) return;
+    loadTemplates();
+    const back = document.activeElement;
+    let all = paletteCommands();
+    if (!S.templates) {
+      // The templates arrive after the first open; add them as soon as they are here.
+      const wait = setInterval(() => {
+        if (!shade.isConnected) { clearInterval(wait); return; }
+        if (S.templates) { clearInterval(wait); all = paletteCommands(); draw(); }
+      }, 100);
+    }
+    let shown = [];
+    let at = 0;
+    const input = h('input', { type: 'text', class: 'pal-input', 'aria-label': 'Command', placeholder: 'Type a command, a step, a run, a template or a theme', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'pal-list', autocomplete: 'off', spellcheck: 'false' });
+    const list = h('ul', { class: 'pal-list', id: 'pal-list', role: 'listbox' });
+    const count = h('span', { class: 'pal-count' });
+    const box = h('div', { class: 'pal', id: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
+      h('div', { class: 'pal-head' }, input, count), list,
+      h('div', { class: 'pal-foot' }, h('span', { text: 'Up and down to move' }), h('span', { text: 'Enter to run' }), h('span', { text: 'Esc to close' })));
+    const shade = h('div', { class: 'pal-shade', onpointerdown: (e) => { if (e.target === shade) close(); } }, box);
+    function close(run) {
+      shade.remove();
+      if (run) run();
+      else if (back && back.isConnected) back.focus();
+    }
+    function draw() {
+      const q = input.value.trim();
+      // The name of the command first. With two words or more, the first may name the group:
+      // "theme nord", "step migr".
+      const viaGroup = (c) => {
+        if (!/\s/.test(q)) return null;
+        const m = fuzzy(q, c.group + ' ' + c.label);
+        if (!m) return null;
+        const off = c.group.length + 1;
+        return { score: m.score - 2, hits: m.hits.filter((i) => i >= off).map((i) => i - off) };
+      };
+      shown = all.map((c) => ({ c, m: fuzzy(q, c.label) || viaGroup(c) }))
+        .filter((x) => x.m && (!q || x.m.score > -6)).sort((a, b) => b.m.score - a.m.score).slice(0, 60);
+      at = Math.min(at, Math.max(0, shown.length - 1));
+      list.replaceChildren(...shown.map((x, i) => h('li', { role: 'option', id: 'pal-' + i, class: 'pal-item', 'aria-selected': String(i === at),
+        onpointermove: () => { if (at !== i) { at = i; mark(); } }, onclick: () => close(x.c.run) },
+      h('span', { class: 'pal-group', text: x.c.group }),
+      h('span', { class: 'pal-label' }, ...marked(x.c.label, x.m.hits)),
+      h('span', { class: 'pal-detail', text: x.c.detail }))));
+      if (!shown.length) list.append(h('li', { class: 'pal-none', text: 'Nothing matches "' + q + '".' }));
+      count.textContent = shown.length + ' / ' + all.length;
+      mark();
+    }
+    function mark() {
+      [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === at)));
+      input.setAttribute('aria-activedescendant', shown.length ? 'pal-' + at : '');
+      const cur = list.children[at];
+      if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+    }
+    input.addEventListener('input', () => { at = 0; draw(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(shown.length - 1, at + 1); mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); mark(); }
+      else if (e.key === 'PageDown') { e.preventDefault(); at = Math.min(shown.length - 1, at + 8); mark(); }
+      else if (e.key === 'PageUp') { e.preventDefault(); at = Math.max(0, at - 8); mark(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) close(shown[at].c.run); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') e.preventDefault();
+    });
+    document.body.append(shade);
+    draw();
+    input.focus();
+  }
+  document.addEventListener('keydown', (e) => {
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (!mod) return;
+    const k = e.key.toLowerCase();
+    if ((k === 'p' && e.shiftKey) || (k === 'k' && !e.shiftKey)) { e.preventDefault(); openPalette(); }
+    else if (NL() && !e.shiftKey && (k === '=' || k === '+')) { e.preventDefault(); NL().stepSize(1); }
+    else if (NL() && e.shiftKey && k === '+') { e.preventDefault(); NL().stepSize(1); }
+    else if (NL() && !e.shiftKey && (k === '-' || k === '_')) { e.preventDefault(); NL().stepSize(-1); }
+    else if (NL() && !e.shiftKey && k === '0') { e.preventDefault(); NL().stepSize(0); }
+  });
+  document.addEventListener('nero-look', () => renderStatusbar());
 
   // ---- wiring -------------------------------------------------------------------------------
   // A refresh rebuilds the screen; do not do that under the operator's cursor while they type.

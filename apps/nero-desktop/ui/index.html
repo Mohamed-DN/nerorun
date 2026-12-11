@@ -20,7 +20,7 @@
     <div class="top-actions">
       <button type="button" id="library-toggle" class="btn btn-quiet" aria-pressed="false">Runbooks</button>
       <button type="button" id="layout-toggle" class="btn btn-quiet" aria-haspopup="menu" aria-expanded="false" aria-controls="layout-menu">Layout</button>
-      <button type="button" id="look-toggle" class="btn btn-outline" aria-expanded="false" aria-controls="look-panel">Colours</button>
+      <button type="button" id="look-toggle" class="btn btn-outline" aria-expanded="false" aria-controls="look-panel" title="Theme, colours and type">Appearance</button>
     </div>
   </header>
 
@@ -28,6 +28,7 @@
   <form id="look-panel" class="look-panel" hidden>
     <fieldset class="look-themes" id="look-themes"></fieldset>
     <section id="theme-editor" class="theme-editor" aria-label="Your theme" hidden></section>
+    <fieldset class="look-type" id="look-type"></fieldset>
     <div class="look-colours">
       <div class="colour-field">
         <label for="accent-input">Proof colour</label>
