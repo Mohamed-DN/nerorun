@@ -293,7 +293,8 @@
       else if (k === 'text') n.textContent = v;
       else if (k === 'value' || k === 'checked') n[k] = v;
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-      else if (k === 'style') n.setAttribute('style', v);
+      // One property at a time through the CSSOM: the app's CSP refuses a style attribute.
+      else if (k === 'style') for (const part of String(v).split(';')) { const i = part.indexOf(':'); if (i > 0) n.style.setProperty(part.slice(0, i).trim(), part.slice(i + 1).trim()); }
       else n.setAttribute(k, v === true ? '' : v);
     }
     for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
@@ -338,7 +339,8 @@
   function renderThemes() {
     const box = $('look-themes');
     if (!box) return;
-    box.replaceChildren(
+    // replaceChildren would write a skipped (null) part as the text "null".
+    box.replaceChildren(...[
       el('legend', { text: 'Theme' }),
       el('p', { class: 'theme-group', text: 'nerorun' }),
       el('div', { class: 'theme-grid' }, BUILT_IN.map((t) => themeChoice(t))),
@@ -350,7 +352,7 @@
         el('button', { type: 'button', class: 'btn btn-outline', id: 'theme-new', text: 'Make your own from this theme', onclick: makeOwn }),
         el('button', { type: 'button', class: 'btn btn-quiet', id: 'theme-import', text: 'Import a theme', onclick: () => $('theme-file').click() }),
         el('input', { type: 'file', id: 'theme-file', accept: '.json,application/json', hidden: true, onchange: importFile })),
-      el('p', { class: 'hint', id: 'theme-message', role: 'status' }));
+      el('p', { class: 'hint', id: 'theme-message', role: 'status' })].filter(Boolean));
   }
 
   // The editor for a theme of yours: eight colours, a name, checks, export, delete.

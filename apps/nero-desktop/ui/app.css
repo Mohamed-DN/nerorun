@@ -930,13 +930,14 @@ textarea.output-input { font-family: var(--font-mono); font-size: 13px; white-sp
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
 }
 .statusbar > * { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-right: var(--hair) solid var(--line); white-space: nowrap; min-width: 0; }
-.statusbar .sb-grow { flex: 1 1 auto; border-right: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .sb-grow { display: block; flex: 1 1 0; line-height: 28px; border-right: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar > :not(.sb-grow) { flex: none; }
 .statusbar .sb-ok { color: var(--accent-text); }
 .statusbar .sb-warn { color: var(--signal-text); }
 .statusbar .sb-dot { width: 6px; height: 6px; background: currentColor; display: inline-block; }
 .statusbar button { font: inherit; color: inherit; background: none; border: 0; padding: 0 12px; cursor: pointer; letter-spacing: inherit; }
 .statusbar button:hover { color: var(--text); background: var(--hover); }
-@media (max-width: 720px) { .statusbar .sb-hide-narrow { display: none; } }
+@media (max-width: 1100px) { .statusbar .sb-hide-narrow { display: none; } }
 
 /* New runbook: start from a template. A list of categories on the left, the templates on the right,
    a preview of the steps of the one picked, then its name. */
@@ -1042,3 +1043,88 @@ textarea.output-input { font-family: var(--font-mono); font-size: 13px; white-sp
 /* Text hidden for screen readers is placed inside the column that scrolls, so it never makes the
    page itself taller than the window. */
 .rail-col, .main-col, .hist-col { position: relative; }
+
+/* ---- Code editor (code.js): a transparent textarea over a coloured copy of its text ---------- */
+:root {
+  --syn-key: color-mix(in oklch, var(--accent) 55%, var(--code-text));
+  --syn-str: color-mix(in oklch, #9ED36A 70%, var(--code-text));
+  --syn-num: color-mix(in oklch, #D68AAD 70%, var(--code-text));
+  --syn-kw: color-mix(in oklch, var(--signal) 60%, var(--code-text));
+  --syn-var: color-mix(in oklch, var(--signal) 75%, var(--code-text));
+  --syn-head: var(--code-text);
+  --syn-com: color-mix(in oklch, var(--code-text) 45%, var(--code-bg));
+  --syn-punct: color-mix(in oklch, var(--code-text) 55%, var(--code-bg));
+  --syn-cur: color-mix(in oklch, var(--code-text) 6%, transparent);
+  --syn-find: color-mix(in oklch, var(--signal) 30%, transparent);
+  --syn-find-cur: color-mix(in oklch, var(--signal) 60%, transparent);
+  --syn-occ: color-mix(in oklch, var(--code-text) 16%, transparent);
+  --syn-sel: color-mix(in oklch, var(--accent) 30%, transparent);
+}
+:root[data-theme="darknero"] {
+  --syn-key: #5FF0EA; --syn-str: #D4F789; --syn-num: #D68AAD; --syn-kw: #FFC27A; --syn-var: #FFC27A;
+  --syn-head: #F1F4F2; --syn-com: #5B696E; --syn-punct: #6E8087;
+}
+.code { display: grid; gap: 0; min-width: 0; }
+.code-wrap { position: relative; display: flex; align-items: stretch; border: var(--hair) solid var(--code-line); background: var(--code-bg); overflow: hidden; }
+.code-gutter { position: relative; overflow: hidden; padding: 0; min-width: 3.4em; flex: none; border-right: var(--hair) solid var(--code-line); }
+.code-gutter-in { display: flex; flex-direction: column; padding: 12px 10px 12px 8px; will-change: transform; }
+.code-gutter-in span { display: block; height: calc(13px * 1.55); }
+.code-gutter-in span.cur { color: var(--code-text); }
+.code-body { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.code-layer, .code-ta { font-family: var(--font-mono); font-size: 13px; line-height: 1.55; letter-spacing: 0; tab-size: 2; }
+.code-layer {
+  position: absolute; top: 0; left: 0; margin: 0; padding: 12px 14px; white-space: pre; pointer-events: none;
+  will-change: transform; color: var(--code-text); background: none; border: 0; min-width: 100%;
+}
+.code-marks { color: transparent; }
+.code-marks mark { color: transparent; background: var(--syn-occ); }
+.code-marks mark.mk-find { background: var(--syn-find); }
+.code-marks mark.mk-cur { background: var(--syn-find-cur); box-shadow: 0 0 0 1px var(--signal); }
+.code-cur { position: absolute; left: 0; right: 0; height: calc(13px * 1.55); background: var(--syn-cur); box-shadow: inset 2px 0 0 color-mix(in oklch, var(--accent) 60%, transparent); pointer-events: none; }
+textarea.code-ta {
+  position: relative; z-index: 2; display: block; width: 100%; background: transparent !important; color: transparent;
+  caret-color: var(--code-text); border: 0 !important; box-shadow: none !important; outline: none; resize: vertical;
+  padding: 12px 14px; white-space: pre; overflow: auto; min-height: 60vh;
+}
+textarea.code-ta::selection { background: var(--syn-sel); color: transparent; }
+.code-wrap:focus-within { border-color: var(--accent); }
+.ed-split-text textarea.code-ta { min-height: 70vh; }
+.tk-key { color: var(--syn-key); }
+.tk-str { color: var(--syn-str); }
+.tk-num { color: var(--syn-num); }
+.tk-kw { color: var(--syn-kw); }
+.tk-var { color: var(--syn-var); font-weight: 600; }
+.tk-com { color: var(--syn-com); font-style: italic; }
+.tk-punct, .tk-hmark, .tk-fence { color: var(--syn-punct); }
+.tk-head { color: var(--syn-head); font-weight: 700; }
+.tk-anchor { color: var(--syn-com); }
+.tk-code { color: var(--syn-str); }
+.tk-quote { color: var(--syn-punct); }
+.tk-plain { color: var(--code-text); }
+
+/* Find and replace: a bar on top of the text, as in VS Code. */
+.code-find { display: grid; gap: 4px; padding: 6px; background: var(--surface); border: var(--hair) solid var(--line); border-bottom: 0; }
+.code-find-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.code-find input { min-height: 30px !important; padding: 4px 8px !important; font-family: var(--font-mono); font-size: 12.5px; flex: 1 1 200px; width: auto; }
+.code-find-row:last-child input { margin-left: 34px; }
+.code-btn, .code-opt {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; min-height: 30px; padding: 4px 8px; cursor: pointer;
+  background: none; color: var(--text-2); border: var(--hair) solid var(--line-strong);
+}
+.code-btn:hover, .code-opt:hover { color: var(--text); border-color: var(--muted); }
+.code-opt[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.code-tw { min-width: 30px; }
+.code-find-count { font-family: var(--font-mono); font-size: 11px; color: var(--muted); padding: 0 8px; white-space: nowrap; min-width: 8ch; }
+.code-find-count.bad { color: var(--signal-text); }
+
+/* Keyboard shortcuts sheet */
+.keys { width: min(860px, calc(100vw - 32px)); }
+.keys-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: var(--hair) solid var(--line); box-shadow: inset 2px 0 0 var(--accent); }
+.keys-head h2 { font-family: var(--font-display); font-size: 26px; font-weight: 700; text-transform: uppercase; line-height: 1; }
+.keys-body { max-height: 70vh; overflow: auto; padding: 8px 16px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 8px 32px; }
+.keys-body h3 { font-family: var(--font-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); margin: 14px 0 6px; }
+.keys-body dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; align-items: baseline; }
+.keys-body dt { white-space: nowrap; font-size: 12px; color: var(--muted); }
+.keys-body dd { margin: 0; font-size: 13px; }
+kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border: var(--hair) solid var(--line-strong); border-bottom-width: 2px; background: var(--field); color: var(--text); }
+.pal-info { cursor: default; color: var(--muted); }

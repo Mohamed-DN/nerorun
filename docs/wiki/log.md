@@ -662,3 +662,42 @@ suite. If it fails again, capture the `Err` text before changing anything.
   - Inside a column that scrolls, text hidden for screen readers could make the whole page
     taller than the window. The three run columns are now `position: relative`.
   - On a short or zoomed window the header no longer shrinks or wraps over the row below.
+
+## 2026-12-11 Cockpit: a text editor like VS Code and Notepad++, and a CSP fix
+
+- **CSP bug, since the flow map.** The app's policy is `style-src 'self'`, which refuses a
+  `style` attribute. Three things were therefore blank in the real app but not in the preview:
+  - where the boxes of the flow map sit;
+  - the indent of sub-steps in the editor;
+  - the colours of the theme cards.
+
+  `h()` in app.js and `el()` in look.js now set each property through the CSSOM. The preview
+  server (`.claude/serve.ps1`) sends the same CSP, so the preview shows this kind of problem.
+  The theme list also showed "nullnull": `replaceChildren` writes a null part as text.
+- **`ui/code.js`, the text of a runbook and of its parts.** A transparent textarea sits over three
+  layers: the current line, the marks, and a coloured copy of the text. The colours cover
+  headings, `{#id}`, the YAML of the front matter and of the ```nero blocks, `{{VARS}}` and
+  comments. The browser's own typing, undo and screen-reader support are kept, and every change
+  goes through `execCommand('insertText')`, so Ctrl+Z undoes it.
+  - Keys:
+    - Tab and Shift+Tab, Ctrl+] and Ctrl+[: indent and outdent;
+    - Enter keeps the indent;
+    - Ctrl+D duplicates a line, Alt+Up and Alt+Down move it, Shift+Alt+Up and Shift+Alt+Down
+      copy it, Ctrl+Shift+K or Ctrl+L delete it;
+    - Ctrl+Enter and Ctrl+Shift+Enter open a line below or above;
+    - Ctrl+/ comments, with `#` in YAML and `<!-- -->` in Markdown;
+    - Ctrl+U and Ctrl+Shift+U change the case;
+    - Home jumps to the first character of the line, then to its start;
+    - Escape then Tab leaves the text.
+  - Find and replace: Ctrl+F, Ctrl+H, F3; match case, whole word and regular expression
+    (Alt+C, W, R); a match count; replace all in one undo step.
+  - The other places of the selected word are marked.
+  - The status bar shows Ln, Col, the selection, the line count, Spaces: 2, UTF-8, the line
+    endings and the language.
+- **Palette.**
+  - Prefixes: `>` for commands, `@` for steps, `#` for templates, `:` for a line in the text or a
+    step number in a run (`:5.1`). Ctrl+G opens `:`.
+  - F1 opens the palette.
+  - New commands: the recent runbooks and runs (`nerorun.recent`, last 8), "Edit" for every
+    runbook, and the editor commands (save, find, replace, blocks or text, close, its steps).
+  - A keyboard shortcuts sheet.

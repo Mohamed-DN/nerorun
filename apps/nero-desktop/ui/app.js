@@ -89,6 +89,7 @@
       else if (k === 'text') el.textContent = v;
       else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected') el[k] = v;
       else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'style') setStyle(el, v);
       else el.setAttribute(k, v === true ? '' : v);
     }
     for (const kid of kids.flat()) {
@@ -96,6 +97,14 @@
       el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     }
     return el;
+  }
+  // The app's CSP (style-src 'self') refuses a style attribute; properties set one by one through
+  // the CSSOM are allowed. "left:4px;--depth:2" becomes two setProperty calls.
+  function setStyle(el, text) {
+    for (const part of String(text).split(';')) {
+      const i = part.indexOf(':');
+      if (i > 0) el.style.setProperty(part.slice(0, i).trim(), part.slice(i + 1).trim());
+    }
   }
   const NS = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs, ...kids) {
@@ -261,6 +270,7 @@
     addTab(S.runId);
     addTab(id);
     S.runId = id;
+    { const r = S.runs.find((x) => x.run_id === id); if (r) remember('run', id, r.title); }
     S.picked = null;
     S.view = null;
     S.errors = {};
@@ -462,7 +472,19 @@
     const cell = (cls, ...kids) => h('span', { class: cls || '' }, ...kids);
     const parts = [];
     parts.push(cell('', S.identity ? 'Workspace ' + S.identity.workspace : 'No workspace'));
-    if (S.screen === 'editor' && S.editor) parts.push(cell('sb-grow', 'Editing a runbook'));
+    if (S.screen === 'editor' && S.editor) {
+      const E = S.editor;
+      parts.push(cell('sb-grow', 'Editing ' + E.view.item.title + (E.part ? '  /  ' + E.part : '')));
+      const c = S.cursor;
+      if (c && (E.mode === 'source' || E.part || E.split)) {
+        parts.push(h('button', { type: 'button', title: 'Go to a line (Ctrl+G)', text: 'Ln ' + c.ln + ', Col ' + c.col + (c.sel ? ' (' + c.sel + ' selected)' : ''), onclick: () => openPalette(':') }));
+        parts.push(cell('sb-hide-narrow', c.lines + ' lines'));
+        parts.push(cell('sb-hide-narrow', 'Spaces: 2'));
+        parts.push(cell('sb-hide-narrow', 'UTF-8'));
+        parts.push(cell('sb-hide-narrow', c.eol));
+        parts.push(cell('sb-hide-narrow', E.view.markdown ? 'Runbook Markdown' : 'Runbook YAML'));
+      }
+    }
     else if (onLibrary()) parts.push(cell('sb-grow', (S.library || []).length + ' runbooks in the library'));
     else if (S.view) {
       const step = S.view.steps.find((s) => s.id === S.picked) || S.view.steps[S.view.focus];
@@ -1595,6 +1617,8 @@
       S.editor = { view, doc: view.doc ? JSON.parse(JSON.stringify(view.doc)) : null, undo: [], redo: [], status: 'saved', timer: null, saving: false, again: false, mode: view.doc ? 'blocks' : 'source', source: view.source, focus: 0, lastSnap: 0, previews: new Set(view.editable ? [] : (view.doc ? view.doc.steps.map((s) => s.def.id) : [])), previewTimers: {}, part: null, partText: null, partDirty: false };
       S.screen = 'editor';
       S.banner = null;
+      S.cursor = null;
+      remember('runbook', item.id, item.title);
     } catch (e) {
       S.banner = { kind: 'error', text: e.message };
     }
@@ -1712,8 +1736,11 @@
       h('p', { class: 'hint', text: steps.length
         ? 'Steps written in this file: ' + steps.join(', ') + '. Headings start at ## for the sub-steps of the group that includes it.'
         : 'This file holds no steps of its own yet. Write them with ## headings.' }),
-      h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Source of ' + part.path, 'data-fk': 'part-source', spellcheck: 'false', readonly: ro || null, value: E.partText,
-        oninput: (e) => { E.partText = e.target.value; E.partDirty = true; E.status = 'unsaved'; renderSaveState(); } }),
+      (E.code = window.NeroCode.area({
+        key: 'part:' + E.view.item.id + ':' + part.path, value: E.partText, readonly: ro, label: 'Source of ' + part.path, fk: 'part-source',
+        onInput: (text) => { E.partText = text; E.partDirty = true; E.status = 'unsaved'; renderSaveState(); },
+        onCursor: codeCursor, onGoto: () => openPalette(':'),
+      })).el,
       ro ? null : h('div', { class: 'ed-source-tools' }, h('button', { type: 'button', class: 'btn btn-primary', text: 'Save ' + part.path, onclick: () => savePart(part) }),
         h('p', { class: 'hint', text: 'The whole runbook is checked again with this file.' })),
       E.error ? h('p', { class: 'error', role: 'alert', text: E.error }) : null);
@@ -2195,28 +2222,28 @@
 
   // ---- the source view: line numbers, problems on their lines, and (side by side with the
   // blocks) a check as you type that keeps both views in step.
+  // Where the caret is in the code editor, for the status bar (as in Notepad++: Ln, Col, Sel).
+  function codeCursor(c) {
+    S.cursor = c.active ? c : (S.cursor && Object.assign({}, S.cursor, { active: false })) || null;
+    renderStatusbar();
+  }
+
   function renderSourcePane(E, ro) {
     const issues = E.issues || E.view.issues || [];
-    const lines = (E.source.match(/\n/g) || []).length + 1;
     const marked = new Map();
     for (const i of issues) if (i.line) marked.set(i.line, (marked.get(i.line) ? marked.get(i.line) + ' ' : '') + i.message);
-    const gutter = h('div', { class: 'ed-lines', 'aria-hidden': 'true' },
-      Array.from({ length: lines }, (_, n) => h('span', { class: marked.has(n + 1) ? 'has-issue' : null, title: marked.get(n + 1) || null, text: String(n + 1) })));
-    const area = h('textarea', { class: 'ed-code ed-source-text', 'aria-label': 'Runbook source', 'data-fk': 'source', spellcheck: 'false', wrap: 'off', readonly: ro || null, value: E.source,
-      oninput: (e) => {
-        E.source = e.target.value; E.status = 'unsaved'; renderSaveState();
+    const code = window.NeroCode.area({
+      key: 'source:' + E.view.item.id, value: E.source, readonly: ro, label: 'Runbook source', fk: 'source', issues: marked,
+      onInput: (text) => {
+        E.source = text; E.status = 'unsaved'; renderSaveState();
         if (E.split) { clearTimeout(E.checkTimer); E.checkTimer = setTimeout(checkSource, 600); }
       },
-      onscroll: (e) => { gutter.scrollTop = e.target.scrollTop; } });
-    const jump = (line) => {
-      const at = E.source.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
-      area.focus();
-      area.setSelectionRange(at, at);
-      const per = area.scrollHeight / lines;
-      area.scrollTop = Math.max(0, (line - 4) * per);
-    };
+      onCursor: codeCursor, onGoto: () => openPalette(':'),
+    });
+    E.code = code;
+    const jump = (line) => code.jump(line);
     return h('div', { class: 'ed-source-pane' },
-      h('div', { class: 'ed-code-wrap' }, gutter, area),
+      code.el,
       issues.length ? h('ul', { class: 'ed-issues', 'aria-label': 'Problems in the text' }, issues.map((i) => h('li', {},
         i.line ? h('button', { type: 'button', class: 'btn btn-quiet btn-inline', 'data-fk': 'issue:' + i.line, text: 'Line ' + i.line, onclick: () => jump(i.line) }) : null,
         ' ' + i.message))) : null,
@@ -2251,7 +2278,7 @@
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
-    if (k === 's') { e.preventDefault(); const E = S.editor; const p = E.part && E.view.parts.find((x) => x.path === E.part); if (p) savePart(p); else if (E.mode === 'source') saveSource(); else flushSave(); }
+    if (k === 's') { e.preventDefault(); editorSave(); }
     else if (k === 'z' && !e.shiftKey && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('undo', 'redo'); }
     else if ((k === 'y' || (k === 'z' && e.shiftKey)) && S.editor.mode === 'blocks') { e.preventDefault(); undoRedo('redo', 'undo'); }
     else if (k === 'e') { e.preventDefault(); S.editor.mode = S.editor.mode === 'blocks' && S.editor.doc ? 'source' : 'blocks'; if (!S.editor.doc) S.editor.mode = 'source'; render(); }
@@ -2661,6 +2688,25 @@
     const add = (group, label, run, detail) => out.push({ group, label, run, detail: detail || '' });
     add('Go to', onLibrary() ? 'Back to the run' : 'Runbooks', () => { if (S.screen === 'editor') closeEditor(); else showScreen(onLibrary() ? 'runs' : 'library'); });
     add('Runbook', 'New runbook from a template', () => { S.tplOpen = true; S.screen = 'library'; render({ focusField: 'lib:tpl-q' }); });
+    for (const r of recent()) {
+      if (r.kind === 'runbook') { const item = (S.library || []).find((x) => x.id === r.id); if (item) add('Recent', item.title, () => openEditor(item), 'runbook'); }
+      else if (r.id !== S.runId && S.runs.some((x) => x.run_id === r.id)) add('Recent', r.title, () => { S.screen = 'runs'; selectRun(r.id); }, 'run');
+    }
+    for (const item of (S.library || [])) add('Runbook', 'Edit ' + item.title, () => openEditor(item), item.stage_label || '');
+    const E = S.screen === 'editor' ? S.editor : null;
+    if (E) {
+      const codeShown = !!(E.code && E.code.ta.isConnected);
+      add('Editor', 'Save', () => editorSave(), 'Ctrl+S');
+      if (codeShown) {
+        add('Editor', 'Find', () => E.code.find(false), 'Ctrl+F');
+        if (E.view.editable) add('Editor', 'Replace', () => E.code.find(true), 'Ctrl+H');
+        add('Editor', 'Go to line...', () => openPalette(':'), 'Ctrl+G');
+      }
+      if (E.doc) add('Editor', E.mode === 'source' ? 'Show the blocks' : 'Show the text', () => { E.mode = E.mode === 'source' ? 'blocks' : 'source'; E.part = null; render(); }, 'Ctrl+E');
+      add('Editor', 'Close the editor', () => closeEditor());
+      if (E.doc) E.doc.steps.forEach((s, i) => add('Step', s.def.title, () => editorGoStep(E, i), s.def.kind));
+    }
+    add('Help', 'Keyboard shortcuts', () => showShortcuts(), 'F1');
     for (const r of S.runs) if (r.run_id !== S.runId) add('Open run', r.title, () => { S.screen = 'runs'; selectRun(r.run_id); }, r.counts || '');
     if (S.view && S.screen !== 'editor') {
       for (const s of S.view.steps) add('Step', (s.outline || s.number) + '  ' + s.title, () => { S.screen = 'runs'; goStep(S.view, s.id); }, s.sentence || s.state || '');
@@ -2708,7 +2754,62 @@
     parts.push(text.slice(from));
     return parts;
   }
-  function openPalette() {
+  // ---- recent runbooks and runs, kept on this device (the MRU list of Notepad++) ---------------
+  const RECENT = 'nerorun.recent';
+  function recent() {
+    try { const r = JSON.parse(localStorage.getItem(RECENT) || '[]'); return Array.isArray(r) ? r.slice(0, 8) : []; } catch (_) { return []; }
+  }
+  function remember(kind, id, title) {
+    if (!id) return;
+    const next = [{ kind, id, title }].concat(recent().filter((r) => !(r.kind === kind && r.id === id))).slice(0, 8);
+    try { localStorage.setItem(RECENT, JSON.stringify(next)); } catch (_) { /* private mode */ }
+  }
+
+  function editorSave() {
+    const E = S.editor;
+    if (!E) return;
+    const p = E.part && E.view.parts.find((x) => x.path === E.part);
+    if (p) savePart(p); else if (E.mode === 'source') saveSource(); else flushSave();
+  }
+  // A step of the runbook being edited: its card in the blocks, its heading in the text.
+  function editorGoStep(E, i) {
+    const s = E.doc.steps[i];
+    if (E.mode === 'source' && E.code) {
+      const line = E.source.split('\n').findIndex((l) => /^#{2,6}\s/.test(l) && l.includes('{#' + s.def.id + '}'));
+      if (line >= 0) { E.code.jump(line + 1); return; }
+    }
+    if (E.mode !== 'blocks' && E.mode !== 'source') { E.mode = 'blocks'; render(); }
+    const card = document.getElementById('ed-step-' + i);
+    if (card) { card.scrollIntoView({ block: 'start' }); const f = card.querySelector('input, textarea, select'); if (f) f.focus({ preventScroll: true }); }
+  }
+
+  // Every key of the window in one sheet, grouped as the palette groups its commands.
+  const SHORTCUTS = [
+    ['Everywhere', [['Ctrl+Shift+P, Ctrl+K, F1', 'Command palette'], ['> @ # :', 'In the palette: commands, steps, templates, a line or step number'], ['Ctrl + / Ctrl - / Ctrl 0', 'Text size'], ['Escape', 'Close a panel, a menu or the palette']]],
+    ['A run', [['Alt+Up / Alt+Down', 'Previous or next step'], ['F6 / Shift+F6', 'Next or previous column'], ['Ctrl+Shift+F', 'Focus on the current step'], ['Ctrl+PageDown / Ctrl+PageUp', 'Next or previous open run']]],
+    ['Runbook editor', [['Ctrl+S', 'Save'], ['Ctrl+E', 'Blocks or text'], ['Ctrl+Z / Ctrl+Y', 'Undo, redo']]],
+    ['Text of a runbook', [['Ctrl+F / Ctrl+H', 'Find, replace'], ['F3 / Shift+F3', 'Next, previous match'], ['Alt+C / Alt+W / Alt+R', 'Match case, whole word, regular expression'], ['Ctrl+G', 'Go to a line'],
+      ['Tab / Shift+Tab, Ctrl+] / Ctrl+[', 'Indent, outdent'], ['Ctrl+D', 'Duplicate the lines'], ['Alt+Up / Alt+Down', 'Move the lines'], ['Shift+Alt+Up / Down', 'Copy the lines'],
+      ['Ctrl+Shift+K, Ctrl+L', 'Delete the lines'], ['Ctrl+Enter / Ctrl+Shift+Enter', 'New line below, above'], ['Ctrl+/', 'Comment or uncomment'], ['Ctrl+U / Ctrl+Shift+U', 'Lower, upper case'],
+      ['Home', 'First character, then line start'], ['Escape, then Tab', 'Leave the text with the keyboard']]],
+  ];
+  function showShortcuts() {
+    if (document.getElementById('shortcuts')) return;
+    const back = document.activeElement;
+    const close = () => { shade.remove(); if (back && back.isConnected) back.focus(); };
+    const done = h('button', { type: 'button', class: 'btn btn-outline', text: 'Close', onclick: close });
+    const box = h('div', { class: 'pal keys', id: 'shortcuts', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'keys-h' },
+      h('div', { class: 'keys-head' }, h('h2', { id: 'keys-h', text: 'Keyboard shortcuts' }), done),
+      h('div', { class: 'keys-body' }, SHORTCUTS.map(([group, rows]) => h('section', {},
+        h('h3', { text: group }),
+        h('dl', {}, rows.flatMap(([k, w]) => [h('dt', {}, k.split(/(\s\/\s|,\s)/).map((p) => (/^(\s\/\s|,\s)$/.test(p) ? p : h('kbd', { text: p })))), h('dd', { text: w })]))))));
+    const shade = h('div', { class: 'pal-shade', onpointerdown: (e) => { if (e.target === shade) close(); } }, box);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    document.body.append(shade);
+    done.focus();
+  }
+
+  function openPalette(prefix) {
     if (document.getElementById('palette')) return;
     loadTemplates();
     const back = document.activeElement;
@@ -2722,7 +2823,7 @@
     }
     let shown = [];
     let at = 0;
-    const input = h('input', { type: 'text', class: 'pal-input', 'aria-label': 'Command', placeholder: 'Type a command, a step, a run, a template or a theme', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'pal-list', autocomplete: 'off', spellcheck: 'false' });
+    const input = h('input', { type: 'text', class: 'pal-input', 'aria-label': 'Command', placeholder: 'Search everything, or start with  >  commands   @  steps   #  templates   :  line or step', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'pal-list', autocomplete: 'off', spellcheck: 'false', value: prefix || '' });
     const list = h('ul', { class: 'pal-list', id: 'pal-list', role: 'listbox' });
     const count = h('span', { class: 'pal-count' });
     const box = h('div', { class: 'pal', id: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
@@ -2734,8 +2835,38 @@
       if (run) run();
       else if (back && back.isConnected) back.focus();
     }
+    // ":12" goes to line 12 of the text being edited, or to step 12 (or 5.1) of the run.
+    function gotoItems(arg) {
+      const E = S.screen === 'editor' ? S.editor : null;
+      if (E && E.code && E.code.ta.isConnected) {
+        const n = parseInt(arg, 10);
+        const lines = (E.code.ta.value.match(/\n/g) || []).length + 1;
+        if (!n) return [{ group: 'Go to', label: 'Type a line number, 1 to ' + lines, run: null, detail: '' }];
+        return [{ group: 'Go to', label: 'Line ' + Math.min(n, lines), run: () => E.code.jump(n), detail: 'of ' + lines }];
+      }
+      if (S.view && S.screen !== 'editor') {
+        const s = S.view.steps.find((x) => String(x.outline || x.number) === arg);
+        if (!arg) return [{ group: 'Go to', label: 'Type a step number, like 4 or 5.1', run: null, detail: '' }];
+        return s ? [{ group: 'Go to', label: 'Step ' + arg + '  ' + s.title, run: () => { S.screen = 'runs'; goStep(S.view, s.id); }, detail: s.sentence || '' }]
+          : [{ group: 'Go to', label: 'No step ' + arg, run: null, detail: '' }];
+      }
+      return [{ group: 'Go to', label: 'Open a run or the text of a runbook first', run: null, detail: '' }];
+    }
+    const ONLY = { '>': (c) => !['Step', 'Template', 'Open run', 'Recent'].includes(c.group) && !c.label.startsWith('Edit '), '@': (c) => c.group === 'Step', '#': (c) => c.group === 'Template' };
     function draw() {
-      const q = input.value.trim();
+      const raw = input.value.trimStart();
+      if (raw.startsWith(':')) {
+        shown = gotoItems(raw.slice(1).trim()).map((c) => ({ c, m: { score: 0, hits: [] } }));
+        at = 0;
+        list.replaceChildren(...shown.map((x, i) => h('li', { role: 'option', id: 'pal-' + i, class: 'pal-item' + (x.c.run ? '' : ' pal-info'), 'aria-selected': String(i === at), onclick: () => { if (x.c.run) close(x.c.run); } },
+          h('span', { class: 'pal-group', text: x.c.group }), h('span', { class: 'pal-label', text: x.c.label }), h('span', { class: 'pal-detail', text: x.c.detail }))));
+        count.textContent = '';
+        mark();
+        return;
+      }
+      const only = ONLY[raw[0]];
+      const q = (only ? raw.slice(1) : raw).trim();
+      const pool = only ? all.filter(only) : q ? all : all; // nothing typed: everything, recent first
       // The name of the command first. With two words or more, the first may name the group:
       // "theme nord", "step migr".
       const viaGroup = (c) => {
@@ -2745,7 +2876,7 @@
         const off = c.group.length + 1;
         return { score: m.score - 2, hits: m.hits.filter((i) => i >= off).map((i) => i - off) };
       };
-      shown = all.map((c) => ({ c, m: fuzzy(q, c.label) || viaGroup(c) }))
+      shown = pool.map((c) => ({ c, m: fuzzy(q, c.label) || viaGroup(c) }))
         .filter((x) => x.m && (!q || x.m.score > -6)).sort((a, b) => b.m.score - a.m.score).slice(0, 60);
       at = Math.min(at, Math.max(0, shown.length - 1));
       list.replaceChildren(...shown.map((x, i) => h('li', { role: 'option', id: 'pal-' + i, class: 'pal-item', 'aria-selected': String(i === at),
@@ -2769,7 +2900,7 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); mark(); }
       else if (e.key === 'PageDown') { e.preventDefault(); at = Math.min(shown.length - 1, at + 8); mark(); }
       else if (e.key === 'PageUp') { e.preventDefault(); at = Math.max(0, at - 8); mark(); }
-      else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) close(shown[at].c.run); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (shown[at] && shown[at].c.run) close(shown[at].c.run); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'Tab') e.preventDefault();
     });
@@ -2778,10 +2909,12 @@
     input.focus();
   }
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); openPalette(); return; }
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
     if ((k === 'p' && e.shiftKey) || (k === 'k' && !e.shiftKey)) { e.preventDefault(); openPalette(); }
+    else if (k === 'g' && !e.shiftKey && !(document.activeElement && document.activeElement.classList.contains('code-ta'))) { e.preventDefault(); openPalette(':'); }
     else if (NL() && !e.shiftKey && (k === '=' || k === '+')) { e.preventDefault(); NL().stepSize(1); }
     else if (NL() && e.shiftKey && k === '+') { e.preventDefault(); NL().stepSize(1); }
     else if (NL() && !e.shiftKey && (k === '-' || k === '_')) { e.preventDefault(); NL().stepSize(-1); }
