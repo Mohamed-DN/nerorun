@@ -87,6 +87,21 @@ pub struct StepView {
     pub deviations: Vec<Deviation>,
     /// Output attached to the step (what its command printed), in order.
     pub outputs: Vec<Output>,
+    /// Files attached to the step as evidence, in order.
+    pub files: Vec<Attached>,
+}
+
+/// A file attached to a step: what the signed history knows of it. The bytes are kept by the
+/// workspace under the hash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Attached {
+    pub attempt: u32,
+    pub name: String,
+    pub size: u64,
+    /// BLAKE3 of the bytes, lowercase hex.
+    pub hash: String,
+    pub by: DeviceId,
+    pub at: Timestamp,
 }
 
 /// Output attached to a step: text pasted by whoever ran its command.
@@ -119,6 +134,13 @@ pub struct Closure {
 }
 
 impl StepView {
+    /// Whether the step was ever started or ended: output and files belong to a step that ran.
+    fn has_run(&self) -> bool {
+        self.attempts
+            .iter()
+            .any(|a| a.started_at.is_some() || a.ended_at.is_some())
+    }
+
     fn current_attempt(&self) -> u32 {
         self.attempts.last().map_or(1, |a| a.number)
     }
@@ -281,6 +303,7 @@ impl RunState {
                 skip_reason: None,
                 deviations: Vec::new(),
                 outputs: Vec::new(),
+                files: Vec::new(),
             })
             .collect();
         Self {
@@ -803,11 +826,7 @@ impl RunState {
                 let view = self
                     .step(&step)
                     .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
-                if view
-                    .attempts
-                    .iter()
-                    .all(|a| a.started_at.is_none() && a.ended_at.is_none())
-                {
+                if !view.has_run() {
                     return Err(RunError::OutputBeforeStart(step));
                 }
                 let text = text.trim_end().trim_start_matches(['\n', '\r']).to_owned();
@@ -823,6 +842,45 @@ impl RunState {
                     attempt: view.current_attempt(),
                     step,
                     text,
+                }
+            }
+            Command::AttachFile {
+                step,
+                name,
+                size,
+                hash,
+            } => {
+                let view = self
+                    .step(&step)
+                    .ok_or_else(|| RunError::UnknownStep(step.clone()))?;
+                if !view.has_run() {
+                    return Err(RunError::OutputBeforeStart(step));
+                }
+                let name = name.trim().to_owned();
+                if name.is_empty()
+                    || name.contains(['/', '\\', '\0'])
+                    || name == "."
+                    || name == ".."
+                {
+                    return Err(RunError::BadFile(format!(
+                        "`{name}` is not a file name (no folders)"
+                    )));
+                }
+                if hash.len() != 64
+                    || !hash
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(RunError::BadFile(
+                        "the hash is not 64 lowercase hex digits".into(),
+                    ));
+                }
+                RunEvent::FileAttached {
+                    attempt: view.current_attempt(),
+                    step,
+                    name,
+                    size,
+                    hash,
                 }
             }
             Command::Close { note } => {
@@ -944,6 +1002,7 @@ impl RunState {
             | Command::Fail { step, .. }
             | Command::Deviate { step, .. }
             | Command::AttachOutput { step, .. }
+            | Command::AttachFile { step, .. }
             | Command::Retry { step } => match self.step(step) {
                 Some(view) if view.def.agent => Ok(()),
                 Some(_) => deny(&format!(
@@ -1093,6 +1152,23 @@ impl RunState {
                     at,
                 };
                 self.step_mut(step)?.deviations.push(deviation);
+            }
+            RunEvent::FileAttached {
+                step,
+                attempt,
+                name,
+                size,
+                hash,
+            } => {
+                let file = Attached {
+                    attempt: *attempt,
+                    name: name.clone(),
+                    size: *size,
+                    hash: hash.clone(),
+                    by,
+                    at,
+                };
+                self.step_mut(step)?.files.push(file);
             }
             RunEvent::OutputAttached {
                 step,

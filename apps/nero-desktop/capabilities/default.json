@@ -21,6 +21,8 @@
     "allow-open-run-window",
     "allow-open-pane-window",
     "allow-close-pane-window",
+    "allow-attach-file",
+    "allow-check-files",
     "allow-whoami",
     "allow-library",
     "allow-library-open-file",

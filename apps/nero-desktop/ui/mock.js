@@ -35,7 +35,7 @@
   const hash = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0');
   const T0 = now0 - 40 * MIN;
 
-  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null, deviations: [], outputs: [] }));
+  const steps = defs.map((d) => ({ def: d, state: 'pending', attempts: [{ number: 1 }], notes: [], gate: null, skip_reason: null, deviations: [], outputs: [], files: [] }));
   const byId = (id) => steps.find((s) => s.def.id === id);
   const history = [];
   const participants = [
@@ -217,6 +217,7 @@
           : null,
         actions: actionsFor(s), is_final: false,
         deviations: (s.deviations || []).map((d) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length }, d)),
+        files: (s.files || []).map((f) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length, here: true }, f)),
         outputs: (s.outputs || []).map((o) => Object.assign({ by: 'you', you: true, attempt: s.attempts.length, lines: o.text.split('\n').length }, o)),
         proof: ['passed', 'failed', 'skipped'].includes(s.state) ? (s.def.id === 'backup' ? 'confirmed' : 'declared') : null,
         link: s.def.link ? Object.assign({ child_run: s.child_run || null }, s.def.link) : null,
@@ -464,6 +465,15 @@
     },
     // The demo checks only one thing: a line with TODO is a problem.
     // In a plain browser a pane window is a browser window on the same page.
+    // The demo has no file dialog: it attaches a made-up file.
+    attach_file: (a) => {
+      const d = byId(a.step);
+      if (!actionsFor(d).includes('attach')) refuse('Files are attached to a step that ran.');
+      d.files.push({ name: 'migration-output.log', size: 2381, hash: 'af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262', at: iso(Math.floor(Date.now() / 1000)) });
+      log('File attached to step ' + num(a.step), 'migration-output.log, 2381 bytes');
+      return view();
+    },
+    check_files: () => ({ intact: steps.reduce((n, s) => n + s.files.length, 0), changed: [], missing: [] }),
     open_pane_window: (a) => {
       const w = window.open('index.html?run=' + encodeURIComponent(a.run) + '&pane=' + encodeURIComponent(a.pane), 'pane-' + a.pane, 'width=520,height=820');
       if (!w) refuse('The browser blocked the new window.');

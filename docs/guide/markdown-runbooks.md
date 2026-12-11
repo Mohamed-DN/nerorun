@@ -182,6 +182,27 @@ The output is signed with the step's current attempt and shown in the execution 
 **Output attached**. Text that looks like a token or a password is removed before it is signed.
 One attachment holds at most 64 KB; larger files come with evidence attachments.
 
+**Attach a file** keeps a file as evidence: a screenshot, a log, a dump of a schema. From the
+command line:
+
+```sh
+nero attach-file <run> dump schema.sql
+```
+
+A copy is kept in `.nero/blobs/`, named by its BLAKE3 hash. Only the file's name, size and hash go
+into the signed history; the bytes stay in the workspace.
+
+- A text file has its secrets (tokens, passwords) removed before it is kept, so the hash is of the
+  copy that is kept.
+- The file you picked is not changed.
+- One file holds at most 256 MB.
+
+`nero run verify <run>` and **Check the files of this run** hash every kept file again and say
+which ones changed since they were attached. `nero run verify` fails when one has changed.
+
+Kept files do not travel with sync. On another device a file shows as "not in this workspace",
+while its name, size and hash stay signed.
+
 Each step that has an outcome shows what that outcome rests on:
 
 - **Two people**: one person started the step and another ended it.

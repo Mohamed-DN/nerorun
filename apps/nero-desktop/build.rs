@@ -19,6 +19,8 @@ fn main() {
         "open_run_window",
         "open_pane_window",
         "close_pane_window",
+        "attach_file",
+        "check_files",
         "whoami",
         "library",
         "library_open_file",

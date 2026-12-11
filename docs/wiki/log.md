@@ -543,3 +543,33 @@ suite. If it fails again, capture the `Err` text before changing anything.
 - **Tests.** There is no JS test harness, so the keyboard checks were run in the browser preview
   through scripted key events. The Rust side has the `windows.rs` unit tests and
   `tests/commands.rs`.
+
+## 2026-12-11 Phase 9: evidence attachments
+
+- **Engine.** New `Command::AttachFile{step,name,size,hash}`, recorded as
+  `RunEvent::FileAttached{step,attempt,name,size,hash}`.
+  - It is refused on a step that never ran, with `has_run()` now shared with AttachOutput.
+  - It is refused with `BadFile` when the name holds a folder (`/`, `\`, NUL, `.`, `..`) or the
+    hash is not 64 lowercase hex digits.
+  - The attachment lands in `StepView.files` as `Attached`. The pack gains `"files"` only on steps
+    that have files. The execution record gains `## Files attached`, a table with the full hash.
+- **Workspace.** In `files.rs`, `attach_file` works in this order:
+  - reads the file, up to `MAX_FILE` (256 MiB);
+  - redacts it when it is UTF-8 without NUL;
+  - hashes what will be kept;
+  - writes `.nero/blobs/<hash>` through a `.part` file and a rename, skipping this when the hash
+    is already there;
+  - signs the attachment.
+
+  `check_files` re-hashes each kept file, as `FileProblem::Missing` or `Changed`. `has_blob` is
+  the cheap existence check behind each refresh of the cockpit.
+- **CLI.**
+  - `nero attach-file RUN STEP FILE`.
+  - `nero run verify` lists each file and fails if one changed.
+- **Desktop.**
+  - `attach_file` opens the Open dialog in Rust; the page still gets no file-system permission.
+  - `check_files` returns a `FileReport`.
+  - `FileRow.here` comes from `has_blob`.
+  - The UI has "Attach a file" next to "Attach output", a "Files attached" list with the short
+    hash, and "Check the files of this run".
+- **Known gap.** Blobs are not synced. A file attached on another device shows as not here.

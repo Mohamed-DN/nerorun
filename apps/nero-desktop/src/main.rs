@@ -251,6 +251,40 @@ async fn library(state: State<'_, AppState>) -> Result<Vec<LibraryItem>, String>
     state.current()?.library().await
 }
 
+/// Asks for a file with the system's Open dialog and attaches it to the step as evidence. `None`
+/// when the person cancelled.
+#[tauri::command]
+async fn attach_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    run: String,
+    step: String,
+) -> Result<Option<CockpitView>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let session = state.current()?;
+    let root = state.root.lock().map_err(|_| "Internal error.")?.clone();
+    let Some(file) = picked(
+        app.dialog()
+            .file()
+            .set_directory(&root)
+            .set_title("Attach a file as evidence")
+            .blocking_pick_file(),
+    )?
+    else {
+        return Ok(None);
+    };
+    session.attach_file(&run, &step, &file).await.map(Some)
+}
+
+/// Re-hashes every file attached to the run and says which changed or are missing.
+#[tauri::command]
+async fn check_files(
+    state: State<'_, AppState>,
+    run: String,
+) -> Result<session::FileReport, String> {
+    state.current()?.check_files(&run).await
+}
+
 /// Asks for a runbook file with the system's Open dialog and adds it as a draft. `None` when the
 /// person cancelled.
 #[tauri::command]
@@ -527,6 +561,8 @@ fn main() {
             open_run_window,
             open_pane_window,
             close_pane_window,
+            attach_file,
+            check_files,
             whoami,
             library,
             library_open_file,

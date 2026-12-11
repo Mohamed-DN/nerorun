@@ -540,3 +540,33 @@ fn output_is_attached_from_standard_input_and_shows_in_the_record() {
         "{record}"
     );
 }
+
+#[test]
+fn an_attached_file_is_verified_and_a_changed_one_fails_verify() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("f.yaml"),
+        "id: 0193a5f0-0000-7000-8000-0000000000cb\ntitle: s\nrevision: 1\nsteps:\n  - {id: dump, title: Dump, kind: shell, command: echo hi}\n",
+    )
+    .unwrap();
+    std::fs::write(env.path().join("out.txt"), "3 tables\n").unwrap();
+    let run = env
+        .ok(&["run", "start", "f.yaml", "--quiet"])
+        .trim()
+        .to_owned();
+    env.ok(&["step", "start", &run, "dump"]);
+    let said = env.ok(&["attach-file", &run, "dump", "out.txt"]);
+    let hash = said.trim().rsplit(' ').next().unwrap().to_owned();
+    let verified = env.ok(&["run", "verify", &run]);
+    assert!(
+        verified.contains("file out.txt on `dump`: intact"),
+        "{verified}"
+    );
+    assert!(env.ok(&["run", "record", &run]).contains(&hash));
+
+    std::fs::write(env.path().join(".nero/blobs").join(&hash), "4 tables\n").unwrap();
+    env.nero(&["run", "verify", &run])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("CHANGED"));
+}

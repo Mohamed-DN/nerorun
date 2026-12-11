@@ -115,7 +115,50 @@ impl Session {
 
     pub async fn cockpit(&self, run: &str) -> Result<CockpitView, String> {
         let ws = self.workspace().await?;
-        Ok(cockpit_view(&self.load(&ws, run).await?, self.me))
+        Ok(self.view(&ws, &self.load(&ws, run).await?))
+    }
+
+    /// The run's view, with each attached file marked when its bytes are not in this workspace.
+    fn view(&self, ws: &Workspace, run: &nero_runbook::Run) -> CockpitView {
+        let mut v = cockpit_view(run, self.me);
+        for f in v.steps.iter_mut().flat_map(|s| s.files.iter_mut()) {
+            f.here = ws.has_blob(&f.hash);
+        }
+        v
+    }
+
+    /// Keeps a copy of the file at `path` as evidence on the step and signs its name, size and
+    /// hash. Text files are redacted first; the original is not changed.
+    pub async fn attach_file(
+        &self,
+        run: &str,
+        step: &str,
+        path: &std::path::Path,
+    ) -> Result<CockpitView, String> {
+        let id = parse_run(run)?;
+        let ws = self.workspace().await?;
+        let key = ws.device_key().map_err(|e| explain(&e))?;
+        let (run, _) = ws
+            .attach_file(&key, id, step.into(), path)
+            .await
+            .map_err(|e| explain(&e))?;
+        Ok(self.view(&ws, &run))
+    }
+
+    /// Re-hashes every attached file of the run: the names of those whose kept bytes changed
+    /// since they were attached, and of those missing here.
+    pub async fn check_files(&self, run: &str) -> Result<FileReport, String> {
+        let ws = self.workspace().await?;
+        let run = self.load(&ws, run).await?;
+        let mut report = FileReport::default();
+        for c in ws.check_files(&run) {
+            match c.problem {
+                None => report.intact += 1,
+                Some(nero_workspace::FileProblem::Missing) => report.missing.push(c.name),
+                Some(nero_workspace::FileProblem::Changed) => report.changed.push(c.name),
+            }
+        }
+        Ok(report)
     }
 
     /// Starts a run of the runbook file at `path` (relative paths are relative to the workspace).
@@ -259,7 +302,7 @@ impl Session {
             .record(&key, id, command)
             .await
             .map_err(|e| explain(&e))?;
-        Ok(cockpit_view(&run, self.me))
+        Ok(self.view(&ws, &run))
     }
 
     /// Writes `evidence-<run>.json` into the workspace folder and returns its path.
@@ -448,6 +491,14 @@ fn explain_refusal(e: &RunError) -> String {
         }
         other => other.to_string(),
     }
+}
+
+/// What re-hashing a run's attached files found.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct FileReport {
+    pub intact: usize,
+    pub changed: Vec<String>,
+    pub missing: Vec<String>,
 }
 
 #[cfg(test)]
@@ -662,6 +713,43 @@ mod tests {
         );
         let v = act("pass", None).await.expect("pass");
         assert_eq!(v.steps[0].proof, Some("declared"));
+    }
+
+    #[tokio::test]
+    async fn a_file_attached_to_a_step_shows_and_its_check_finds_a_change() {
+        let e = env().await;
+        let s = &e.session;
+        let file = e._root.path().join("f.yaml");
+        std::fs::write(
+            &file,
+            "id: 0193a5f0-0000-7000-8000-0000000000cc\ntitle: s\nrevision: 1\nsteps:\n  - {id: dump, title: Dump, kind: shell, command: echo hi}\n",
+        )
+        .unwrap();
+        let v = s.start_run(file.to_str().unwrap()).await.expect("starts");
+        let run = v.run_id.clone();
+        s.act(&run, "start", Some("dump"), None, None, Default::default())
+            .await
+            .expect("start");
+        let evidence = e._root.path().join("evidence.txt");
+        std::fs::write(&evidence, "3 tables\n").unwrap();
+        let v = s
+            .attach_file(&run, "dump", &evidence)
+            .await
+            .expect("attach");
+        let f = &v.steps[0].files[0];
+        assert_eq!(
+            (f.name.as_str(), f.size, f.here, f.you),
+            ("evidence.txt", 9, true, true)
+        );
+        let r = s.check_files(&run).await.unwrap();
+        assert_eq!((r.intact, r.changed.len()), (1, 0));
+
+        let ws = s.workspace().await.unwrap();
+        std::fs::write(ws.blob_path(&f.hash), "4 tables\n").unwrap();
+        let r = s.check_files(&run).await.unwrap();
+        assert_eq!(r.changed, vec!["evidence.txt".to_owned()]);
+        std::fs::remove_file(ws.blob_path(&f.hash)).unwrap();
+        assert!(!s.cockpit(&run).await.unwrap().steps[0].files[0].here);
     }
 
     #[tokio::test]

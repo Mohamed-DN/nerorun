@@ -112,6 +112,16 @@ pub enum Command {
         step: StepId,
         text: String,
     },
+    /// Attaches a file to a step's current attempt as evidence. Only its name, size and BLAKE3
+    /// hash are signed; the bytes are kept by the workspace, which checks them against the hash.
+    AttachFile {
+        step: StepId,
+        /// The file's own name, without any folder.
+        name: String,
+        size: u64,
+        /// BLAKE3 of the bytes kept, in lowercase hex.
+        hash: String,
+    },
     /// Closes a run whose steps are all done and whose final checks passed. Nothing more can be
     /// recorded after it.
     Close {
@@ -182,6 +192,7 @@ impl Command {
             Command::Close { note } => Command::Close {
                 note: note.map(clean),
             },
+            other @ Command::AttachFile { .. } => other,
             Command::AttachOutput { step, text } => Command::AttachOutput {
                 step,
                 text: clean(text),
@@ -209,6 +220,7 @@ impl Command {
             Command::Deviate { instead, .. } => Some(instead),
             Command::Close { note } => note.as_deref(),
             Command::AttachOutput { text, .. } => Some(text),
+            Command::AttachFile { .. } => None,
             Command::Start { .. }
             | Command::Retry { .. }
             | Command::StartChild { .. }
@@ -332,6 +344,13 @@ pub enum RunEvent {
         attempt: u32,
         text: String,
     },
+    FileAttached {
+        step: StepId,
+        attempt: u32,
+        name: String,
+        size: u64,
+        hash: String,
+    },
 }
 
 impl RunEvent {
@@ -347,7 +366,8 @@ impl RunEvent {
             | RunEvent::ChildEnded { step, .. }
             | RunEvent::GateDecided { step, .. }
             | RunEvent::DeviationDeclared { step, .. }
-            | RunEvent::OutputAttached { step, .. } => Some(step),
+            | RunEvent::OutputAttached { step, .. }
+            | RunEvent::FileAttached { step, .. } => Some(step),
             RunEvent::NoteAdded { step, .. } => step.as_ref(),
             RunEvent::RunCreated { .. }
             | RunEvent::RunCancelled { .. }
@@ -428,6 +448,9 @@ impl RunEvent {
                 step, instead, why, ..
             } => format!("declared a deviation on `{step}`: {instead} (because {why})"),
             RunEvent::RunClosed { note } => with("closed the run".into(), note),
+            RunEvent::FileAttached {
+                step, name, size, ..
+            } => format!("attached the file {name} ({size} bytes) to `{step}`"),
             RunEvent::OutputAttached { step, text, .. } => format!(
                 "attached {} line(s) of output to `{step}`",
                 text.lines().count()
@@ -484,6 +507,18 @@ impl RunEvent {
             } => Command::Deviate { step, instead, why },
             RunEvent::RunClosed { note } => Command::Close { note },
             RunEvent::OutputAttached { step, text, .. } => Command::AttachOutput { step, text },
+            RunEvent::FileAttached {
+                step,
+                name,
+                size,
+                hash,
+                ..
+            } => Command::AttachFile {
+                step,
+                name,
+                size,
+                hash,
+            },
         })
     }
 }

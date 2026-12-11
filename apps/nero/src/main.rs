@@ -172,6 +172,13 @@ enum Cmd {
         /// The file holding the output, or `-` for standard input.
         from: PathBuf,
     },
+    /// Attach a file to a step as evidence: a copy is kept in `.nero/blobs/` under its BLAKE3
+    /// hash (a text file redacted first) and its name, size and hash are signed.
+    AttachFile {
+        run: RunId,
+        step: String,
+        file: PathBuf,
+    },
     /// Close a run once every step passed or was skipped and its final checks passed.
     Close {
         run: RunId,
@@ -656,6 +663,17 @@ async fn main() -> Result<()> {
             .await?;
             println!("output attached");
         }
+        Cmd::AttachFile { run, step, file } => {
+            let key = identity::load(&home()?)?;
+            let (_, kept) = workspace()
+                .await?
+                .attach_file(&key, run, step.into(), &file)
+                .await?;
+            println!("file attached: {} bytes, blake3 {}", kept.size, kept.hash);
+            if !kept.removed.is_empty() {
+                println!("removed before keeping it: {}", kept.removed.join(", "));
+            }
+        }
         Cmd::Close { run, note } => {
             record(run, Command::Close { note }).await?;
             println!("run closed");
@@ -718,7 +736,8 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             );
         }
         RunCmd::Verify { run } => {
-            let run = workspace().await?.load_run(run).await?; // opening verifies the whole chain
+            let ws = workspace().await?;
+            let run = ws.load_run(run).await?; // opening verifies the whole chain
             let authors: std::collections::BTreeSet<_> =
                 run.events().iter().map(|e| e.author.short()).collect();
             println!(
@@ -728,6 +747,25 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             );
             for line in report::what_it_proves(run.state()) {
                 println!("  {line}");
+            }
+            let checks = ws.check_files(&run);
+            let changed: Vec<_> = checks
+                .iter()
+                .filter(|c| c.problem == Some(nero_workspace::FileProblem::Changed))
+                .collect();
+            for c in &checks {
+                let state = match c.problem {
+                    None => "intact",
+                    Some(nero_workspace::FileProblem::Missing) => "not in this workspace",
+                    Some(nero_workspace::FileProblem::Changed) => "CHANGED since it was attached",
+                };
+                println!("  file {} on `{}`: {state}", c.name, c.step);
+            }
+            if !changed.is_empty() {
+                miette::bail!(
+                    "{} attached file(s) no longer match the hash in the signed history",
+                    changed.len()
+                );
             }
         }
         RunCmd::Export { run, output } => {

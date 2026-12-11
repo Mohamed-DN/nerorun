@@ -59,6 +59,9 @@ pub fn evidence_pack(run: &Run) -> Value {
             if !v.outputs.is_empty() {
                 step["outputs"] = json!(v.outputs);
             }
+            if !v.files.is_empty() {
+                step["files"] = json!(v.files);
+            }
             step
         })
         .collect();
@@ -345,6 +348,37 @@ fn deviations_section(
             d.by.short(),
             time(d.at),
             d.attempt
+        );
+    }
+}
+
+/// A table of the files attached as evidence, in step order, with each file's hash.
+fn files_section(
+    out: &mut String,
+    s: &crate::RunState,
+    name: &dyn Fn(&nero_core::StepId) -> String,
+) {
+    use std::fmt::Write;
+    let all: Vec<_> = s
+        .outline()
+        .into_iter()
+        .flat_map(|o| o.step.files.iter().map(move |f| (o.step, f)))
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    out.push_str("\n## Files attached\n\nEach file is kept in the workspace under its BLAKE3 hash; `nero run verify` checks it.\n\n| Step | File | Size | BLAKE3 | Attached by |\n|---|---|---|---|---|\n");
+    for (step, f) in all {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} bytes | `{}` | {} at {} (attempt {}) |",
+            cell(&name(&step.def.id)),
+            cell(&f.name),
+            f.size,
+            f.hash,
+            f.by.short(),
+            time(f.at),
+            f.attempt
         );
     }
 }
@@ -664,6 +698,7 @@ pub fn execution_record(run: &Run) -> String {
     };
     deviations_section(&mut out, s, &name);
     outputs_section(&mut out, s, &name);
+    files_section(&mut out, s, &name);
     if !s.open_points.is_empty() {
         out.push_str("\n## Open points\n\n| # | Point | State |\n|---|---|---|\n");
         for p in &s.open_points {

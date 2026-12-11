@@ -4,10 +4,12 @@
 //! the same safe way: chain, signatures and runbook rules verified on open, the run id checked,
 //! and the result compared with the head this device saw last (truncation witness).
 
+mod files;
 pub mod identity;
 mod lessons;
 mod library;
 mod linked;
+pub use files::{FileCheck, FileProblem, Kept, MAX_FILE};
 pub use lessons::{Lesson, Proposal};
 pub use library::Draft;
 pub use linked::child_outcome;

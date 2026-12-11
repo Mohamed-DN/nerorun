@@ -52,6 +52,8 @@ pub enum RunError {
     OutputTooLarge { max: usize },
     #[error("step `{0}` has not started: output is attached to a step that ran")]
     OutputBeforeStart(StepId),
+    #[error("cannot attach the file: {0}")]
+    BadFile(String),
     #[error("the run cannot be closed yet: {}", .waiting_on.iter().map(StepId::as_str).collect::<Vec<_>>().join(", "))]
     NotFinished { waiting_on: Vec<StepId> },
     #[error("inconsistent history: {0}")]

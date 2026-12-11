@@ -270,6 +270,31 @@
     if (el) el.focus();
   }
 
+  // ---- evidence files: picked with the system's dialog (in Rust), checked against their hash ---
+  function fmtSize(n) {
+    return n < 1024 ? n + ' bytes' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+  }
+  async function attachFile(view, step) {
+    if (S.busy) return;
+    S.busy = true;
+    try {
+      const v = await call('attach_file', { run: view.run_id, step: step.id });
+      if (v) { S.view = v; S.banner = { kind: 'status', text: 'File attached to step ' + (step.outline || step.number) + '. Its name, size and hash are signed.' }; }
+    } catch (e) { S.errors['step:' + step.id] = e.message; }
+    S.busy = false;
+    render({ keepFocus: 'act:attach-file' });
+  }
+  async function checkFiles(view) {
+    try {
+      const r = await call('check_files', { run: view.run_id });
+      const parts = [r.intact + (r.intact === 1 ? ' file matches' : ' files match') + ' its hash'];
+      if (r.changed.length) parts.push('CHANGED since attached: ' + r.changed.join(', '));
+      if (r.missing.length) parts.push('not in this workspace: ' + r.missing.join(', '));
+      S.banner = { kind: r.changed.length ? 'error' : 'status', text: parts.join('. ') + '.' };
+    } catch (e) { S.banner = { kind: 'error', text: e.message }; }
+    render({ keepFocus: 'files:check' });
+  }
+
   // ---- actions ----------------------------------------------------------------------------
   function field(key) { return (S.fields[key] || '').trim(); }
 
@@ -1072,6 +1097,16 @@
           h('div', { class: 'output-body' }, h('pre', { class: 'output-text', tabindex: '0', text: o.text }), copy));
       })));
     }
+    if (step.files && step.files.length) {
+      below.append(h('div', { class: 'files' }, h('h2', { text: 'Files attached' }),
+        h('ul', { class: 'file-list' }, step.files.map((f) => h('li', { class: f.here ? null : 'file-away' },
+          h('strong', { text: f.name }), ' ', h('span', { class: 'muted', text: fmtSize(f.size) }),
+          h('br'),
+          h('span', { class: 'note-meta', text: fmtWhen(f.at) + ', ' + f.by + (step.attempts.length > 1 ? ', attempt ' + f.attempt : '') }),
+          h('code', { class: 'file-hash', title: 'BLAKE3 of the kept file: ' + f.hash, text: f.hash.slice(0, 16) + '…' }),
+          f.here ? null : h('p', { class: 'hint', text: 'The file is not in this workspace: it was attached on another device, or deleted. Its name, size and hash stay in the signed history.' })))),
+        h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn btn-quiet', 'data-fk': 'files:check', text: 'Check the files of this run', onclick: () => checkFiles(view) }))));
+    }
     const recorded = step.attempts.filter((a) => a.values && a.values.length);
     if (recorded.length && order.includes('values')) {
       below.append(h('div', {}, h('h2', { text: 'Values recorded' }), recorded.map((a) => h('dl', { class: 'recorded' },
@@ -1211,6 +1246,10 @@
             if (requireText(step.id, 'dev-instead', 'Say what was done instead.') && requireText(step.id, 'dev-why', 'Say why it was done differently.')) doAct(step.id, 'deviate', { note: field(key('dev-instead')), rationale: field(key('dev-why')) });
           }))));
       }
+    }
+    if (has('attach')) {
+      const fileBtn = btn('btn-quiet', 'act:attach-file', 'Attach a file', () => attachFile(view, step));
+      if (row.isConnected || row.parentNode) row.append(fileBtn); else box.append(h('div', { class: 'btn-row' }, fileBtn));
     }
     if (has('attach')) {
       const open = S.fields[key('out-open')] === '1';

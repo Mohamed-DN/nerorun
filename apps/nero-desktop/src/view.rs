@@ -146,9 +146,25 @@ pub struct StepRow {
     pub deviations: Vec<DeviationRow>,
     /// Output attached to the step, in order.
     pub outputs: Vec<OutputRow>,
+    /// Files attached to the step as evidence, in order.
+    pub files: Vec<FileRow>,
     /// What the recorded outcome rests on (ADR 0011): "confirmed" (two people), "declared" (one
     /// person) or "agent_declared". None while the step has no outcome.
     pub proof: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileRow {
+    pub attempt: u32,
+    pub name: String,
+    pub size: u64,
+    pub hash: String,
+    pub by: String,
+    pub you: bool,
+    pub at: String,
+    /// False when the file's bytes are not in this workspace (attached on another device, or
+    /// deleted). Filled by the session, which knows the workspace.
+    pub here: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -684,6 +700,20 @@ fn step_row(
                 at: x.at.to_string(),
             })
             .collect(),
+        files: step
+            .files
+            .iter()
+            .map(|f| FileRow {
+                attempt: f.attempt,
+                name: f.name.clone(),
+                size: f.size,
+                hash: f.hash.clone(),
+                by: who(state, f.by, me),
+                you: f.by == me,
+                at: f.at.to_string(),
+                here: true,
+            })
+            .collect(),
         proof: state.proof(step).map(|p| match p {
             nero_runbook::Proof::Confirmed => "confirmed",
             nero_runbook::Proof::Declared => "declared",
@@ -1085,6 +1115,12 @@ fn describe(state: &RunState, event: &RunEvent) -> (String, Option<String>) {
         RunEvent::RunClosed { note } => {
             ("Run closed".to_owned(), note.as_deref().and_then(non_empty))
         }
+        RunEvent::FileAttached {
+            step, name, size, ..
+        } => (
+            format!("File attached to {}", step_label(state, step)),
+            Some(format!("{name}, {size} bytes")),
+        ),
         RunEvent::OutputAttached { step, text, .. } => (
             format!("Output attached to {}", step_label(state, step)),
             Some(format!("{} line(s)", text.lines().count())),
