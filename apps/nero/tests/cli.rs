@@ -570,3 +570,49 @@ fn an_attached_file_is_verified_and_a_changed_one_fails_verify() {
         .failure()
         .stdout(predicate::str::contains("CHANGED"));
 }
+
+#[test]
+fn a_witnessed_checkpoint_travels_in_the_pack_and_catches_a_cut_short_copy() {
+    let env = Env::new();
+    std::fs::write(
+        env.path().join("c.yaml"),
+        "id: 0193a5f0-0000-7000-8000-0000000000cd\ntitle: s\nrevision: 1\nsteps:\n  - {id: a, title: A, kind: manual}\n",
+    )
+    .unwrap();
+    let run = env
+        .ok(&["run", "start", "c.yaml", "--quiet"])
+        .trim()
+        .to_owned();
+    env.ok(&["step", "start", &run, "a"]);
+    env.ok(&["step", "pass", &run, "a"]);
+    env.ok(&["checkpoint", "sign", &run, "-o", "cp.note"]);
+    let note = std::fs::read_to_string(env.path().join("cp.note")).unwrap();
+    assert!(note.contains("\n\n\u{2014} nerorun.dev/device/"), "{note}");
+
+    // A second device, holding the same history, witnesses it.
+    env.as_approver(&["init"]).assert().success();
+    env.as_approver(&["checkpoint", "witness", "cp.note", "-o", "cp.note"])
+        .assert()
+        .success();
+    env.ok(&["checkpoint", "keep", "cp.note"]);
+    let verified = env.ok(&["run", "verify", &run]);
+    assert!(
+        verified.contains("checkpoint of 3 events, cosigned by"),
+        "{verified}"
+    );
+
+    env.ok(&["run", "export", &run, "-o", "pack.json"]);
+    let ok = env.ok(&["pack", "verify", "pack.json"]);
+    assert!(ok.contains("Witnessed: the whole history"), "{ok}");
+
+    // The same pack with its last event removed: the checkpoint catches it.
+    let mut pack: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(env.path().join("pack.json")).unwrap())
+            .unwrap();
+    pack["events"].as_array_mut().unwrap().pop();
+    std::fs::write(env.path().join("short.json"), pack.to_string()).unwrap();
+    env.nero(&["pack", "verify", "short.json"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cut short"));
+}

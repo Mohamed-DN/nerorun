@@ -130,6 +130,9 @@ enum Cmd {
     /// Check an exported evidence pack on its own.
     #[command(subcommand)]
     Pack(PackCmd),
+    /// Signed checkpoints of a run (C2SP notes) and witnesses that cosign them.
+    #[command(subcommand)]
+    Checkpoint(CheckpointCmd),
     /// Add a note to a run or to one of its steps.
     Note {
         run: RunId,
@@ -270,6 +273,27 @@ enum RunCmd {
 }
 
 #[derive(Debug, Subcommand)]
+enum CheckpointCmd {
+    /// Sign the head of a run's history as a checkpoint, keep it, and print the note (or write
+    /// it to --output) to hand to a witness.
+    Sign {
+        run: RunId,
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
+    /// Cosign a checkpoint note as a witness. Refused when it does not match the history held
+    /// here, or contradicts a checkpoint this device cosigned before (a truncated or forked
+    /// history). Prints the cosigned note, or writes it to --output.
+    Witness {
+        file: PathBuf,
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
+    /// Keep a checkpoint note (for example one a witness sent back) with the run.
+    Keep { file: PathBuf },
+}
+
+#[derive(Debug, Subcommand)]
 enum PackCmd {
     /// Re-verify signatures, chain, runbook rules and the summary of an evidence pack.
     Verify { file: PathBuf },
@@ -379,6 +403,33 @@ async fn main() -> Result<()> {
             identity::migrate(&home()?)?;
             println!("the key is in the credential store; the key file was deleted");
         }
+        Cmd::Checkpoint(c) => {
+            let ws = workspace().await?;
+            let key = identity::load(&home()?)?;
+            let out = |note: String, output: Option<PathBuf>| -> Result<()> {
+                match output {
+                    Some(path) => {
+                        std::fs::write(&path, note).into_diagnostic()?;
+                        println!("checkpoint written to {}", path.display());
+                    }
+                    None => print!("{note}"),
+                }
+                Ok(())
+            };
+            match c {
+                CheckpointCmd::Sign { run, output } => {
+                    out(ws.checkpoint(&key, run).await?, output)?
+                }
+                CheckpointCmd::Witness { file, output } => {
+                    let note = std::fs::read_to_string(&file).into_diagnostic()?;
+                    out(ws.witness(&key, &note).await?, output)?;
+                }
+                CheckpointCmd::Keep { file } => {
+                    ws.keep_checkpoint(&std::fs::read_to_string(&file).into_diagnostic()?)?;
+                    println!("checkpoint kept");
+                }
+            }
+        }
         Cmd::Pack(PackCmd::Verify { file }) => {
             let text = std::fs::read_to_string(&file)
                 .into_diagnostic()
@@ -391,6 +442,9 @@ async fn main() -> Result<()> {
                 run.events().len()
             );
             for line in report::what_it_proves(run.state()) {
+                println!("  {line}");
+            }
+            for line in report::check_checkpoints(&pack, &run).into_diagnostic()? {
                 println!("  {line}");
             }
         }
@@ -748,6 +802,30 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             for line in report::what_it_proves(run.state()) {
                 println!("  {line}");
             }
+            let mut broken = 0;
+            for c in ws.check_checkpoints(&run)? {
+                let witnesses: Vec<String> = c.cosigners.iter().map(|d| d.short()).collect();
+                let by = if witnesses.is_empty() {
+                    "cosigned by no witness".to_owned()
+                } else {
+                    format!("cosigned by {}", witnesses.join(", "))
+                };
+                let state = match c.problem {
+                    None => "holds",
+                    Some(nero_workspace::CheckpointProblem::Truncated) => {
+                        broken += 1;
+                        "DOES NOT HOLD: this history is shorter (cut short)"
+                    }
+                    Some(nero_workspace::CheckpointProblem::Forked) => {
+                        broken += 1;
+                        "DOES NOT HOLD: another event at its position (a fork)"
+                    }
+                };
+                println!("  checkpoint of {} events, {by}: {state}", c.size);
+            }
+            if broken > 0 {
+                miette::bail!("{broken} signed checkpoint(s) do not match this history");
+            }
             let checks = ws.check_files(&run);
             let changed: Vec<_> = checks
                 .iter()
@@ -769,7 +847,9 @@ async fn run_cmd(cmd: RunCmd) -> Result<()> {
             }
         }
         RunCmd::Export { run, output } => {
-            let pack = report::evidence_pack(&workspace().await?.load_run(run).await?);
+            let ws = workspace().await?;
+            let mut pack = report::evidence_pack(&ws.load_run(run).await?);
+            report::with_checkpoints(&mut pack, &ws.checkpoint_notes(run)?);
             let text = serde_json::to_string_pretty(&pack).into_diagnostic()?;
             match output {
                 Some(path) => {

@@ -455,3 +455,31 @@ pub fn set_allows_plain(home: &Path, run: RunId, allow: bool) -> Result<(), Erro
         }
     }
 }
+
+fn witnessed_path(home: &Path, run: RunId) -> PathBuf {
+    home.join("witnessed").join(format!("{run}.json"))
+}
+
+/// The last checkpoint of `run` this device cosigned as a witness, kept next to its key: it must
+/// never cosign a checkpoint inconsistent with it.
+pub fn witnessed(home: &Path, run: RunId) -> Result<Option<Head>, Error> {
+    let path = witnessed_path(home, run);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| Error::Damaged {
+                path,
+                reason: e.to_string(),
+            }),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io(&path)(e)),
+    }
+}
+
+pub fn remember_witnessed(home: &Path, run: RunId, head: &Head) -> Result<(), Error> {
+    let path = witnessed_path(home, run);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io(dir))?;
+    }
+    replace_private(&path, &serde_json::to_vec(head).expect("a head serializes"))
+}

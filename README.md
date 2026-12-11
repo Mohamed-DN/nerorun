@@ -50,8 +50,26 @@ that nothing was changed, removed or reordered since. It does **not** prove:
 - that the work happened: a step marked passed is a person's declaration, nothing more, until
   attached files with their hash (phase 9) or recorded commands (phase 17) back it;
 - that two devices are two people: a device is a key, and one person may hold several;
-- that the file holds the whole history: without a checkpoint signed by another device (phase 18),
-  a copy that stops earlier verifies too.
+- that the file holds the whole history, unless another device witnessed a checkpoint of it.
+  Without one, a copy that stops earlier verifies too. With one, see below.
+
+**Signed checkpoints.** `nero checkpoint sign <run>` signs the head of a run's history in the
+C2SP signed-note and checkpoint formats. Another device that holds the same history runs
+`nero checkpoint witness cp.note` to cosign it with a timestamp (C2SP cosignature/v1).
+
+The witness refuses in three cases:
+
+- the checkpoint does not match the history it holds;
+- the checkpoint names fewer events than one it cosigned before (truncated);
+- the checkpoint names another event at the same position (a fork).
+
+`nero checkpoint keep cp.note` stores the cosigned note with the run. `nero run export` puts it
+in the pack, and `nero pack verify` says the whole history was witnessed. If the pack stops short
+of the checkpoint, `nero pack verify` fails and says the history was cut short.
+
+The root hash in these checkpoints is the BLAKE3 hash of the head event of a hash chain, not an
+RFC 6962 Merkle root. Generic tlog tools can read the notes and check the signatures, but they
+cannot prove that an event is included.
 
 Every verifier and every report says this in words, with how many outcomes are confirmed by a second
 person, declared by one, or declared only by an AI agent

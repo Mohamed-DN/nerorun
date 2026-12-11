@@ -70,6 +70,15 @@ nero run export $RUN -o evidence.json      # evidence pack: state + signed event
 nero pack verify evidence.json              # re-checks it alone, no workspace needed
 ```
 
+To show later that a copy is the whole history, have a second device witness a checkpoint. Do it
+before the export, so the pack carries the checkpoint:
+
+```sh
+nero checkpoint sign $RUN -o cp.note        # this device signs the head of the history
+nero checkpoint witness cp.note -o cp.note  # on the second device, which holds the same history
+nero checkpoint keep cp.note                # back here: kept with the run, exported in the pack
+```
+
 For an incident review or an audit, write the timeline: every event in order with its time, how
 long after the start, who recorded it and on which step, then the outcome (steps passed, failed
 attempts with their notes, gate decisions, skips, open steps):

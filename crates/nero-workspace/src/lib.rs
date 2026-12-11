@@ -4,11 +4,13 @@
 //! the same safe way: chain, signatures and runbook rules verified on open, the run id checked,
 //! and the result compared with the head this device saw last (truncation witness).
 
+mod checkpoints;
 mod files;
 pub mod identity;
 mod lessons;
 mod library;
 mod linked;
+pub use checkpoints::{CheckpointCheck, CheckpointProblem};
 pub use files::{FileCheck, FileProblem, Kept, MAX_FILE};
 pub use lessons::{Lesson, Proposal};
 pub use library::Draft;
@@ -137,6 +139,15 @@ pub enum Error {
         run: RunId,
         missing: Vec<nero_core::DeviceId>,
     },
+    #[error("the witness refused to cosign: {reason}")]
+    #[diagnostic(help(
+        "a witness cosigns only a checkpoint consistent with the history it holds and with every checkpoint it cosigned before"
+    ))]
+    WitnessRefused { reason: String },
+    #[error("not a checkpoint of a run: {0}")]
+    BadCheckpoint(#[from] nero_log::note::NoteError),
+    #[error("the history given for run {run} does not continue the one here")]
+    NotAContinuation { run: RunId },
     #[error("run {run} is still going: the step waits until it ends")]
     ChildNotFinished { run: RunId },
     #[error("the library entry {} is damaged: {reason}", .path.display())]

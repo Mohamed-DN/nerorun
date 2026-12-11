@@ -10,6 +10,7 @@
 //! The log is sans-IO: callers pass the timestamp, and persistence lives in `nero-store`.
 
 mod keys;
+pub mod note;
 
 use jiff::Timestamp;
 use nero_core::DeviceId;

@@ -573,3 +573,35 @@ suite. If it fails again, capture the `Err` text before changing anything.
   - The UI has "Attach a file" next to "Attach output", a "Files attached" list with the short
     hash, and "Check the files of this run".
 - **Known gap.** Blobs are not synced. A file attached on another device shows as not here.
+
+## 2026-12-11 Phase 18: signed checkpoints and witnesses (C2SP)
+
+- **Formats, in `nero_log::note`.** C2SP signed-note, tlog-checkpoint and tlog-cosignature/v1,
+  read from the GitHub editor copies on 2026-12-11.
+  - Key names are `nerorun.dev/device/<hex>`.
+  - The key ID is SHA-256(name ‖ `\n` ‖ type ‖ pubkey)[:4]. The author signs with type 0x01;
+    a witness cosigns with type 0x04, value = 8-byte big-endian time ‖ signature, over
+    `cosignature/v1\ntime T\n` + body.
+  - Known-answer test: the spec's own example vkey and note verify, and rendering gives back the
+    same bytes.
+  - Adaptation: origin `nerorun.dev/run/<id>`, size = number of events, root hash = BLAKE3 of the
+    head event, which commits to every event before it. Consistency is checked with
+    `Head::check`, not with Merkle proofs.
+- **Dependency.** `sha2` 0.11 is new, the version already in the lock.
+- **Workspace (`checkpoints.rs`).**
+  - `checkpoint` signs and keeps the note in `.nero/checkpoints/<run>/<size>.note`.
+  - `witness` cosigns only after four checks: the note is signed by a participant; it is not
+    smaller than the last checkpoint this device cosigned; it is not the same size with another
+    hash; and the witness's own history still holds the earlier checkpoint and holds this one.
+    The witness remembers what it cosigned in its home (`witnessed/<run>.json`), never in the
+    workspace.
+  - `keep_checkpoint` merges cosignatures into a note already kept.
+  - `check_checkpoints` gives `Truncated` or `Forked`.
+  - `import_events` takes a history that continues the one held here, which is useful in tests
+    and for history files.
+- **Packs.** A pack gains `"checkpoints"` only when there are some. `report::check_checkpoints`
+  runs inside `verify_pack` before the summary comparison, so a cut-short pack fails with "cut
+  short". It also says "Witnessed: the whole history...".
+- **CLI.** `nero checkpoint sign|witness|keep`. `nero run verify` lists the checkpoints and fails
+  on one that does not hold.
+- **Not done.** No cockpit UI for checkpoints yet, and checkpoints do not travel with sync.

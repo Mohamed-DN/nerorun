@@ -108,6 +108,89 @@ pub enum PackError {
     WrongFormat,
     #[error("the pack's summary does not match its signed history")]
     StepsDisagree,
+    #[error("a checkpoint in the pack does not hold: {0}")]
+    Checkpoint(String),
+}
+
+/// Adds the run's signed checkpoints (C2SP notes) to a pack, when there are any.
+pub fn with_checkpoints(pack: &mut Value, notes: &[String]) {
+    if !notes.is_empty() {
+        pack["checkpoints"] = json!(notes);
+    }
+}
+
+/// Checks every checkpoint a pack carries against its history: each must be of this run, signed
+/// by a participant, and name an event the history holds unchanged; a checkpoint the history
+/// does not reach means the pack was cut short, and one that names another event, a fork.
+/// Returns one sentence per checkpoint, naming the witnesses whose cosignatures verify.
+pub fn check_checkpoints(pack: &Value, run: &Run) -> Result<Vec<String>, PackError> {
+    use nero_log::note::{Checkpoint, Note, key_name};
+    let Some(notes) = pack.get("checkpoints") else {
+        return Ok(Vec::new());
+    };
+    let notes = notes
+        .as_array()
+        .ok_or_else(|| PackError::Malformed("checkpoints is not a list".into()))?;
+    let s = run.state();
+    let total = run.events().len();
+    let mut lines = Vec::new();
+    for n in notes {
+        let bad = |why: String| PackError::Checkpoint(why);
+        let text = n.as_str().ok_or_else(|| bad("not text".into()))?;
+        let note = Note::parse(text).map_err(|e| bad(e.to_string()))?;
+        let cp = Checkpoint::parse(&note.text).map_err(|e| bad(e.to_string()))?;
+        if cp.run() != Some(s.run) {
+            return Err(bad(format!("it is of another log ({})", cp.origin)));
+        }
+        let mut signers = Vec::new();
+        for d in &s.participants {
+            if note
+                .verify(&key_name(*d), &d.0)
+                .map_err(|e| bad(e.to_string()))?
+            {
+                signers.push(*d);
+            }
+        }
+        if signers.is_empty() {
+            return Err(bad("it is not signed by a participant of the run".into()));
+        }
+        match cp.head().check(run.events()) {
+            Ok(()) => {}
+            Err(nero_log::ChainError::Truncated { found, .. }) => {
+                return Err(bad(format!(
+                    "it names {} events, but the pack holds only {found}: the history was cut short",
+                    cp.size
+                )));
+            }
+            Err(_) => {
+                return Err(bad(format!(
+                    "event {} is not the one it names: the history is a fork",
+                    cp.size
+                )));
+            }
+        }
+        let witnesses: Vec<String> = cp
+            .cosigners(&note)
+            .map_err(|e| bad(e.to_string()))?
+            .into_iter()
+            .filter(|(d, _)| !signers.contains(d))
+            .map(|(d, _)| d.short())
+            .collect();
+        let span = if cp.size as usize == total {
+            "the whole history".to_owned()
+        } else {
+            format!("the first {} of {total} events", cp.size)
+        };
+        lines.push(if witnesses.is_empty() {
+            format!("Checkpoint of {span}, signed by the run's device but cosigned by no witness.")
+        } else {
+            format!(
+                "Witnessed: {span} was cosigned by device {} at a checkpoint; a copy that stops earlier would not match it.",
+                witnesses.join(", ")
+            )
+        });
+    }
+    Ok(lines)
 }
 
 /// Re-verifies an evidence pack on its own: the signed events must open (chain, signatures and
@@ -122,6 +205,9 @@ pub fn verify_pack(pack: &Value) -> Result<Run, PackError> {
     // field is left out of the comparison.
     let normalize = |v: &Value| {
         let mut v = v.clone();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("checkpoints"); // checked on their own, by `check_checkpoints`
+        }
         if let Some(steps) = v["steps"].as_array_mut() {
             for s in steps {
                 s["needs_verification"] = Value::Null;
@@ -129,6 +215,9 @@ pub fn verify_pack(pack: &Value) -> Result<Run, PackError> {
         }
         v
     };
+    // A checkpoint the history does not reach says the pack was cut short; checked before the
+    // summary, so that is the error given.
+    check_checkpoints(pack, &run)?;
     if normalize(pack) != normalize(&evidence_pack(&run)) {
         return Err(PackError::StepsDisagree);
     }
